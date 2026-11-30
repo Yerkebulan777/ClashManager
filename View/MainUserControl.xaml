@@ -1,0 +1,184 @@
+<UserControl x:Class="ClashManager.MainUserControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:ClashManager.Converters"
+             xmlns:models="clr-namespace:ClashManager.Models">
+    <UserControl.Resources>
+        <converters:HasItemsToBooleanConverter x:Key="HasItems" />
+        <converters:InverseBooleanConverter x:Key="InverseBoolean" />
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Padding" Value="8,3" />
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel Margin="8">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Label DockPanel.Dock="Top" Content="Путь к проекту" Target="{Binding ElementName=ProjectPathTextBox}" />
+            <Button DockPanel.Dock="Right"
+                    Margin="6,0,0,0"
+                    Content="Загрузить модели"
+                    Click="Run_Click" />
+            <TextBox x:Name="ProjectPathTextBox"
+                     VerticalContentAlignment="Center"
+                     Text="{Binding InputPathText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+        </DockPanel>
+
+        <TabControl>
+            <TabItem Header="Модели">
+                <DockPanel Margin="6">
+                    <WrapPanel DockPanel.Dock="Top">
+                        <ToggleButton Margin="0,0,6,6"
+                                      Padding="8,3"
+                                      Content="Редактировать модели"
+                                      IsChecked="{Binding IsReadOnly, Mode=OneWay, Converter={StaticResource InverseBoolean}}"
+                                      Click="SwitchLock_Click" />
+                        <ComboBox MinWidth="144"
+                                  Margin="0,0,0,6"
+                                  AutomationProperties.Name="Дисциплина выбранных моделей"
+                                  ToolTip="Назначить дисциплину выбранным моделям"
+                                  ItemsSource="{converters:EnumValues EnumType={x:Type models:Discipline}}"
+                                  SelectionChanged="Discipline_SelectionChanged">
+                            <ComboBox.Style>
+                                <Style TargetType="ComboBox">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsReadOnly}" Value="True">
+                                            <Setter Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedItem, ElementName=ModelDataGrid}" Value="{x:Null}">
+                                            <Setter Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.Style>
+                        </ComboBox>
+                    </WrapPanel>
+                    <DataGrid x:Name="ModelDataGrid"
+                              ItemsSource="{Binding ModelItemCollectionView}"
+                              AutoGenerateColumns="False"
+                              CanUserAddRows="False"
+                              CanUserDeleteRows="False"
+                              IsReadOnly="True"
+                              SelectionMode="Extended"
+                              EnableRowVirtualization="True"
+                              VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+                        <DataGrid.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Margin="4,6,4,2" FontWeight="SemiBold" Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </DataGrid.GroupStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Учитывать">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  AutomationProperties.Name="Учитывать модель в проверках"
+                                                  IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                  IsEnabled="{Binding DataContext.IsReadOnly, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource InverseBoolean}}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Модель" Width="2*" Binding="{Binding DisplayName}" />
+                            <DataGridTextColumn Header="Дисциплина" Width="*" Binding="{Binding ProjectDiscipline}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Коллизии">
+                <DockPanel Margin="6">
+                    <WrapPanel DockPanel.Dock="Top">
+                        <Button Content="Пересоздать проверки"
+                                ToolTip="Заменить текущие проверки и запустить новые"
+                                IsEnabled="{Binding ModelItemCollectionView, Converter={StaticResource HasItems}}"
+                                Click="Update_Click" />
+                        <Button Content="Экспорт в Excel"
+                                IsEnabled="{Binding ClashTestCollectionView, Converter={StaticResource HasItems}}"
+                                Click="Export_Click" />
+                    </WrapPanel>
+                    <ListBox x:Name="ClashTestListBox"
+                             ItemsSource="{Binding ClashTestCollectionView}"
+                             HorizontalContentAlignment="Stretch">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="2">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Margin="8,0,0,0"
+                                               Text="{Binding Lenght, StringFormat='Результаты: {0}'}" />
+                                    <TextBlock Text="{Binding DisplayName}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding DisplayName}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Поиск по свойствам">
+                <DockPanel Margin="6">
+                    <WrapPanel DockPanel.Dock="Top">
+                        <Button Content="Добавить условие"
+                                IsEnabled="{Binding PropertyDataCollection, Converter={StaticResource HasItems}}"
+                                Click="AddCondition_Click" />
+                        <Button Content="Удалить"
+                                IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
+                                Click="RemoveCondition_Click" />
+                        <Button Content="Сохранить"
+                                IsEnabled="{Binding PropertyDataCollection, Converter={StaticResource HasItems}}"
+                                Click="SaveConditionBtn_Click" />
+                        <Button Content="Найти"
+                                ToolTip="Найти элементы, скрыть их и создать набор выбора"
+                                IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
+                                Click="Search_Click" />
+                    </WrapPanel>
+                    <DataGrid x:Name="ConditionDataGrid"
+                              ItemsSource="{Binding ConditionCollectionView}"
+                              AutoGenerateColumns="False"
+                              CanUserAddRows="False"
+                              CanUserDeleteRows="False"
+                              IsReadOnly="True"
+                              SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Свойство" Width="1.4*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox AutomationProperties.Name="Свойство"
+                                                  ItemsSource="{Binding DataContext.PropertyDataCollection, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Name"
+                                                  SelectedValue="{Binding SelectedDataPropertyName, Mode=OneWay}"
+                                                  SelectionChanged="SearchDataPropertyChanged" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Сравнение" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox AutomationProperties.Name="Сравнение"
+                                                  ItemsSource="{Binding SearchConditionComparisonList}"
+                                                  SelectedItem="{Binding SearchConditionComparison, Mode=OneWay}"
+                                                  SelectionChanged="SearchComparisonChanged" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Значение" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox AutomationProperties.Name="Значение"
+                                                 Text="{Binding ConditionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</UserControl>

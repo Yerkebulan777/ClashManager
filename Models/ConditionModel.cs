@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 namespace ClashManager.Models
 {
-    internal sealed class ConditionModel : ViewModelBase
+    public sealed class ConditionModel : ViewModelBase
     {
 
         private SearchConditionComparison condition = SearchConditionComparison.None;

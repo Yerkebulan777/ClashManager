@@ -3,12 +3,12 @@ using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Helpers;
 using ClashManager.Models;
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -26,8 +26,8 @@ namespace ClashManager
     public partial class MainUserControl : UserControl, INotifyPropertyChanged
     {
         private Document activeDocument { get; set; }
-        private static List<ItemFileModel> itemViewModelList { get; set; }
-        private static List<ClashTestModel> сlashTestModelList { get; set; }
+        private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
+        private bool isLoadingModels;
 
         private static readonly string myDocumentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
@@ -39,6 +39,7 @@ namespace ClashManager
             InitializeComponent();
             DataContext = this;
             Loaded += OnLoaded;
+            Unloaded += OnUnloaded;
         }
 
 
@@ -62,12 +63,21 @@ namespace ClashManager
             get => projectPath;
             set
             {
-                if (value is string inputPath && PathHelper.IsPath(inputPath))
+                projectPath = null;
+                if (!string.IsNullOrWhiteSpace(value) && PathHelper.IsPath(value))
                 {
-                    inputPath = PathHelper.GetUNCPath(Path.GetFullPath(inputPath));
-                    projectPath = PathHelper.GetPathFromRoot(inputPath, "PROJECT");
-                    OnPropertyChanged(nameof(InputPathText));
+                    try
+                    {
+                        string inputPath = PathHelper.GetUNCPath(Path.GetFullPath(value));
+                        projectPath = PathHelper.GetPathFromRoot(inputPath, "PROJECT");
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                    {
+                        Debug.WriteLine(ex.Message);
+                    }
                 }
+
+                OnPropertyChanged(nameof(InputPathText));
             }
         }
 
@@ -171,20 +181,15 @@ namespace ClashManager
 
         private void OnLoaded(object sender, RoutedEventArgs args)
         {
-            Loaded -= OnLoaded;
-
-            Unloaded += OnUnloaded;
-
-            activeDocument = NavisApplication.ActiveDocument;
-
-            RegisterDocumentChanges();
+            NavisApplication.ActiveDocumentChanged += ActiveDocumentChanged;
+            ActiveDocumentChanged(sender, args);
         }
 
 
         private void OnUnloaded(object sender, RoutedEventArgs args)
         {
-            UnRegisterChanges();
-            Unloaded -= OnUnloaded;
+            NavisApplication.ActiveDocumentChanged -= ActiveDocumentChanged;
+            SetActiveDocument(null);
         }
 
         #endregion
@@ -192,38 +197,40 @@ namespace ClashManager
 
         #region ChangeHandlers
 
-        private void RegisterDocumentChanges()
+        private void ActiveDocumentChanged(object sender, EventArgs e)
         {
-            activeDocument = NavisApplication.ActiveDocument;
-            NavisApplication.ActiveDocument.Models.CollectionChanged += ModelCollectionChanged;
+            Dispatcher.Invoke(() =>
+            {
+                SetActiveDocument(NavisApplication.ActiveDocument);
+                UploadPluginAllStateData();
+            });
         }
 
 
-        private void UnRegisterChanges()
+        private void SetActiveDocument(Document document)
         {
-            activeDocument = NavisApplication.ActiveDocument;
-            NavisApplication.ActiveDocument.Models.CollectionChanged -= ModelCollectionChanged;
+            if (activeDocument != null)
+            {
+                activeDocument.Models.CollectionChanged -= ModelCollectionChanged;
+            }
+
+            activeDocument = document;
+            if (activeDocument != null)
+            {
+                activeDocument.Models.CollectionChanged += ModelCollectionChanged;
+            }
         }
 
 
         private void ModelCollectionChanged(object sender, EventArgs e)
         {
-            Debug.WriteLine($"Document models changed...");
-
             Dispatcher.Invoke(() =>
             {
-                UpdatePluginIntarface();
-                UploadPluginAllStateData();
+                if (!isLoadingModels)
+                {
+                    UploadPluginAllStateData();
+                }
             });
-
-        }
-
-
-        private void UpdatePluginIntarface()
-        {
-            ClashTestListBox.UnselectAll();
-            ClashTestListBox.UpdateLayout();
-            ClashTestListBox.InvalidateVisual();
         }
 
 
@@ -240,39 +247,21 @@ namespace ClashManager
 
         private void UploadClashTestCollectionView(Document document)
         {
-            if (document != null && document.Models.Count > 0)
-            {
-                сlashTestModelList = ClashDetectHelpers.GetClashTestModelCollection(document);
-                ClashTestCollectionView = new ListCollectionView(сlashTestModelList);
-            }
+            List<ClashTestModel> tests = document != null && document.Models.Count > 0
+                ? ClashDetectHelpers.GetClashTestModelCollection(document)
+                : new List<ClashTestModel>();
+            ClashTestCollectionView = new ListCollectionView(tests);
         }
 
 
         private void UploadItemModelCollectionView(Document document)
         {
-            if (document != null && document.Models.Count > 0)
-            {
-                itemViewModelList = ClashDetectHelpers.GetModelItemCollection(document);
-                ModelItemCollectionView = new ListCollectionView(itemViewModelList);
-
-                LoadPropertyDataCollection();
-                LoadConditionModelCollection();
-            }
-        }
-
-
-        private void LoadPropertyDataCollection()
-        {
-            if (itemViewModelList != null && itemViewModelList.Count > 0)
-            {
-                PropertyDataCollection = NavisSearchHelper.GetPropertyData(itemViewModelList);
-
-                foreach (DataProperty prop in propertyDataCollection)
-                {
-                    Debug.WriteLine(prop.DisplayName);
-                }
-
-            }
+            itemViewModelList = document != null && document.Models.Count > 0
+                ? ClashDetectHelpers.GetModelItemCollection(document)
+                : new List<ItemFileModel>();
+            ModelItemCollectionView = new ListCollectionView(itemViewModelList);
+            PropertyDataCollection = NavisSearchHelper.GetPropertyData(itemViewModelList);
+            LoadConditionModelCollection();
         }
 
 
@@ -286,10 +275,7 @@ namespace ClashManager
 
                 if (File.Exists(conditionDataPath))
                 {
-                    const string modelName = "ConditionViewModel";
-                    const string modelValueName = "ConditionValue";
-
-                    foreach (ConditionModel model in XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath, modelName, modelValueName))
+                    foreach (ConditionModel model in XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath))
                     {
                         if (model.IsValidCondition())
                         {
@@ -310,23 +296,27 @@ namespace ClashManager
 
         private void Run_Click(object sender, RoutedEventArgs args)
         {
-            UnRegisterChanges();
-
-            if (!string.IsNullOrEmpty(projectPath) && Directory.Exists(projectPath))
+            if (activeDocument == null || !Directory.Exists(projectPath))
             {
-                List<string> fileNames = ClashDetectHelpers.GetNavisModels(projectPath);
-
-                activeDocument = NavisApplication.ActiveDocument;
-
-                if (!activeDocument.IsClear)
-                {
-                    UploadPluginAllStateData();
-
-                    PathHelper.SaveAsemblyAsNWF(projectPath, fileNames);
-                }
+                return;
             }
 
-            RegisterDocumentChanges();
+            List<string> fileNames;
+            isLoadingModels = true;
+            try
+            {
+                fileNames = ClashDetectHelpers.GetNavisModels(projectPath);
+            }
+            finally
+            {
+                isLoadingModels = false;
+            }
+
+            UploadPluginAllStateData();
+            if (fileNames.Count > 0 && activeDocument != null && !activeDocument.IsClear)
+            {
+                PathHelper.SaveAsemblyAsNWF(projectPath, fileNames);
+            }
         }
 
 
@@ -338,32 +328,26 @@ namespace ClashManager
 
         private void Update_Click(object sender, RoutedEventArgs args)
         {
-            if (itemViewModelList != null && itemViewModelList.Count > 0)
+            DocumentClashTests clashData = activeDocument?.GetClash()?.TestsData;
+            if (clashData == null || itemViewModelList.Count == 0)
             {
-                UnRegisterChanges();
-
-                DocumentClash documentClash = activeDocument.GetClash();
-
-                if (documentClash.TestsData is DocumentClashTests clashData)
-                {
-                    clashData.TestsClear();
-
-                    foreach (ItemFileModel sequence in itemViewModelList)
-                    {
-                        ClashDetectHelpers.AddClashTestByDiscipline(clashData, sequence, itemViewModelList);
-                    }
-                }
-
-                ClashDetectHelpers.RunAllClashTests(activeDocument);
-
-                RegisterDocumentChanges();
+                return;
             }
+
+            clashData.TestsClear();
+            foreach (ItemFileModel sequence in itemViewModelList)
+            {
+                ClashDetectHelpers.AddClashTestByDiscipline(clashData, sequence, itemViewModelList);
+            }
+
+            ClashDetectHelpers.RunAllClashTests(activeDocument);
+            UploadClashTestCollectionView(activeDocument);
         }
 
 
         private void Export_Click(object sender, RoutedEventArgs args)
         {
-            if (сlashTestModelList != null && сlashTestModelList.Count > 0)
+            if (activeDocument != null && ClashTestCollectionView?.IsEmpty == false)
             {
                 ExportHelpers.ExportToExcel(activeDocument, out string message);
 
@@ -402,8 +386,27 @@ namespace ClashManager
             {
                 if (comboBox.DataContext is ConditionModel condition)
                 {
-                    condition.SearchConditionComparisonList = NavisSearchHelper.GetComparisons(dataProperty.Value);
+                    condition.SelectedDataPropertyName = dataProperty.Name;
+                    List<SearchConditionComparison> comparisons = NavisSearchHelper.GetComparisons(dataProperty.Value);
+                    if (!comparisons.Contains(condition.SearchConditionComparison))
+                    {
+                        condition.SearchConditionComparison = SearchConditionComparison.None;
+                    }
+
+                    condition.SearchConditionComparisonList = comparisons;
                 }
+            }
+        }
+
+
+        private void SearchComparisonChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (sender is ComboBox comboBox
+                && comboBox.SelectedItem is SearchConditionComparison comparison
+                && comboBox.DataContext is ConditionModel condition
+                && condition.SearchConditionComparison != comparison)
+            {
+                condition.SearchConditionComparison = comparison;
             }
         }
 
@@ -426,13 +429,12 @@ namespace ClashManager
 
         private void Search_Click(object sender, RoutedEventArgs args)
         {
-            NavisApplication.ActiveDocument.CurrentSelection.Clear();
-
-            if (conditionViewData is null || conditionViewData.IsEmpty)
+            if (activeDocument == null || conditionViewData == null || conditionViewData.IsEmpty)
             {
-                throw new InvalidOperationException("Search condition data empty!");
+                return;
             }
 
+            activeDocument.CurrentSelection.Clear();
             foreach (object item in conditionViewData)
             {
                 if (item is ConditionModel condition)
@@ -445,20 +447,9 @@ namespace ClashManager
 
         private void SaveConditionBtn_Click(object sender, RoutedEventArgs args)
         {
-            if (conditionViewData != null && conditionViewData.Count > 0)
+            if (conditionViewData != null && PropertyDataCollection?.Count > 0)
             {
-                List<ConditionModel> tempList = new List<ConditionModel>();
-
-                foreach (object item in conditionViewData)
-                {
-                    if (item is ConditionModel model)
-                    {
-                        tempList.Add(model);
-                    }
-                }
-
-                XmlHelper.UpdateToFile<ConditionModel>(tempList, conditionDataPath);
-
+                XmlHelper.SaveToFile(conditionViewData.OfType<ConditionModel>().ToList(), conditionDataPath);
             }
         }
 
@@ -469,22 +460,18 @@ namespace ClashManager
 
         private void Discipline_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            Dispatcher.Invoke(() =>
+            if (!(sender is ComboBox comboBox) || !(comboBox.SelectedItem is Discipline discipline))
             {
-                IList itemList = ModelDataGrid.SelectedItems;
+                return;
+            }
 
-                if (itemList.Count > 0 && sender is ComboBox comboBox)
-                {
-                    Discipline value = (Discipline)comboBox.SelectedItem;
-                    for (int idx = 0; idx < itemList.Count; idx++)
-                    {
-                        if (itemList[idx] is ItemFileModel model)
-                        {
-                            model.ProjectDiscipline = value;
-                        }
-                    }
-                }
-            });
+            foreach (ItemFileModel model in ModelDataGrid.SelectedItems)
+            {
+                model.ProjectDiscipline = discipline;
+            }
+
+            comboBox.SelectedIndex = -1;
+            ModelItemCollectionView.Refresh();
         }
 
         #endregion

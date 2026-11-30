@@ -18,13 +18,23 @@ namespace ClashManager.Helpers
 
         private static void SerializeToFile<T>(List<T> models, string filePath)
         {
+            string temporaryPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             fileLock.EnterWriteLock();
             try
             {
                 XmlSerializer serializer = new XmlSerializer(typeof(List<T>));
-                using (StreamWriter writer = new StreamWriter(filePath))
+                using (StreamWriter writer = new StreamWriter(temporaryPath))
                 {
                     serializer.Serialize(writer, models);
+                }
+
+                if (File.Exists(filePath))
+                {
+                    File.Replace(temporaryPath, filePath, null);
+                }
+                else
+                {
+                    File.Move(temporaryPath, filePath);
                 }
             }
             catch (Exception ex)
@@ -33,7 +43,18 @@ namespace ClashManager.Helpers
             }
             finally
             {
-                fileLock.ExitWriteLock();
+                try
+                {
+                    File.Delete(temporaryPath);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    Debug.WriteLine(ex);
+                }
+                finally
+                {
+                    fileLock.ExitWriteLock();
+                }
             }
         }
 
@@ -82,7 +103,7 @@ namespace ClashManager.Helpers
         }
 
 
-        public static List<T> DeserializeFromFile<T>(string filePath, string elementName, string valueName)
+        public static List<T> DeserializeFromFile<T>(string filePath, string elementName = null, string valueName = null)
         {
             List<T> models = new List<T>();
 
@@ -92,7 +113,10 @@ namespace ClashManager.Helpers
 
                 try
                 {
-                    RemoveDuplicate(filePath, elementName, valueName);
+                    if (elementName != null && valueName != null)
+                    {
+                        RemoveDuplicate(filePath, elementName, valueName);
+                    }
 
                     XmlSerializer serializer = new XmlSerializer(typeof(List<T>));
 
@@ -153,6 +177,13 @@ namespace ClashManager.Helpers
 
                 SerializeToFile(models, filePath);
             }
+        }
+
+
+        internal static void SaveToFile<T>(List<T> models, string filePath)
+        {
+            PathHelper.CreateDirectoryIfNotExists(filePath);
+            SerializeToFile(models, filePath);
         }
 
 
