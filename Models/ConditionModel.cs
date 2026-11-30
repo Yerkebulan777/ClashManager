@@ -64,25 +64,6 @@ namespace ClashManager.Models
         }
 
 
-        internal DataProperty GetDataProperty(List<DataProperty> dataProperties)
-        {
-            DataProperty resultProperty = null;
-
-            if (dataProperties != null)
-            {
-                foreach (DataProperty propData in dataProperties)
-                {
-                    if (SelectedDataPropertyName == propData.Name)
-                    {
-                        resultProperty = propData;
-                    }
-                }
-            }
-
-            return resultProperty;
-        }
-
-
     }
 
 }

@@ -1,5 +1,6 @@
 ﻿using Autodesk.Navisworks.Api;
 using Autodesk.Navisworks.Api.Clash;
+using ClashManager.Helpers;
 using ClashManager.ViewModels;
 using System;
 using System.Linq;
@@ -10,17 +11,17 @@ namespace ClashManager.Models
     internal sealed class ClashTestModel : ViewModelBase
     {
         public string DisplayName { get; }
-        public double Tolerance { get; }
-        public int Lenght => clashTest.Children.Count;
-        public string Date  => clashTest.LastRun.Value.ToShortDateString(); 
+        public double ToleranceMm { get; }
+        public int ResultCount => ClashDetectHelpers.EnumerateClashResults(clashTest).Count();
+        public DateTime? LastRun => clashTest.LastRun;
         public string SelectionAName => GetSelectedItem(clashTest.SelectionA);
         public string SelectionBName => GetSelectedItem(clashTest.SelectionB);
 
 
         private readonly ClashTest clashTest;
-        public ClashTestModel(ClashTest test)
+        public ClashTestModel(ClashTest test, Units documentUnits)
         {
-            Tolerance = GetTolerance(in test);
+            ToleranceMm = test.Tolerance * UnitConversion.ScaleFactor(documentUnits, Units.Millimeters);
             DisplayName = test.DisplayName;
             clashTest = test;
         }
@@ -35,12 +36,6 @@ namespace ClashManager.Models
                 enabled = value;
                 OnPropertyChanged(nameof(IsEnabled));
             }
-        }
-
-
-        private double GetTolerance(in ClashTest test)
-        {
-            return Math.Round(test.Tolerance * 0.3048, 3);
         }
 
 

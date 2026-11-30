@@ -1,4 +1,5 @@
 ﻿using Microsoft.Win32;
+using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,7 +17,22 @@ namespace ClashManager.Helpers
     public static class PathHelper
     {
 
-        private static readonly string[] sectionAcronyms = { "AR", "AS", "KJ", "KR", "KG", "OV", "VK", "EOM", "EM", "PS", "SS", "OViK", "APT" };
+        private static readonly Dictionary<string, Discipline> disciplinesBySection = new Dictionary<string, Discipline>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["AR"] = Discipline.Architecture,
+            ["AS"] = Discipline.Architecture,
+            ["APT"] = Discipline.Architecture,
+            ["KJ"] = Discipline.StructuralDesign,
+            ["KR"] = Discipline.StructuralDesign,
+            ["KG"] = Discipline.StructuralDesign,
+            ["SS"] = Discipline.LowVoltageSystems,
+            ["PS"] = Discipline.LowVoltageSystems,
+            ["EM"] = Discipline.ElectricalSystems,
+            ["EOM"] = Discipline.ElectricalSystems,
+            ["OV"] = Discipline.HeatingVentilation,
+            ["VK"] = Discipline.PlumbingSystems,
+            ["OViK"] = Discipline.HVACSystems
+        };
 
 
         public static bool IsPath(string inputPath)
@@ -178,19 +194,21 @@ namespace ClashManager.Helpers
         }
 
 
-        public static string GetSectionName(string filePath)
+        internal static Discipline GetModelDiscipline(string filePath)
         {
-            foreach (string section in sectionAcronyms)
+            string directory = string.IsNullOrEmpty(filePath) ? null : Path.GetDirectoryName(filePath);
+            for (DirectoryInfo folder = string.IsNullOrEmpty(directory) ? null : new DirectoryInfo(directory);
+                folder != null;
+                folder = folder.Parent)
             {
-                string tempPath = GetPathFromRoot(filePath, section);
-
-                if (!string.IsNullOrEmpty(tempPath))
+                string section = Regex.Match(folder.Name, @"[\p{L}]+$").Value;
+                if (disciplinesBySection.TryGetValue(section, out Discipline discipline))
                 {
-                    return section;
+                    return discipline;
                 }
             }
 
-            return null;
+            return Discipline.Undefined;
         }
 
     }

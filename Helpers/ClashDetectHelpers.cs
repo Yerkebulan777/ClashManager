@@ -8,7 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
 using Model = Autodesk.Navisworks.Api.Model;
@@ -19,45 +18,31 @@ namespace ClashManager.Helpers
 {
     internal static class ClashDetectHelpers
     {
-        private const double footToMm = 304.8;
-        private const double criticalValue = 50 / footToMm;
-        private const double standartValue = 100 / footToMm;
-
-        private static readonly object syncLocker = new object();
+        private const double CriticalToleranceMm = 50;
+        private const double StandardToleranceMm = 100;
+        private const string GeneratedFolderName = "[ClashManager] Автоматические проверки";
 
 
-        public static void ClearingAllClashTests(Document doc)
+        public static List<string> GetNavisModels(Document document, string projectPath)
         {
-            DocumentClash clashDocument = doc.GetClash();
-            DocumentClashTests clashTestData = clashDocument.TestsData;
-            if (clashTestData != null && clashTestData.Tests.Count > 0)
+            List<string> fileNames = new List<string>();
+            if (!Directory.Exists(projectPath))
             {
-                clashTestData.TestsClear();
+                return fileNames;
             }
-        }
 
+            HashSet<string> loadedPaths = new HashSet<string>(
+                document.Models.Select(model => PathHelper.GetUNCPath(model.FileName)),
+                StringComparer.OrdinalIgnoreCase);
 
-        public static List<string> GetNavisModels(string projectPath)
-        {
-            List<string> fileNames = new List<string>(100);
-
-            if (Directory.Exists(projectPath))
+            foreach (FileInfo file in PathHelper.GetInfoList(projectPath, "NWC", "*.nwc"))
             {
-                Document document = NavisApplication.ActiveDocument;
-
-                List<FileInfo> collection = PathHelper.GetInfoList(projectPath, "NWC", "*.nwc");
-
-                foreach (FileInfo nwcInfo in collection)
+                string path = PathHelper.GetUNCPath(file.FullName);
+                if (!loadedPaths.Contains(path) && document.TryAppendFile(path))
                 {
-                    lock (syncLocker)
-                    {
-                        if (document.TryAppendFile(nwcInfo.FullName))
-                        {
-                            fileNames.Add(nwcInfo.Name);
-                        }
-                    }
+                    loadedPaths.Add(path);
+                    fileNames.Add(file.Name);
                 }
-
             }
 
             return fileNames;
@@ -68,53 +53,47 @@ namespace ClashManager.Helpers
         {
             List<ItemFileModel> output = new List<ItemFileModel>();
 
-            for (int idx = 0; idx < doc.Models.Count; idx++)
+            foreach (Model model in doc.Models)
             {
-                lock (syncLocker)
+                ModelItem rootItem = model.RootItem;
+                if (rootItem == null || !rootItem.HasModel)
                 {
-                    Model model = doc.Models[idx];
-                    ModelItem rootItem = model.RootItem;
+                    continue;
+                }
 
-                    if (rootItem != null && rootItem.HasModel)
+                string modelPath = PathHelper.GetUNCPath(model.FileName);
+                string sourcePath = PathHelper.GetUNCPath(model.SourceFileName);
+                if (File.Exists(modelPath) && File.Exists(sourcePath)
+                    && File.GetLastWriteTimeUtc(modelPath) < File.GetLastWriteTimeUtc(sourcePath))
+                {
+                    continue;
+                }
+
+                Discipline discipline = PathHelper.GetModelDiscipline(modelPath);
+                ModelItem firstDescendant = rootItem.Descendants.First;
+                if (firstDescendant != null && !firstDescendant.IsLayer && !firstDescendant.IsCollection)
+                {
+                    int initialCount = output.Count;
+                    int childIndex = 0;
+                    foreach (ModelItem item in rootItem.Children)
                     {
-                        ModelItem firstDescendant = rootItem.Descendants.First;
-
-                        string modelPath = PathHelper.GetUNCPath(model.FileName);
-                        string sourcePath = PathHelper.GetUNCPath(model.SourceFileName);
-
-                        if (firstDescendant.IsLayer || firstDescendant.IsCollection)
+                        if (item.IsLayer)
                         {
-                            output.Add(CreateItemModel(rootItem, modelPath));
-
-                            if (File.Exists(sourcePath))
-                            {
-                                DateTime modelTime = File.GetLastAccessTime(modelPath);
-                                DateTime sourceTime = File.GetLastWriteTime(sourcePath);
-
-                                if (modelTime < sourceTime)
-                                {
-                                    try
-                                    {
-                                        doc.Models.SetHidden(rootItem.AncestorsAndSelf, true);
-                                    }
-                                    finally
-                                    {
-                                        output.RemoveAt(idx);
-                                    }
-                                }
-                            }
+                            output.Add(CreateItemModel(item, model.Guid, childIndex, discipline));
                         }
-                        else
-                        {
-                            foreach (ModelItem item in rootItem.Children)
-                            {
-                                if (item.IsLayer)
-                                {
-                                    output.Add(CreateItemModel(item, modelPath));
-                                }
-                            }
-                        }
+
+                        childIndex++;
                     }
+
+                    if (output.Count > initialCount)
+                    {
+                        continue;
+                    }
+                }
+
+                if (firstDescendant != null || rootItem.HasGeometry)
+                {
+                    output.Add(CreateItemModel(rootItem, model.Guid, -1, discipline));
                 }
             }
 
@@ -122,189 +101,151 @@ namespace ClashManager.Helpers
         }
 
 
-        private static ItemFileModel CreateItemModel(ModelItem rootItem, string fileName)
+        private static ItemFileModel CreateItemModel(ModelItem item, Guid modelId, int childIndex, Discipline discipline)
         {
-            ItemFileModel itemModel = new ItemFileModel(rootItem, fileName);
-            string sectionName = PathHelper.GetSectionName(fileName);
-            Debug.WriteLine(sectionName);
-
-            switch (sectionName)
+            return new ItemFileModel(item, modelId, childIndex)
             {
-                case "AR":
-                case "AS":
-                case "APT":
-                    itemModel.ProjectDiscipline = Discipline.Architecture;
-                    break;
-                case "KJ":
-                case "KG":
-                    itemModel.ProjectDiscipline = Discipline.StructuralDesign;
-                    break;
-                case "SS":
-                case "PS":
-                    itemModel.ProjectDiscipline = Discipline.LowVoltageSystems;
-                    break;
-                case "EM":
-                case "EOM":
-                    itemModel.ProjectDiscipline = Discipline.ElectricalSystems;
-                    break;
-                case "OV":
-                    itemModel.ProjectDiscipline = Discipline.HeatingVentilation;
-                    break;
-                case "VK":
-                    itemModel.ProjectDiscipline = Discipline.PlumbingSystems;
-                    break;
-                case "OViK":
-                    itemModel.ProjectDiscipline = Discipline.HVACSystems;
-                    break;
-                default:
-                    itemModel.IsEnabled = false;
-                    break;
-            }
-
-            return itemModel;
+                ProjectDiscipline = discipline,
+                IsEnabled = discipline != Discipline.Undefined
+            };
         }
 
 
         public static List<ClashTestModel> GetClashTestModelCollection(Document document)
         {
-            List<ClashTestModel> output = new List<ClashTestModel>();
-
-            DocumentClash documentClash = document.GetClash();
-
-            if (documentClash != null && documentClash.TestsData.Tests.Count > 0)
-            {
-                DocumentClashTests clashTestData = documentClash.TestsData;
-                SavedItemCollection collection = clashTestData.Tests;
-
-                foreach (SavedItem savedItem in collection)
-                {
-                    if (savedItem is ClashTest clashTest)
-                    {
-                        output.Add(new ClashTestModel(clashTest));
-                    }
-                }
-            }
-
-            return output;
+            DocumentClashTests clashData = document.GetClash()?.TestsData;
+            return clashData == null
+                ? new List<ClashTestModel>()
+                : EnumerateTests(clashData.Value.TestsRoot.Children)
+                    .Select(test => new ClashTestModel(test, document.Units)).ToList();
         }
 
 
-        public static void AddClashTestByDiscipline(in DocumentClashTests clashData, ItemFileModel model, List<ItemFileModel> itemData)
+        private static IEnumerable<ClashTest> EnumerateTests(IEnumerable<SavedItem> items)
         {
-            ModelItemCollection selectA = new ModelItemCollection();
-            ModelItemCollection selectB = new ModelItemCollection();
-
-            Dictionary<Discipline, List<ItemFileModel>> groupedData;
-
-            Regex regex = new Regex(@"(S|P)\d{0,2}_[\p{L}\p{N}]{2,5}");
-
-            Match matchResult = regex.Match(model.DisplayName);
-
-            string sectionName = matchResult.Success ? matchResult.Value : model.DisplayName;
-
-            groupedData = itemData.GroupBy(mod => mod.ProjectDiscipline).OrderBy(mod => mod.Key).ToDictionary(mod => mod.Key, mod => mod.ToList());
-
-            foreach (KeyValuePair<Discipline, List<ItemFileModel>> item in groupedData)
+            foreach (SavedItem item in items)
             {
-                string testDisplayName = $"{sectionName}  vs  {item.Key}";
-
-                ModelItem currentItem = model.GetModelItem();
-
-                if (model.IsEnabled && currentItem != null)
+                if (item is ClashTest test)
                 {
-                    ClashTest clash = new ClashTest();
-                    List<ItemFileModel> itemList = item.Value;
-                    ItemFileModel firstItem = item.Value.First();
-                    if (!firstItem.ProjectDiscipline.Equals(Discipline.Undefined))
+                    yield return test;
+                }
+                else if (item is FolderItem folder)
+                {
+                    foreach (ClashTest child in EnumerateTests(folder.Children))
                     {
-                        try
-                        {
-                            selectA.Clear();
-                            selectB.Clear();
-
-                            selectA.Add(currentItem);
-
-                            foreach (ItemFileModel mod in itemList)
-                            {
-                                ModelItem modItem = mod.GetModelItem();
-                                if (modItem != null && mod.IsEnabled)
-                                {
-                                    selectB.Add(modItem);
-                                }
-                            }
-
-                            clash.SimulationStep = 0;
-                            clash.MergeComposites = true;
-                            clash.DisplayName = testDisplayName;
-                            clash.TestType = ClashTestType.Hard;
-                            clash.SimulationType = SimulationType.None;
-                            clash.SelectionA.Selection.CopyFrom(selectA);
-                            clash.SelectionB.Selection.CopyFrom(selectB);
-
-                            clash.Tolerance = IsCriticalDiscipline(model) || IsCriticalDiscipline(firstItem) ? criticalValue : standartValue;
-
-                            clashData.TestsAddCopy(clash);
-                        }
-                        catch (Exception ex)
-                        {
-                            IWin32Window owner = Autodesk.Navisworks.Api.Application.Gui.MainWindow;
-                            DialogResult res = MessageBox.Show(owner, "Warning", ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            if (res.Equals(DialogResult.OK))
-                            {
-                                Debug.WriteLine(ex);
-                            }
-                        }
+                        yield return child;
                     }
                 }
             }
         }
 
 
-        private static bool IsCriticalDiscipline(in ItemFileModel model)
+        public static bool RebuildClashTests(Document document, DocumentClashTests clashData, List<ItemFileModel> models)
         {
-            return model.ProjectDiscipline != Discipline.Architecture;
+            List<ItemFileModel> enabledModels = models
+                .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
+                    && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
+                .ToList();
+
+            if (enabledModels.Count < 2)
+            {
+                return false;
+            }
+
+            double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
+            using (ClashTestFolder plannedTests = new ClashTestFolder { DisplayName = GeneratedFolderName })
+            {
+                foreach (var (model, targets) in EnumerateTestSelections(enabledModels))
+                {
+                    using (ModelItemCollection selectA = new ModelItemCollection())
+                    using (ModelItemCollection selectB = new ModelItemCollection())
+                    using (ClashTest test = new ClashTest())
+                    {
+                        selectA.Add(model.GetModelItem());
+                        selectB.AddRange(targets.Select(target => target.GetModelItem()));
+                        test.DisplayName = $"{model.DisplayName} vs {targets.Key}";
+                        test.TestType = ClashTestType.Hard;
+                        test.SimulationType = SimulationType.None;
+                        test.SimulationStep = 0;
+                        test.MergeComposites = true;
+                        test.SelectionA.Selection.CopyFrom(selectA);
+                        test.SelectionB.Selection.CopyFrom(selectB);
+                        double toleranceMm = model.ProjectDiscipline == Discipline.Architecture
+                            && targets.Key == Discipline.Architecture ? StandardToleranceMm : CriticalToleranceMm;
+                        test.Tolerance = toleranceMm * millimetersToDocument;
+                        plannedTests.Children.Add(test.CreateCopy());
+                    }
+                }
+
+                ReplaceGeneratedTests(clashData, plannedTests);
+            }
+
+            return true;
         }
 
 
-        public static void RunAllClashTests(Document doc)
+        private static IEnumerable<(ItemFileModel Model, IGrouping<Discipline, ItemFileModel> Targets)>
+            EnumerateTestSelections(IReadOnlyList<ItemFileModel> models)
         {
-            DocumentClash documentClash = doc.GetClash();
+            for (int index = 0; index < models.Count - 1; index++)
+            {
+                // Only later rows can be on side B, so every unordered pair is visited once.
+                foreach (var targets in models.Skip(index + 1).GroupBy(model => model.ProjectDiscipline).OrderBy(group => group.Key))
+                {
+                    yield return (models[index], targets);
+                }
+            }
+        }
 
-            DocumentClashTests clashTestData = documentClash.TestsData;
 
-            IWin32Window owner = NavisApplication.Gui.MainWindow;
+        private static void ReplaceGeneratedTests(DocumentClashTests clashData, ClashTestFolder plannedTests)
+        {
+            SavedItemCollection tests = clashData.Value.TestsRoot.Children;
+            ClashTestFolder previous = tests.OfType<ClashTestFolder>()
+                .SingleOrDefault(folder => folder.DisplayName == GeneratedFolderName);
+            Guid? previousId = previous?.Guid;
+
+            // TestsAddCopy appends a copy at the top level when the parent is null.
+            int stagedIndex = tests.Count;
+            clashData.TestsAddCopy(null, plannedTests);
+            Guid stagedId = clashData.Value.TestsRoot.Children[stagedIndex].Guid;
 
             try
             {
-                clashTestData.TestsRunAllTests();
-            }
-            catch (Exception ex)
-            {
-                _ = MessageBox.Show(owner, ex.Message);
-            }
-
-            SavedItemCollection collection = clashTestData.Tests;
-
-            for (int idx = 0; idx < collection.Count; idx++)
-            {
-                ClashTest test = (ClashTest)collection[idx];
-                if (test == null || test.Children.Count <= 0)
+                for (int i = 0; i < plannedTests.Children.Count; i++)
                 {
-                    try
+                    tests = clashData.Value.TestsRoot.Children;
+                    ClashTestFolder staged = (ClashTestFolder)tests[tests.IndexOfGuid(stagedId)];
+                    clashData.TestsRunTest((ClashTest)staged.Children[i]);
+
+                    tests = clashData.Value.TestsRoot.Children;
+                    staged = (ClashTestFolder)tests[tests.IndexOfGuid(stagedId)];
+                    if (((ClashTest)staged.Children[i]).Status != ClashTestStatus.Complete)
                     {
-                        documentClash.TestsData.TestsRemoveAt(idx);
-                        collection = documentClash.TestsData.Tests;
-                        idx -= 1;
+                        throw new InvalidOperationException("Navisworks не завершил проверку коллизий.");
                     }
-                    catch (Exception ex)
+                }
+
+                if (previousId.HasValue)
+                {
+                    int previousIndex = clashData.Value.TestsRoot.Children.IndexOfGuid(previousId.Value);
+                    if (previousIndex >= 0)
                     {
-                        Debug.WriteLine(ex.Message);
+                        clashData.TestsRemoveAt(null, previousIndex);
                     }
                 }
             }
+            catch
+            {
+                int rollbackIndex = clashData.Value.TestsRoot.Children.IndexOfGuid(stagedId);
+                if (rollbackIndex >= 0)
+                {
+                    clashData.TestsRemoveAt(null, rollbackIndex);
+                }
 
+                throw;
+            }
         }
-
 
         public static List<ClashResultModel> GetClashResults(Document doc, string caption = "Information")
         {
@@ -316,7 +257,7 @@ namespace ClashManager.Helpers
 
             IWin32Window owner = NavisApplication.Gui.MainWindow;
 
-            foreach (ClashTest test in clashTestData.Tests.OfType<ClashTest>())
+            foreach (ClashTest test in EnumerateTests(clashTestData.Value.TestsRoot.Children))
             {
                 string message = $"Add ( {test.DisplayName} ) firstDescendant to collection";
 
@@ -324,7 +265,7 @@ namespace ClashManager.Helpers
 
                 if (res.Equals(DialogResult.OK))
                 {
-                    output.AddRange(RecurseChildren(test));
+                    output.AddRange(EnumerateClashResults(test).Select(result => new ClashResultModel(result)));
                 }
                 else
                 {
@@ -336,23 +277,22 @@ namespace ClashManager.Helpers
         }
 
 
-        public static List<ClashResultModel> RecurseChildren(GroupItem group)
+        internal static IEnumerable<ClashResult> EnumerateClashResults(GroupItem group)
         {
-            List<ClashResultModel> output = new List<ClashResultModel>();
-
             foreach (SavedItem child in group.Children)
             {
-                if (child.IsGroup && child is GroupItem groupItem)
+                if (child is GroupItem groupItem)
                 {
-                    output.AddRange(RecurseChildren(groupItem));
+                    foreach (ClashResult result in EnumerateClashResults(groupItem))
+                    {
+                        yield return result;
+                    }
                 }
                 else if (child is ClashResult clash)
                 {
-                    output.Add(new ClashResultModel(clash));
+                    yield return clash;
                 }
             }
-
-            return output;
         }
 
 

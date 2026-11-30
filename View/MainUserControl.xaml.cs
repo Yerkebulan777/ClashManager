@@ -13,7 +13,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Forms;
-using System.Windows.Threading;
 using Clipboard = System.Windows.Forms.Clipboard;
 using ComboBox = System.Windows.Controls.ComboBox;
 using MessageBox = System.Windows.Forms.MessageBox;
@@ -28,6 +27,9 @@ namespace ClashManager
         private Document activeDocument { get; set; }
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
         private bool isLoadingModels;
+        private bool isUpdatingClashes;
+        private bool searchPropertiesDirty = true;
+        private Document modelListDocument;
 
         private static readonly string myDocumentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
@@ -190,6 +192,7 @@ namespace ClashManager
         {
             NavisApplication.ActiveDocumentChanged -= ActiveDocumentChanged;
             SetActiveDocument(null);
+            UploadPluginAllStateData();
         }
 
         #endregion
@@ -247,7 +250,7 @@ namespace ClashManager
 
         private void UploadClashTestCollectionView(Document document)
         {
-            List<ClashTestModel> tests = document != null && document.Models.Count > 0
+            List<ClashTestModel> tests = document != null && !document.IsClear
                 ? ClashDetectHelpers.GetClashTestModelCollection(document)
                 : new List<ClashTestModel>();
             ClashTestCollectionView = new ListCollectionView(tests);
@@ -256,37 +259,56 @@ namespace ClashManager
 
         private void UploadItemModelCollectionView(Document document)
         {
-            itemViewModelList = document != null && document.Models.Count > 0
+            List<ItemFileModel> updatedModels = document != null && document.Models.Count > 0
                 ? ClashDetectHelpers.GetModelItemCollection(document)
                 : new List<ItemFileModel>();
-            ModelItemCollectionView = new ListCollectionView(itemViewModelList);
-            PropertyDataCollection = NavisSearchHelper.GetPropertyData(itemViewModelList);
-            LoadConditionModelCollection();
-        }
-
-
-        private void LoadConditionModelCollection()
-        {
-            List<ConditionModel> tempList = new List<ConditionModel>();
-
-            if (PropertyDataCollection != null && PropertyDataCollection.Count > 0)
+            if (document != null && ReferenceEquals(document, modelListDocument))
             {
-                Debug.WriteLine(conditionDataPath);
-
-                if (File.Exists(conditionDataPath))
+                var previousModels = itemViewModelList.ToDictionary(model => model.Key);
+                foreach (ItemFileModel model in updatedModels)
                 {
-                    foreach (ConditionModel model in XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath))
+                    if (previousModels.TryGetValue(model.Key, out ItemFileModel previous))
                     {
-                        if (model.IsValidCondition())
-                        {
-                            tempList.Add(model);
-                        }
+                        model.IsEnabled = previous.IsEnabled;
+                        model.ProjectDiscipline = previous.ProjectDiscipline;
                     }
-
                 }
             }
 
-            ConditionCollectionView = new ListCollectionView(tempList);
+            itemViewModelList = updatedModels;
+            modelListDocument = document;
+            ModelItemCollectionView = new ListCollectionView(itemViewModelList);
+            searchPropertiesDirty = true;
+            PropertyDataCollection = new ObservableCollection<DataProperty>();
+            if (SearchTab.IsSelected)
+            {
+                RefreshSearchProperties();
+            }
+        }
+
+
+        private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (ReferenceEquals(sender, args.Source) && SearchTab?.IsSelected == true)
+            {
+                RefreshSearchProperties();
+            }
+        }
+
+        private void RefreshSearchProperties()
+        {
+            if (conditionViewData == null)
+            {
+                List<ConditionModel> savedConditions = XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath)
+                    .Where(model => model.IsValidCondition()).ToList();
+                ConditionCollectionView = new ListCollectionView(savedConditions);
+            }
+
+            if (searchPropertiesDirty)
+            {
+                PropertyDataCollection = NavisSearchHelper.GetPropertyData(activeDocument);
+                searchPropertiesDirty = false;
+            }
         }
 
         #endregion
@@ -296,24 +318,29 @@ namespace ClashManager
 
         private void Run_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument == null || !Directory.Exists(projectPath))
+            Document document = activeDocument;
+            if (document == null || isLoadingModels || !Directory.Exists(projectPath))
             {
                 return;
             }
 
-            List<string> fileNames;
+            List<string> fileNames = new List<string>();
             isLoadingModels = true;
             try
             {
-                fileNames = ClashDetectHelpers.GetNavisModels(projectPath);
+                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath);
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Загрузка моделей", ex);
             }
             finally
             {
                 isLoadingModels = false;
+                UploadPluginAllStateData();
             }
 
-            UploadPluginAllStateData();
-            if (fileNames.Count > 0 && activeDocument != null && !activeDocument.IsClear)
+            if (fileNames.Count > 0 && ReferenceEquals(document, activeDocument) && !document.IsClear)
             {
                 PathHelper.SaveAsemblyAsNWF(projectPath, fileNames);
             }
@@ -328,20 +355,31 @@ namespace ClashManager
 
         private void Update_Click(object sender, RoutedEventArgs args)
         {
-            DocumentClashTests clashData = activeDocument?.GetClash()?.TestsData;
-            if (clashData == null || itemViewModelList.Count == 0)
+            Document document = activeDocument;
+            DocumentClashTests clashData = document?.GetClash()?.TestsData;
+            if (clashData == null || isUpdatingClashes || isLoadingModels)
             {
                 return;
             }
 
-            clashData.TestsClear();
-            foreach (ItemFileModel sequence in itemViewModelList)
+            isUpdatingClashes = true;
+            try
             {
-                ClashDetectHelpers.AddClashTestByDiscipline(clashData, sequence, itemViewModelList);
+                if (!ClashDetectHelpers.RebuildClashTests(document, clashData, itemViewModelList))
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
+                        "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
-
-            ClashDetectHelpers.RunAllClashTests(activeDocument);
-            UploadClashTestCollectionView(activeDocument);
+            catch (Exception ex)
+            {
+                ShowCommandError("Проверка коллизий", ex);
+            }
+            finally
+            {
+                isUpdatingClashes = false;
+                UploadClashTestCollectionView(activeDocument);
+            }
         }
 
 
@@ -434,14 +472,21 @@ namespace ClashManager
                 return;
             }
 
-            activeDocument.CurrentSelection.Clear();
-            foreach (object item in conditionViewData)
+            try
             {
-                if (item is ConditionModel condition)
-                {
-                    NavisSearchHelper.SearchByPropertyValue(activeDocument, condition, itemViewModelList);
-                }
+                RefreshSearchProperties();
+                NavisSearchHelper.SearchByConditions(activeDocument, conditionViewData.OfType<ConditionModel>(), PropertyDataCollection);
             }
+            catch (Exception ex)
+            {
+                ShowCommandError("Поиск по свойствам", ex);
+            }
+        }
+
+        private static void ShowCommandError(string caption, Exception error)
+        {
+            Debug.WriteLine(error);
+            MessageBox.Show(NavisApplication.Gui.MainWindow, error.Message, caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
 

@@ -28,22 +28,17 @@ namespace ClashManager.Models
         public string DisplayName { get; private set; }
         public string SortedName { get; private set; }
         public int DigitName { get; private set; }
-        public long FileSize { get; private set; }
+        public (Guid Model, Guid Item, int LayerIndex) Key { get; }
 
 
         private readonly ModelItem NativeModelItem;
-        public ItemFileModel(ModelItem modelItem, string filename)
+        public ItemFileModel(ModelItem modelItem, Guid modelGuid, int layerIndex)
         {
             NativeModelItem = modelItem;
-            DisplayName = Path.GetFileNameWithoutExtension(modelItem.DisplayName);
+            Key = (modelGuid, modelItem.InstanceGuid, layerIndex);
+            DisplayName = Path.GetFileNameWithoutExtension(modelItem.DisplayName) ?? string.Empty;
             DigitName = GetDigitalValue(DisplayName);
             SortedName = GetSortedName(DisplayName);
-
-            FileInfo fileInfo = new FileInfo(filename);
-            if (fileInfo != null && fileInfo.Exists)
-            {
-                FileSize = fileInfo.Length;
-            }
         }
 
 

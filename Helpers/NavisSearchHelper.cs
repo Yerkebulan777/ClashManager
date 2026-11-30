@@ -3,6 +3,7 @@ using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
@@ -12,164 +13,169 @@ namespace ClashManager.Helpers
 {
     internal static class NavisSearchHelper
     {
-        private static PropertyCategory propertyCategory { get; set; }
+        private const string ElementCategoryName = "LcRevitData_Element";
 
 
-        public static ObservableCollection<DataProperty> GetPropertyData(List<ItemFileModel> modelList)
+        public static ObservableCollection<DataProperty> GetPropertyData(Document document)
         {
-            ObservableCollection<DataProperty> outputData = new ObservableCollection<DataProperty>();
-
-            if (modelList != null && modelList.Count > 0)
+            if (document == null || document.Models.Count == 0)
             {
-                HashSet<string> nameSet = new HashSet<string>();
+                return new ObservableCollection<DataProperty>();
+            }
 
-                List<ItemFileModel> largestModels = modelList.GroupBy(vm => vm.ProjectDiscipline)
-                .Select(group => group.OrderByDescending(vm => vm.FileSize).First()).ToList();
+            Dictionary<string, DataProperty> properties = new Dictionary<string, DataProperty>(StringComparer.Ordinal);
+            using (Search search = new Search())
+            {
+                search.PruneBelowMatch = false;
+                search.SearchConditions.Add(SearchCondition.HasCategoryByName(ElementCategoryName));
+                search.Selection.SelectAll();
 
-                foreach (ItemFileModel itemModel in largestModels)
+                using (ModelItemCollection matches = search.FindAll(document, false))
                 {
-                    ModelItem modelItem = itemModel.GetModelItem();
-
-                    if (modelItem != null && !modelItem.IsDisposed)
+                    foreach (ModelItem item in matches)
                     {
-                        ModelItemCollection children = GetCompositeChildren(modelItem);
-
-                        if (children != null && children.First is ModelItem targetItem)
+                        PropertyCategory category = item.PropertyCategories.FindCategoryByName(ElementCategoryName);
+                        if (category == null)
                         {
-                            PropertyCategoryCollection propertyCatCollection = targetItem.PropertyCategories;
-                            propertyCategory = propertyCatCollection.FindCategoryByName("LcRevitData_Element");
+                            continue;
+                        }
 
-                            if (propertyCategory != null && propertyCategory.Properties.Any())
+                        foreach (DataProperty property in category.Properties)
+                        {
+                            if (!properties.ContainsKey(property.Name) && SupportsComparison(property.Value))
                             {
-                                foreach (DataProperty property in propertyCategory.Properties)
-                                {
-                                    if (property.Value is VariantData variant && nameSet.Add(property.Name))
-                                    {
-                                        if (variant.IsBoolean || variant.IsDisplayString || variant.IsDoubleLength)
-                                        {
-                                            outputData.Add(property);
-                                        }
-                                    }
-                                }
+                                properties.Add(property.Name, property);
                             }
                         }
                     }
-
                 }
             }
 
-            return outputData;
+            return new ObservableCollection<DataProperty>(properties.Values
+                .OrderBy(property => property.DisplayName).ThenBy(property => property.Name));
         }
 
 
-        public static ModelItemCollection GetCompositeChildren(ModelItem item, bool first = true)
+        public static void SearchByConditions(Document document, IEnumerable<ConditionModel> conditions,
+            IEnumerable<DataProperty> properties)
         {
-            ModelItemCollection result = new ModelItemCollection();
-            Stack<ModelItem> stack = new Stack<ModelItem>();
-
-            stack.Push(item);
-
-            while (stack.Count > 0)
+            Dictionary<string, DataProperty> propertiesByName = properties.ToDictionary(property => property.Name);
+            List<(SearchCondition Condition, string Name)> queries = new List<(SearchCondition, string)>();
+            foreach (ConditionModel condition in conditions)
             {
-                ModelItem currentItem = stack.Pop();
-                foreach (ModelItem child in currentItem.Children)
+                int row = queries.Count + 1;
+                if (!condition.IsValidCondition())
                 {
-                    if (child.IsCollection || child.IsLayer)
-                    {
-                        stack.Push(child);
-                    }
-                    else if (child.IsComposite)
-                    {
-                        result.Add(child);
-
-                        if (first)
-                        {
-                            break;
-                        }
-                    }
+                    throw new InvalidOperationException($"Строка {row}: заполните свойство, сравнение и значение.");
                 }
+
+                if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out DataProperty property))
+                {
+                    throw new InvalidOperationException($"Строка {row}: свойство недоступно в текущем документе.");
+                }
+
+                SearchConditionComparison comparison = condition.SearchConditionComparison;
+                if (!GetComparisons(property.Value).Contains(comparison))
+                {
+                    throw new InvalidOperationException($"Строка {row}: сравнение недоступно для этого свойства.");
+                }
+
+                VariantData value;
+                try
+                {
+                    value = GetVariantData(property.Value.DataType, condition.ConditionValue);
+                }
+                catch (Exception ex) when (ex is FormatException || ex is OverflowException)
+                {
+                    throw new InvalidOperationException($"Строка {row}: неверное значение для свойства «{property.DisplayName}».", ex);
+                }
+
+                queries.Add((SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value),
+                    $"{property.DisplayName} {comparison} {condition.ConditionValue}"));
             }
 
-            return result;
-        }
-
-
-        public static void SearchByPropertyValue(Document doc, ConditionModel condition, List<ItemFileModel> itemModelList)
-        {
-            if (propertyCategory != null && condition.IsValidCondition())
+            HashSet<ModelItem> allMatches = new HashSet<ModelItem>();
+            List<FolderItem> folders = new List<FolderItem>();
+            try
             {
-                ObservableCollection<DataProperty> properties = GetPropertyData(itemModelList);
-                DataProperty property = condition.GetDataProperty(properties.ToList());
-
-                if (property != null)
+                foreach (var query in queries)
                 {
-                    try
+                    using (Search search = new Search())
                     {
-                        using (Search search = new Search())
+                        search.PruneBelowMatch = false;
+                        search.SearchConditions.Add(query.Condition);
+                        search.Selection.SelectAll();
+                        using (ModelItemCollection results = search.FindAll(document, false))
                         {
-                            string valueString = condition.ConditionValue;
-
-                            SearchConditionComparison comparison = condition.SearchConditionComparison;
-
-                            VariantData variantData = GetVariantData(property.Value.DataType, valueString);
-
-                            search.SearchConditions.Add(SearchCondition.HasPropertyByName(propertyCategory.Name, property.Name).CompareWith(comparison, variantData));
-
-                            search.Selection.SelectAll();
-
-                            search.Locations = SearchLocations.DescendantsAndSelf;
-
-                            ModelItemCollection searchResults = search.FindAll(doc, false);
-
-                            if (searchResults.Count > 0)
+                            if (results.Count > 0)
                             {
-                                doc.Models.SetHidden(searchResults, true);
-                                doc.CurrentSelection.CopyFrom(searchResults);
-                                string displayName = $"{property.DisplayName} {comparison} {valueString}";
-                                CreateSelectionSet(doc, displayName, searchResults);
+                                folders.Add(CreateSelectionSet(query.Name, results));
+                                allMatches.UnionWith(results);
                             }
                         }
                     }
-                    catch (Exception ex)
+                }
+
+                int previousSetCount = document.SelectionSets.Value.Count;
+                List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
+                List<ModelItem> visibleMatches = allMatches.Where(item => !item.IsHidden).ToList();
+                try
+                {
+                    foreach (FolderItem folder in folders)
                     {
-                        throw new InvalidOperationException(ex.Message);
+                        document.SelectionSets.AddCopy(folder);
+                    }
+
+                    document.CurrentSelection.CopyFrom(allMatches);
+                    if (visibleMatches.Count > 0)
+                    {
+                        document.Models.SetHidden(visibleMatches, true);
                     }
                 }
-
-            }
-        }
-
-
-        private static void CreateSelectionSet(Document doc, string displayName, ModelItemCollection searchResults)
-        {
-            ModelItemCollection collection = new ModelItemCollection();
-
-            FolderItem oFolder = new FolderItem { DisplayName = displayName };
-
-            Dictionary<string, HashSet<ModelItem>> modelGroupData = new Dictionary<string, HashSet<ModelItem>>();
-
-            foreach (ModelItem moditem in searchResults)
-            {
-                string key = moditem.Ancestors.First.DisplayName;
-
-                if (!modelGroupData.ContainsKey(key))
+                catch
                 {
-                    modelGroupData[key] = new HashSet<ModelItem>();
+                    for (int index = document.SelectionSets.Value.Count - 1; index >= previousSetCount; index--)
+                    {
+                        document.SelectionSets.RemoveAt(index);
+                    }
+
+                    document.CurrentSelection.CopyFrom(previousSelection);
+                    if (visibleMatches.Count > 0)
+                    {
+                        document.Models.SetHidden(visibleMatches, false);
+                    }
+
+                    throw;
                 }
-
-                _ = modelGroupData[key].Add(moditem);
             }
-
-            foreach (KeyValuePair<string, HashSet<ModelItem>> item in modelGroupData)
+            finally
             {
-                collection.Clear();
-                collection.AddRange(item.Value);
-                oFolder.Children.Add(new SelectionSet(collection) { DisplayName = item.Key });
+                foreach (FolderItem folder in folders)
+                {
+                    folder.Dispose();
+                }
             }
-
-            doc.SelectionSets.AddCopy(oFolder);
         }
 
+
+        private static FolderItem CreateSelectionSet(string displayName, ModelItemCollection searchResults)
+        {
+            FolderItem folder = new FolderItem { DisplayName = displayName };
+            foreach (var group in searchResults.GroupBy(item => item.Model?.Guid ?? Guid.Empty))
+            {
+                ModelItem first = group.First();
+                using (ModelItemCollection collection = new ModelItemCollection())
+                {
+                    collection.AddRange(group.Distinct());
+                    folder.Children.Add(new SelectionSet(collection)
+                    {
+                        DisplayName = first.Model?.RootItem?.DisplayName ?? first.DisplayName ?? "Элементы"
+                    });
+                }
+            }
+
+            return folder;
+        }
 
         public static void SearchByDisplayName(in Document document, string displayName)
         {
@@ -210,48 +216,49 @@ namespace ClashManager.Helpers
 
         private static VariantData GetVariantData(VariantDataType dataType, string value)
         {
-            VariantData variantData = null;
             switch (dataType)
             {
                 case VariantDataType.Boolean:
-                    variantData = VariantData.FromBoolean(Convert.ToBoolean(value));
-                    break;
-                case VariantDataType.Double:
-                    variantData = VariantData.FromDouble(Convert.ToDouble(value));
-                    break;
+                    return VariantData.FromBoolean(bool.Parse(value));
                 case VariantDataType.Int32:
-                    variantData = VariantData.FromInt32(Convert.ToInt32(value));
-                    break;
+                    return VariantData.FromInt32(int.Parse(value, CultureInfo.CurrentCulture));
                 case VariantDataType.DisplayString:
-                    variantData = VariantData.FromDisplayString(value);
-                    break;
+                    return VariantData.FromDisplayString(value);
                 case VariantDataType.DateTime:
-                    variantData = VariantData.FromDateTime(Convert.ToDateTime(value));
-                    break;
+                    return VariantData.FromDateTime(DateTime.Parse(value, CultureInfo.CurrentCulture));
+                case VariantDataType.Double:
+                    return VariantData.FromDouble(ParseNumber(value));
                 case VariantDataType.DoubleLength:
-                    variantData = VariantData.FromDoubleLength(Convert.ToDouble(value));
-                    break;
+                    return VariantData.FromDoubleLength(ParseNumber(value));
                 case VariantDataType.DoubleAngle:
-                    variantData = VariantData.FromDoubleAngle(Convert.ToDouble(value));
-                    break;
-                case VariantDataType.NamedConstant:
-                    variantData = VariantData.FromNamedConstant(new NamedConstant(value));
-                    break;
-                case VariantDataType.IdentifierString:
-                    variantData = VariantData.FromIdentifierString(value);
-                    break;
+                    return VariantData.FromDoubleAngle(ParseNumber(value));
                 case VariantDataType.DoubleArea:
-                    variantData = VariantData.FromDoubleArea(Convert.ToDouble(value));
-                    break;
+                    return VariantData.FromDoubleArea(ParseNumber(value));
                 case VariantDataType.DoubleVolume:
-                    variantData = VariantData.FromDoubleArea(Convert.ToDouble(value));
-                    break;
+                    return VariantData.FromDoubleVolume(ParseNumber(value));
                 default:
-                    break;
+                    throw new FormatException("Неподдерживаемый тип свойства.");
             }
-            return variantData;
         }
 
+
+        private static double ParseNumber(string value)
+        {
+            double number = double.Parse(value, NumberStyles.Float, CultureInfo.CurrentCulture);
+            if (double.IsNaN(number) || double.IsInfinity(number))
+            {
+                throw new FormatException("Требуется конечное число.");
+            }
+
+            return number;
+        }
+
+
+        private static bool SupportsComparison(VariantData value)
+        {
+            return value != null
+                && (value.IsBoolean || value.IsDisplayString || value.IsAnyDouble || value.IsInt32 || value.IsDateTime);
+        }
 
         private static object GetPropertyValue(DataProperty property)
         {
@@ -318,7 +325,7 @@ namespace ClashManager.Helpers
                 comparisons.Add(SearchConditionComparison.DisplayStringContains);
                 comparisons.Add(SearchConditionComparison.DisplayStringWildcard);
             }
-            else if (variantData.IsAnyDouble || variantData.IsDoubleLength)
+            else if (variantData.IsAnyDouble || variantData.IsInt32)
             {
                 comparisons.Add(SearchConditionComparison.Equal);
                 comparisons.Add(SearchConditionComparison.NotEqual);
