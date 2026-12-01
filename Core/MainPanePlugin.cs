@@ -1,4 +1,5 @@
 ﻿using Autodesk.Navisworks.Api.Plugins;
+using ClashManager.Logging;
 using System.Windows.Forms;
 using System.Windows.Forms.Integration;
 
@@ -38,7 +39,7 @@ namespace ClashManager.Core
         public override void DestroyControlPane(Control pane)
         {
             // releases all resources /dispose
-            //Log.CloseAndFlush();
+            LogManager.Shutdown();
             pane?.Dispose();
         }
 

@@ -1,12 +1,12 @@
 ﻿using Autodesk.Navisworks.Api;
 using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Helpers;
+using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -92,13 +92,11 @@ namespace ClashManager
                     fullPath = Path.GetDirectoryName(fullPath);
                 }
 
-                string inputPath = PathHelper.GetUNCPath(fullPath);
-                string resolvedRoot = PathHelper.GetPathFromRoot(inputPath, "PROJECT");
-                return !string.IsNullOrEmpty(resolvedRoot) ? resolvedRoot : inputPath;
+                return PathHelper.GetUNCPath(fullPath);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
             {
-                Debug.WriteLine(ex.Message);
+                LogManager.Warn(nameof(MainUserControl), $"Invalid project path '{value}'.", ex);
                 return null;
             }
         }
@@ -160,7 +158,7 @@ namespace ClashManager
                 clashTestViewData = value;
                 if (value != null && value.CanGroup && value.CanSort)
                 {
-                    Debug.WriteLine($"ClashTestCollectionView count {clashTestViewData.Count}");
+                    LogManager.Debug(nameof(MainUserControl), $"ClashTestCollectionView count: {clashTestViewData.Count}");
 
                     using (clashTestViewData.DeferRefresh())
                     {
@@ -187,7 +185,7 @@ namespace ClashManager
                 {
                     conditionViewData = value;
                     OnPropertyChanged(nameof(ConditionCollectionView));
-                    Debug.WriteLine($"ConditionCollectionView count {conditionViewData.Count}");
+                    LogManager.Debug(nameof(MainUserControl), $"ConditionCollectionView count: {conditionViewData.Count}");
                 }
             }
         }
@@ -203,7 +201,7 @@ namespace ClashManager
                 {
                     propertyDataCollection = value;
                     OnPropertyChanged(nameof(PropertyDataCollection));
-                    Debug.WriteLine($"PropertyDataCollection count {propertyDataCollection.Count}");
+                    LogManager.Debug(nameof(MainUserControl), $"PropertyDataCollection count: {propertyDataCollection.Count}");
                 }
             }
         }
@@ -371,7 +369,7 @@ namespace ClashManager
             selectedPath = null;
             using (FolderBrowserDialog dialog = new FolderBrowserDialog
             {
-                Description = "Выберите папку проекта",
+                Description = ProjectStructureHelper.SelectProjectFolderDescription,
                 ShowNewFolderButton = false
             })
             {
@@ -380,15 +378,31 @@ namespace ClashManager
                     dialog.SelectedPath = projectPath;
                 }
 
-                if (dialog.ShowDialog(NavisApplication.Gui.MainWindow) == DialogResult.OK
-                    && !string.IsNullOrWhiteSpace(dialog.SelectedPath))
+                while (dialog.ShowDialog(NavisApplication.Gui.MainWindow) == DialogResult.OK)
                 {
-                    selectedPath = dialog.SelectedPath;
-                    return true;
+                    if (string.IsNullOrWhiteSpace(dialog.SelectedPath))
+                    {
+                        continue;
+                    }
+
+                    if (ProjectStructureHelper.HasRequiredProjectFolder(dialog.SelectedPath))
+                    {
+                        selectedPath = dialog.SelectedPath;
+                        return true;
+                    }
+
+                    ShowMissingProjectFolderWarning();
                 }
             }
 
             return false;
+        }
+
+        private static void ShowMissingProjectFolderWarning()
+        {
+            MessageBox.Show(NavisApplication.Gui.MainWindow,
+                ProjectStructureHelper.MissingRequiredFolderMessage,
+                "Выбор проекта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
 
@@ -448,6 +462,12 @@ namespace ClashManager
                 }
             }
 
+            if (!ProjectStructureHelper.HasRequiredProjectFolder(projectPath))
+            {
+                ShowMissingProjectFolderWarning();
+                return;
+            }
+
             int initialModelCount = document.Models.Count;
             List<string> fileNames = new List<string>();
             bool failed = false;
@@ -485,7 +505,7 @@ namespace ClashManager
 
             if (ReferenceEquals(document, activeDocument) && !document.IsClear)
             {
-                PathHelper.SaveAsemblyAsNWF(projectPath, fileNames);
+                ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, fileNames);
             }
         }
 
@@ -537,7 +557,7 @@ namespace ClashManager
                 if (MessageBox.Show(owner, message) == DialogResult.OK)
                 {
                     Clipboard.SetText(message);
-                    Console.WriteLine(message);
+                    LogManager.Info(nameof(MainUserControl), $"Excel export result: {message}");
                 }
             }
         }
@@ -628,7 +648,7 @@ namespace ClashManager
 
         private static void ShowCommandError(string caption, Exception error)
         {
-            Debug.WriteLine(error);
+            LogManager.Error(nameof(MainUserControl), $"Command failed: {caption}", error);
             MessageBox.Show(NavisApplication.Gui.MainWindow, error.Message, caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 

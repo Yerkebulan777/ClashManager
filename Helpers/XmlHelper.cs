@@ -1,6 +1,6 @@
-﻿using System;
+﻿using ClashManager.Logging;
+using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -39,6 +39,7 @@ namespace ClashManager.Helpers
             }
             catch (Exception ex)
             {
+                LogManager.Error(nameof(XmlHelper), $"Failed to serialize XML to '{filePath}'.", ex);
                 _ = MessageBox.Show(ex.ToString());
             }
             finally
@@ -49,7 +50,7 @@ namespace ClashManager.Helpers
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    Debug.WriteLine(ex);
+                    LogManager.Debug(nameof(XmlHelper), $"Failed to delete temporary XML file '{temporaryPath}': {ex.Message}");
                 }
                 finally
                 {
@@ -98,7 +99,7 @@ namespace ClashManager.Helpers
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex, ex.Message);
+                LogManager.Error(nameof(XmlHelper), $"Failed to remove duplicate elements from '{filePath}'.", ex);
             }
         }
 
