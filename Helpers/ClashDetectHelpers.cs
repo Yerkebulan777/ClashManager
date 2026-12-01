@@ -6,8 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Text;
 using System.Windows.Forms;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
 using Model = Autodesk.Navisworks.Api.Model;
@@ -295,36 +293,6 @@ namespace ClashManager.Helpers
             }
         }
 
-        public static List<ClashResultModel> GetClashResults(Document doc, string caption = "Information")
-        {
-            DocumentClash documentClash = doc.GetClash();
-
-            List<ClashResultModel> output = new List<ClashResultModel>();
-
-            DocumentClashTests clashTestData = documentClash.TestsData;
-
-            IWin32Window owner = NavisApplication.Gui.MainWindow;
-
-            foreach (ClashTest test in EnumerateTests(clashTestData.Value.TestsRoot.Children))
-            {
-                string message = $"Add ( {test.DisplayName} ) firstDescendant to collection";
-
-                DialogResult res = MessageBox.Show(owner, message, caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
-
-                if (res.Equals(DialogResult.OK))
-                {
-                    output.AddRange(EnumerateClashResults(test).Select(result => new ClashResultModel(result)));
-                }
-                else
-                {
-                    break;
-                }
-            }
-
-            return output;
-        }
-
-
         internal static IEnumerable<ClashResult> EnumerateClashResults(GroupItem group)
         {
             foreach (SavedItem child in group.Children)
@@ -375,22 +343,5 @@ namespace ClashManager.Helpers
                 _ = MessageBox.Show(owner, $"Error: {ex.Message}\n{ex.InnerException}");
             }
         }
-
-
-        public static void PrintProperties(object obj)
-        {
-            Type objType = obj.GetType();
-
-            StringBuilder builder = new StringBuilder();
-
-            _ = builder.AppendLine($"Свойства объекта: {objType.Name}");
-
-            foreach (PropertyInfo prop in objType.GetProperties())
-            {
-                _ = builder.AppendLine($"{prop.Name} => {prop.GetValue(obj)}");
-            }
-        }
-
-
     }
 }

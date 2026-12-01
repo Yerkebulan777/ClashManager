@@ -29,6 +29,7 @@ namespace ClashManager
         private volatile bool isLoadingModels;
         private bool isUpdatingClashes;
         private bool searchPropertiesDirty = true;
+        private bool conditionsLoaded;
         private Document modelListDocument;
 
         private static readonly string myDocumentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -45,16 +46,18 @@ namespace ClashManager
         }
 
 
-        #region Propeties
+        #region Properties
 
-        private bool readOnly = true;
-        public bool IsReadOnly
+        public Array Disciplines { get; } = Enum.GetValues(typeof(Discipline));
+
+        private bool isEditing;
+        public bool IsEditing
         {
-            get => readOnly;
+            get => isEditing;
             set
             {
-                readOnly = value;
-                OnPropertyChanged(nameof(IsReadOnly));
+                isEditing = value;
+                OnPropertyChanged(nameof(IsEditing));
             }
         }
 
@@ -65,39 +68,8 @@ namespace ClashManager
             get => projectPath;
             set
             {
-                projectPath = NormalizeProjectPath(value);
+                projectPath = PathHelper.GetUNCPath(value);
                 OnPropertyChanged(nameof(InputPathText));
-            }
-        }
-
-
-        private static string NormalizeProjectPath(string value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return null;
-            }
-
-            string trimmed = value.Trim().Trim('"').Trim();
-            if (string.IsNullOrWhiteSpace(trimmed) || !PathHelper.IsPath(trimmed))
-            {
-                return null;
-            }
-
-            try
-            {
-                string fullPath = Path.GetFullPath(trimmed);
-                if (File.Exists(fullPath))
-                {
-                    fullPath = Path.GetDirectoryName(fullPath);
-                }
-
-                return PathHelper.GetUNCPath(fullPath);
-            }
-            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
-            {
-                LogManager.Warn(nameof(MainUserControl), $"Invalid project path '{value}'.", ex);
-                return null;
             }
         }
 
@@ -149,49 +121,23 @@ namespace ClashManager
         }
 
 
-        private ListCollectionView clashTestViewData;
-        public ListCollectionView ClashTestCollectionView
+        private List<ClashTestModel> clashTests = new List<ClashTestModel>();
+        public List<ClashTestModel> ClashTests
         {
-            get => clashTestViewData;
+            get => clashTests;
             set
             {
-                clashTestViewData = value;
-                if (value != null && value.CanGroup && value.CanSort)
-                {
-                    LogManager.Debug(nameof(MainUserControl), $"ClashTestCollectionView count: {clashTestViewData.Count}");
-
-                    using (clashTestViewData.DeferRefresh())
-                    {
-                        clashTestViewData.SortDescriptions.Clear();
-                        clashTestViewData.GroupDescriptions.Clear();
-                        clashTestViewData.SortDescriptions.Add(new SortDescription(nameof(ClashTestModel.DisplayName), ListSortDirection.Ascending));
-                    }
-                }
-
-                OnPropertyChanged(nameof(ClashTestCollectionView));
+                clashTests = value;
+                LogManager.Debug(nameof(MainUserControl), $"ClashTests count: {clashTests.Count}");
+                OnPropertyChanged(nameof(ClashTests));
             }
         }
 
 
-        private ListCollectionView conditionViewData;
+        public ObservableCollection<ConditionModel> Conditions { get; } = new ObservableCollection<ConditionModel>();
 
 
-        public ListCollectionView ConditionCollectionView
-        {
-            get => conditionViewData;
-            set
-            {
-                if (conditionViewData != value)
-                {
-                    conditionViewData = value;
-                    OnPropertyChanged(nameof(ConditionCollectionView));
-                    LogManager.Debug(nameof(MainUserControl), $"ConditionCollectionView count: {conditionViewData.Count}");
-                }
-            }
-        }
-
-
-        private ObservableCollection<DataProperty> propertyDataCollection;
+        private ObservableCollection<DataProperty> propertyDataCollection = new ObservableCollection<DataProperty>();
         public ObservableCollection<DataProperty> PropertyDataCollection
         {
             get => propertyDataCollection;
@@ -297,10 +243,11 @@ namespace ClashManager
 
         private void UploadClashTestCollectionView(Document document)
         {
-            List<ClashTestModel> tests = document != null && !document.IsClear
+            ClashTests = document != null && !document.IsClear
                 ? ClashDetectHelpers.GetClashTestModelCollection(document)
+                    .OrderBy(test => test.DisplayName)
+                    .ToList()
                 : new List<ClashTestModel>();
-            ClashTestCollectionView = new ListCollectionView(tests);
         }
 
 
@@ -345,11 +292,15 @@ namespace ClashManager
 
         private void RefreshSearchProperties()
         {
-            if (conditionViewData == null)
+            if (!conditionsLoaded)
             {
-                List<ConditionModel> savedConditions = XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath)
-                    .Where(model => model.IsValidCondition()).ToList();
-                ConditionCollectionView = new ListCollectionView(savedConditions);
+                foreach (ConditionModel model in XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath)
+                    .Where(model => model.IsValidCondition()))
+                {
+                    Conditions.Add(model);
+                }
+
+                conditionsLoaded = true;
             }
 
             if (searchPropertiesDirty)
@@ -481,12 +432,6 @@ namespace ClashManager
         }
 
 
-        private void SwitchLock_Click(object sender, RoutedEventArgs args)
-        {
-            IsReadOnly = !IsReadOnly;
-        }
-
-
         private void Update_Click(object sender, RoutedEventArgs args)
         {
             Document document = activeDocument;
@@ -519,7 +464,7 @@ namespace ClashManager
 
         private void Export_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument != null && ClashTestCollectionView?.IsEmpty == false)
+            if (activeDocument != null && ClashTests.Count > 0)
             {
                 ExportHelpers.ExportToExcel(activeDocument, out string message);
 
@@ -540,14 +485,9 @@ namespace ClashManager
 
         private void AddCondition_Click(object sender, RoutedEventArgs args)
         {
-            if (PropertyDataCollection != null && PropertyDataCollection.Count > 0)
+            if (PropertyDataCollection.Count > 0)
             {
-                object newItem = ConditionCollectionView.AddNewItem(new ConditionModel());
-
-                if (newItem != null)
-                {
-                    ConditionCollectionView.CommitNew();
-                }
+                Conditions.Add(new ConditionModel());
             }
         }
 
@@ -585,23 +525,17 @@ namespace ClashManager
 
         private void RemoveCondition_Click(object sender, RoutedEventArgs args)
         {
-            if (conditionViewData != null && conditionViewData.Count > 0)
+            if (Conditions.Count > 0)
             {
                 int index = ConditionDataGrid.SelectedIndex;
-
-                if (index == -1)
-                {
-                    index = conditionViewData.Count - 1;
-                }
-
-                ConditionCollectionView.RemoveAt(index);
+                Conditions.RemoveAt(index >= 0 ? index : Conditions.Count - 1);
             }
         }
 
 
         private void Search_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument == null || conditionViewData == null || conditionViewData.IsEmpty)
+            if (activeDocument == null || Conditions.Count == 0)
             {
                 return;
             }
@@ -609,7 +543,7 @@ namespace ClashManager
             try
             {
                 RefreshSearchProperties();
-                NavisSearchHelper.SearchByConditions(activeDocument, conditionViewData.OfType<ConditionModel>(), PropertyDataCollection);
+                NavisSearchHelper.SearchByConditions(activeDocument, Conditions, PropertyDataCollection);
             }
             catch (Exception ex)
             {
@@ -626,9 +560,9 @@ namespace ClashManager
 
         private void SaveConditionBtn_Click(object sender, RoutedEventArgs args)
         {
-            if (conditionViewData != null && PropertyDataCollection?.Count > 0)
+            if (PropertyDataCollection.Count > 0)
             {
-                XmlHelper.SaveToFile(conditionViewData.OfType<ConditionModel>().ToList(), conditionDataPath);
+                XmlHelper.SaveToFile(Conditions.ToList(), conditionDataPath);
             }
         }
 

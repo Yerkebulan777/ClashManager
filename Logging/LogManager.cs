@@ -2,95 +2,87 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Threading;
+using System.Text;
 
 namespace ClashManager.Logging
 {
-    public enum LogLevel
-    {
-        Trace,
-        Debug,
-        Information,
-        Warning,
-        Error,
-        Critical,
-        None
-    }
-
     public static class LogManager
     {
         private const int RetentionDays = 3;
+        private const string DateFormat = "yyyy-MM-dd HH:mm:ss";
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string LogsDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "ClashManager",
             "Logs");
         private static readonly object Sync = new object();
-        private static AppLogger _logger;
+        private static StreamWriter _writer;
 
-#if DEBUG
-        private static readonly LogLevel DefaultMinimumLevel = LogLevel.Debug;
-#else
-        private static readonly LogLevel DefaultMinimumLevel = LogLevel.Information;
-#endif
-
-        public static LogLevel MinimumLevel { get; set; } = DefaultMinimumLevel;
-
-        public static bool IsEnabled(LogLevel level)
+        public static void Debug(string category, string message)
         {
-            return level != LogLevel.None && level >= MinimumLevel;
+#if DEBUG
+            Write("DBG", category, message);
+#endif
         }
 
-        public static AppLogger ResolveLogger()
+        public static void Info(string category, string message) => Write("INF", category, message);
+
+        public static void Warn(string category, string message, Exception ex = null) => Write("WRN", category, message, ex);
+
+        public static void Error(string category, string message, Exception ex = null) => Write("ERR", category, message, ex);
+
+        private static void Write(string code, string category, string message, Exception ex = null)
         {
-            AppLogger logger = Volatile.Read(ref _logger);
-            if (logger != null)
-            {
-                return logger;
-            }
+            string shortCategory = string.IsNullOrEmpty(category) ? "?" : category.Substring(category.LastIndexOf('.') + 1);
+            string timestamp = DateTime.Now.ToString(DateFormat, CultureInfo.InvariantCulture);
+            string line = ex == null
+                ? $"{timestamp} {code} {shortCategory}: {message}"
+                : $"{timestamp} {code} {shortCategory}: {message}\r\n{ex}";
+
+            System.Diagnostics.Debug.WriteLine(line);
 
             lock (Sync)
             {
-                if (_logger == null)
+                try
                 {
-                    Directory.CreateDirectory(LogsDirectory);
-                    CleanupOldLogs();
-
-                    string logPath;
-                    using (Process process = Process.GetCurrentProcess())
+                    if (_writer == null)
                     {
-                        logPath = Path.Combine(LogsDirectory, $"ClashManager pid-{process.Id}.log");
+                        _writer = OpenWriter();
                     }
 
-                    Archive(logPath);
-                    Interlocked.Exchange(ref _logger, new AppLogger(logPath));
+                    _writer.WriteLine(line);
                 }
-
-                return _logger;
+                catch (Exception logEx) when (!(logEx is OutOfMemoryException) && !(logEx is StackOverflowException))
+                {
+                    System.Diagnostics.Debug.WriteLine(logEx);
+                }
             }
         }
 
-        public static void Debug(string category, string message) => Write(LogLevel.Debug, category, message);
-
-        public static void Info(string category, string message) => Write(LogLevel.Information, category, message);
-
-        public static void Warn(string category, string message, Exception ex = null) => Write(LogLevel.Warning, category, message, ex);
-
-        public static void Error(string category, string message, Exception ex = null) => Write(LogLevel.Error, category, message, ex);
-
-        private static void Write(LogLevel level, string category, string message, Exception ex = null)
+        private static StreamWriter OpenWriter()
         {
-            if (!IsEnabled(level))
+            Directory.CreateDirectory(LogsDirectory);
+            CleanupOldLogs();
+
+            string logPath;
+            using (Process process = Process.GetCurrentProcess())
             {
-                return;
+                logPath = Path.Combine(LogsDirectory, $"ClashManager pid-{process.Id}.log");
             }
 
-            try
+            if (File.Exists(logPath))
             {
-                ResolveLogger().Write(DateTime.Now, level, category, message, ex);
+                try
+                {
+                    string stamp = File.GetLastWriteTime(logPath).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                    File.Move(logPath, Path.Combine(LogsDirectory, $"{Path.GetFileNameWithoutExtension(logPath)} {stamp}.log"));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                }
             }
-            catch (Exception logEx) when (!(logEx is OutOfMemoryException) && !(logEx is StackOverflowException))
-            {
-            }
+
+            return new StreamWriter(logPath, true, Utf8NoBom) { AutoFlush = true };
         }
 
         private static void CleanupOldLogs()
@@ -117,33 +109,20 @@ namespace ClashManager.Logging
             }
         }
 
-        private static void Archive(string logPath)
-        {
-            try
-            {
-                if (File.Exists(logPath))
-                {
-                    string stamp = File.GetLastWriteTime(logPath).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-                    File.Move(logPath, Path.Combine(LogsDirectory, $"{Path.GetFileNameWithoutExtension(logPath)} {stamp}.log"));
-                }
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-            }
-        }
-
         public static void Shutdown()
         {
             lock (Sync)
             {
-                MinimumLevel = DefaultMinimumLevel;
-                AppLogger previous = Interlocked.Exchange(ref _logger, null);
                 try
                 {
-                    previous?.Dispose();
+                    _writer?.Dispose();
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException) && !(ex is StackOverflowException))
                 {
+                }
+                finally
+                {
+                    _writer = null;
                 }
             }
         }

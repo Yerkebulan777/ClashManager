@@ -5,8 +5,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
-using System.Text;
-using System.Windows.Forms;
 
 
 namespace ClashManager.Helpers
@@ -177,43 +175,6 @@ namespace ClashManager.Helpers
             return folder;
         }
 
-        public static void SearchByDisplayName(in Document document, string displayName)
-        {
-            StringBuilder output = new StringBuilder(1000);
-
-            IWin32Window owner = Autodesk.Navisworks.Api.Application.Gui.MainWindow;
-
-            DateTime start = DateTime.Now;
-
-            //Create a new search
-            Search search = new Search();
-
-            search.SearchConditions.Add(SearchCondition.HasCategoryByName(PropertyCategoryNames.Geometry));
-
-            //...and not hidden
-            search.SearchConditions.Add(SearchCondition.HasPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemHidden).EqualValue(VariantData.FromBoolean(false)));
-
-            //...adding property
-            search.SearchConditions.Add(SearchCondition.HasPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemName).DisplayStringContains(displayName).IgnoreStringValueCase());
-
-            //set the selection to everything
-            search.Selection.SelectAll();
-
-            search.Locations = SearchLocations.DescendantsAndSelf;
-
-            //get the resulting collection by applying this search
-            ModelItemCollection searchResults = search.FindAll(document, false);
-
-            DateTime end = DateTime.Now;
-            DateTime taken = new DateTime(end.Ticks - start.Ticks);
-            _ = output.AppendLine($"{taken:mm:ss.fff} to find {searchResults.Count}");
-            if (MessageBox.Show(owner, output.ToString()) == DialogResult.OK && searchResults.Count > 0)
-            {
-                Autodesk.Navisworks.Api.Application.ActiveDocument.CurrentSelection.CopyFrom(searchResults);
-            }
-        }
-
-
         private static VariantData GetVariantData(VariantDataType dataType, string value)
         {
             switch (dataType)
@@ -260,120 +221,53 @@ namespace ClashManager.Helpers
                 && (value.IsBoolean || value.IsDisplayString || value.IsAnyDouble || value.IsInt32 || value.IsDateTime);
         }
 
-        private static object GetPropertyValue(DataProperty property)
-        {
-            object obj = null;
-            switch (property.Value.DataType)
-            {
-                case VariantDataType.Boolean:
-                    obj = property.Value.ToBoolean();
-                    break;
-                case VariantDataType.DateTime:
-                    obj = property.Value.ToDateTime();
-                    break;
-                case VariantDataType.DisplayString:
-                    obj = property.Value.ToDisplayString();
-                    break;
-                case VariantDataType.Double:
-                    obj = property.Value.ToDouble();
-                    break;
-                case VariantDataType.DoubleAngle:
-                    obj = property.Value.ToDoubleAngle();
-                    break;
-                case VariantDataType.DoubleArea:
-                    obj = property.Value.ToDoubleArea();
-                    break;
-                case VariantDataType.DoubleLength:
-                    obj = property.Value.ToDoubleLength();
-                    break;
-                case VariantDataType.DoubleVolume:
-                    obj = property.Value.ToDoubleVolume();
-                    break;
-                case VariantDataType.IdentifierString:
-                    obj = property.Value.ToIdentifierString();
-                    break;
-                case VariantDataType.Int32:
-                    obj = property.Value.ToInt32();
-                    break;
-                case VariantDataType.NamedConstant:
-                    obj = property.Value.ToNamedConstant();
-                    break;
-                case VariantDataType.None:
-                    obj = property.Value.ToString();
-                    break;
-                case VariantDataType.Point3D:
-                    obj = property.Value.ToString();
-                    break;
-            }
-            return obj;
-        }
-
-
         public static List<SearchConditionComparison> GetComparisons(VariantData variantData)
         {
-            List<SearchConditionComparison> comparisons = new List<SearchConditionComparison>();
-
             if (variantData.IsBoolean)
             {
-                comparisons.Add(SearchConditionComparison.Equal);
-                comparisons.Add(SearchConditionComparison.NotEqual);
-            }
-            else if (variantData.IsDisplayString)
-            {
-                comparisons.Add(SearchConditionComparison.Equal);
-                comparisons.Add(SearchConditionComparison.NotEqual);
-                comparisons.Add(SearchConditionComparison.DisplayStringContains);
-                comparisons.Add(SearchConditionComparison.DisplayStringWildcard);
-            }
-            else if (variantData.IsAnyDouble || variantData.IsInt32)
-            {
-                comparisons.Add(SearchConditionComparison.Equal);
-                comparisons.Add(SearchConditionComparison.NotEqual);
-                comparisons.Add(SearchConditionComparison.NumericLessThan);
-                comparisons.Add(SearchConditionComparison.NumericLessThanOrEqual);
-                comparisons.Add(SearchConditionComparison.NumericGreaterThanOrEqual);
-                comparisons.Add(SearchConditionComparison.NumericGreaterThan);
-            }
-
-            else if (variantData.IsDateTime)
-            {
-                comparisons.Add(SearchConditionComparison.Equal);
-                comparisons.Add(SearchConditionComparison.NotEqual);
-                comparisons.Add(SearchConditionComparison.DateTimeWithinDay);
-                comparisons.Add(SearchConditionComparison.DateTimeWithinWeek);
-            }
-
-            return comparisons;
-        }
-
-
-        public static void ShowPropertyValue(string categoryName, string propertyName, ModelItem item)
-        {
-            StringBuilder output = new StringBuilder(100);
-
-            IWin32Window owner = Autodesk.Navisworks.Api.Application.Gui.MainWindow;
-
-            PropertyCategory elementCategory = item.PropertyCategories.FindCategoryByDisplayName(categoryName);
-
-            DataPropertyCollection dataProperties = elementCategory.Properties;
-
-            for (int idx = 0; idx < dataProperties.Count; idx++)
-            {
-                DataProperty dp = dataProperties[idx];
-                if (dp.DisplayName.Equals(propertyName))
+                return new List<SearchConditionComparison>
                 {
-                    _ = output.AppendLine($"Name:  {item.DisplayName}");
-                    _ = output.AppendLine($"Value: {GetPropertyValue(dp)}");
-                    if (DialogResult.OK == MessageBox.Show(owner, output.ToString()))
-                    {
-                        break;
-                    }
-                }
+                    SearchConditionComparison.Equal,
+                    SearchConditionComparison.NotEqual
+                };
             }
 
+            if (variantData.IsDisplayString)
+            {
+                return new List<SearchConditionComparison>
+                {
+                    SearchConditionComparison.Equal,
+                    SearchConditionComparison.NotEqual,
+                    SearchConditionComparison.DisplayStringContains,
+                    SearchConditionComparison.DisplayStringWildcard
+                };
+            }
+
+            if (variantData.IsAnyDouble || variantData.IsInt32)
+            {
+                return new List<SearchConditionComparison>
+                {
+                    SearchConditionComparison.Equal,
+                    SearchConditionComparison.NotEqual,
+                    SearchConditionComparison.NumericLessThan,
+                    SearchConditionComparison.NumericLessThanOrEqual,
+                    SearchConditionComparison.NumericGreaterThanOrEqual,
+                    SearchConditionComparison.NumericGreaterThan
+                };
+            }
+
+            if (variantData.IsDateTime)
+            {
+                return new List<SearchConditionComparison>
+                {
+                    SearchConditionComparison.Equal,
+                    SearchConditionComparison.NotEqual,
+                    SearchConditionComparison.DateTimeWithinDay,
+                    SearchConditionComparison.DateTimeWithinWeek
+                };
+            }
+
+            return new List<SearchConditionComparison>();
         }
-
-
     }
-
 }

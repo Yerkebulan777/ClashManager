@@ -5,16 +5,6 @@ namespace ClashManager.Helpers
 {
     public static class PathHelper
     {
-        public static bool IsPath(string inputPath)
-        {
-            if (string.IsNullOrEmpty(inputPath))
-            {
-                return false;
-            }
-
-            return inputPath.IndexOfAny(Path.GetInvalidPathChars()) < 0;
-        }
-
         public static string GetUNCPath(string inputPath)
         {
             if (string.IsNullOrEmpty(inputPath))
@@ -42,15 +32,6 @@ namespace ClashManager.Helpers
             }
 
             return inputPath;
-        }
-
-        public static void CreateDirectoryIfNotExists(string filePath)
-        {
-            string directoryPath = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
         }
     }
 }

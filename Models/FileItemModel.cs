@@ -1,7 +1,6 @@
 ﻿using Autodesk.Navisworks.Api;
 using ClashManager.ViewModels;
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -85,12 +84,6 @@ namespace ClashManager.Models
             CultureInfo culture = new CultureInfo("en-US", false);
             displayName = new string(displayName.Where(char.IsLetterOrDigit).ToArray());
             return culture.TextInfo.ToTitleCase(displayName).Normalize();
-        }
-
-
-        public IEnumerable<Discipline> GetProjectDisciplines()
-        {
-            return Enum.GetValues(typeof(Discipline)).Cast<Discipline>();
         }
     }
 }
