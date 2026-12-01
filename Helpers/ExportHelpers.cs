@@ -1,5 +1,6 @@
 ﻿using Autodesk.Navisworks.Api;
 using ClosedXML.Excel;
+using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.IO;
@@ -74,6 +75,7 @@ namespace ClashManager.Helpers
                         if (saveClashData.ShowDialog(Autodesk.Navisworks.Api.Application.Gui.MainWindow) == DialogResult.OK)
                         {
                             workbook.SaveAs(saveClashData.FileName);
+                            LogManager.Info(nameof(ExportHelpers), $"Exported clash data to '{saveClashData.FileName}'.");
                             output = $"Successfully saved: {title}";
                         }
                     }
@@ -81,6 +83,7 @@ namespace ClashManager.Helpers
             }
             catch (Exception ex)
             {
+                LogManager.Error(nameof(ExportHelpers), $"Failed to export clash data for '{title}'.", ex);
                 output = $"Error occurred: {ex.Message}";
             }
         }

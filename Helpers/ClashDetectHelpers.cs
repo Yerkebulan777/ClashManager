@@ -43,6 +43,10 @@ namespace ClashManager.Helpers
                 {
                     pendingFiles.Add((path, file.Name));
                 }
+                else
+                {
+                    LogManager.Info(nameof(ClashDetectHelpers), $"Skipped already loaded model file: '{file.Name}' ({path})");
+                }
             }
 
             if (pendingFiles.Count == 0)
@@ -60,16 +64,27 @@ namespace ClashManager.Helpers
                 HashSet<string> afterPaths = new HashSet<string>(
                     document.Models.Select(model => PathHelper.GetUNCPath(model.FileName)),
                     StringComparer.OrdinalIgnoreCase);
+                List<string> failedNames = new List<string>();
                 foreach (var pending in pendingFiles)
                 {
                     if (afterPaths.Contains(pending.Path))
                     {
                         fileNames.Add(pending.Name);
                     }
+                    else
+                    {
+                        failedNames.Add(pending.Name);
+                    }
+                }
+
+                if (failedNames.Count > 0)
+                {
+                    LogManager.Warn(nameof(ClashDetectHelpers), $"Failed to append model file(s): {string.Join(", ", failedNames)}");
                 }
             }
 
-            LogManager.Info(nameof(ClashDetectHelpers), $"Loaded {fileNames.Count} of {pendingFiles.Count} model(s) from '{projectPath}'.");
+            string loadedList = fileNames.Count > 0 ? string.Join(", ", fileNames) : "(none)";
+            LogManager.Info(nameof(ClashDetectHelpers), $"Loaded {fileNames.Count} of {pendingFiles.Count} model(s) from '{projectPath}': {loadedList}");
             return fileNames;
         }
 
@@ -87,6 +102,7 @@ namespace ClashManager.Helpers
                 }
 
                 string modelPath = PathHelper.GetUNCPath(model.FileName);
+                string modelFileName = Path.GetFileName(modelPath);
                 if (!string.IsNullOrEmpty(model.SourceFileName)
                     && !string.Equals(model.FileName, model.SourceFileName, StringComparison.OrdinalIgnoreCase))
                 {
@@ -95,11 +111,13 @@ namespace ClashManager.Helpers
                         && File.Exists(modelPath) && File.Exists(sourcePath)
                         && File.GetLastWriteTimeUtc(modelPath) < File.GetLastWriteTimeUtc(sourcePath))
                     {
+                        LogManager.Debug(nameof(ClashDetectHelpers), $"Skipped outdated model file: '{modelFileName}'");
                         continue;
                     }
                 }
 
                 Discipline discipline = ProjectStructureHelper.GetModelDiscipline(modelPath);
+                LogManager.Info(nameof(ClashDetectHelpers), $"Model file: '{modelFileName}' (Discipline: {discipline})");
                 ModelItem firstDescendant = rootItem.Descendants.First;
                 if (firstDescendant != null && !firstDescendant.IsLayer && !firstDescendant.IsCollection)
                 {

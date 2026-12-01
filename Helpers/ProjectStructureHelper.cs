@@ -75,11 +75,14 @@ namespace ClashManager.Helpers
                 foreach (string filepath in EnumerateFilesInActiveTree(targetDir, extension, requiredExtension))
                 {
                     string fileName = Path.GetFileName(filepath);
-                    LogManager.Debug(nameof(ProjectStructureHelper), $"Discovered model candidate: {fileName}");
-
                     if (IsValidModelFileName(fileName))
                     {
+                        LogManager.Info(nameof(ProjectStructureHelper), $"Discovered model file: '{fileName}' ({filepath})");
                         result.Add(new FileInfo(filepath));
+                    }
+                    else
+                    {
+                        LogManager.Warn(nameof(ProjectStructureHelper), $"Skipped invalid model file name: '{fileName}' ({filepath})");
                     }
                 }
             }
