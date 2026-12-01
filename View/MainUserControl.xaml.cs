@@ -26,7 +26,7 @@ namespace ClashManager
     {
         private Document activeDocument { get; set; }
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
-        private bool isLoadingModels;
+        private volatile bool isLoadingModels;
         private bool isUpdatingClashes;
         private bool searchPropertiesDirty = true;
         private Document modelListDocument;
@@ -65,21 +65,41 @@ namespace ClashManager
             get => projectPath;
             set
             {
-                projectPath = null;
-                if (!string.IsNullOrWhiteSpace(value) && PathHelper.IsPath(value))
+                projectPath = NormalizeProjectPath(value);
+                OnPropertyChanged(nameof(InputPathText));
+            }
+        }
+
+
+        private static string NormalizeProjectPath(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            string trimmed = value.Trim().Trim('"').Trim();
+            if (string.IsNullOrWhiteSpace(trimmed) || !PathHelper.IsPath(trimmed))
+            {
+                return null;
+            }
+
+            try
+            {
+                string fullPath = Path.GetFullPath(trimmed);
+                if (File.Exists(fullPath))
                 {
-                    try
-                    {
-                        string inputPath = PathHelper.GetUNCPath(Path.GetFullPath(value));
-                        projectPath = PathHelper.GetPathFromRoot(inputPath, "PROJECT");
-                    }
-                    catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
-                    {
-                        Debug.WriteLine(ex.Message);
-                    }
+                    fullPath = Path.GetDirectoryName(fullPath);
                 }
 
-                OnPropertyChanged(nameof(InputPathText));
+                string inputPath = PathHelper.GetUNCPath(fullPath);
+                string resolvedRoot = PathHelper.GetPathFromRoot(inputPath, "PROJECT");
+                return !string.IsNullOrEmpty(resolvedRoot) ? resolvedRoot : inputPath;
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+            {
+                Debug.WriteLine(ex.Message);
+                return null;
             }
         }
 
@@ -91,7 +111,6 @@ namespace ClashManager
             set
             {
                 modelItemlViewData = value;
-                OnPropertyChanged(nameof(ModelItemCollectionView));
                 if (value != null && value.CanGroup && value.CanSort)
                 {
                     using (modelItemlViewData.DeferRefresh())
@@ -104,6 +123,30 @@ namespace ClashManager
                         modelItemlViewData.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ItemFileModel.ProjectDiscipline)));
                     }
                 }
+
+                UpdateModelGridGrouping(value != null && value.Count > 0);
+                OnPropertyChanged(nameof(ModelItemCollectionView));
+            }
+        }
+
+
+        private void UpdateModelGridGrouping(bool hasItems)
+        {
+            if (ModelDataGrid == null)
+            {
+                return;
+            }
+
+            if (hasItems)
+            {
+                if (ModelDataGrid.GroupStyle.Count == 0 && Resources["ModelGroupStyle"] is GroupStyle groupStyle)
+                {
+                    ModelDataGrid.GroupStyle.Add(groupStyle);
+                }
+            }
+            else if (ModelDataGrid.GroupStyle.Count > 0)
+            {
+                ModelDataGrid.GroupStyle.Clear();
             }
         }
 
@@ -115,7 +158,6 @@ namespace ClashManager
             set
             {
                 clashTestViewData = value;
-                OnPropertyChanged(nameof(ClashTestCollectionView));
                 if (value != null && value.CanGroup && value.CanSort)
                 {
                     Debug.WriteLine($"ClashTestCollectionView count {clashTestViewData.Count}");
@@ -127,6 +169,8 @@ namespace ClashManager
                         clashTestViewData.SortDescriptions.Add(new SortDescription(nameof(ClashTestModel.DisplayName), ListSortDirection.Ascending));
                     }
                 }
+
+                OnPropertyChanged(nameof(ClashTestCollectionView));
             }
         }
 
@@ -227,6 +271,11 @@ namespace ClashManager
 
         private void ModelCollectionChanged(object sender, EventArgs e)
         {
+            if (isLoadingModels)
+            {
+                return;
+            }
+
             Dispatcher.Invoke(() =>
             {
                 if (!isLoadingModels)
@@ -262,7 +311,8 @@ namespace ClashManager
             List<ItemFileModel> updatedModels = document != null && document.Models.Count > 0
                 ? ClashDetectHelpers.GetModelItemCollection(document)
                 : new List<ItemFileModel>();
-            if (document != null && ReferenceEquals(document, modelListDocument))
+            if (document != null && ReferenceEquals(document, modelListDocument)
+                && itemViewModelList.Count > 0 && updatedModels.Count > 0)
             {
                 var previousModels = itemViewModelList.ToDictionary(model => model.Key);
                 foreach (ItemFileModel model in updatedModels)
@@ -316,15 +366,91 @@ namespace ClashManager
 
         #region General Commands
 
-        private void Run_Click(object sender, RoutedEventArgs args)
+        private bool TrySelectProjectFolder(out string selectedPath)
         {
-            Document document = activeDocument;
-            if (document == null || isLoadingModels || !Directory.Exists(projectPath))
+            selectedPath = null;
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog
+            {
+                Description = "Выберите папку проекта",
+                ShowNewFolderButton = false
+            })
+            {
+                if (!string.IsNullOrEmpty(projectPath) && Directory.Exists(projectPath))
+                {
+                    dialog.SelectedPath = projectPath;
+                }
+
+                if (dialog.ShowDialog(NavisApplication.Gui.MainWindow) == DialogResult.OK
+                    && !string.IsNullOrWhiteSpace(dialog.SelectedPath))
+                {
+                    selectedPath = dialog.SelectedPath;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+
+        private void BrowseProjectPath_Click(object sender, RoutedEventArgs args)
+        {
+            if (isLoadingModels)
             {
                 return;
             }
 
+            if (TrySelectProjectFolder(out string selectedPath))
+            {
+                InputPathText = selectedPath;
+            }
+        }
+
+
+        private void Run_Click(object sender, RoutedEventArgs args)
+        {
+            if (isLoadingModels)
+            {
+                return;
+            }
+
+            if (activeDocument == null && NavisApplication.ActiveDocument != null)
+            {
+                SetActiveDocument(NavisApplication.ActiveDocument);
+            }
+
+            Document document = activeDocument;
+            if (document == null)
+            {
+                MessageBox.Show(NavisApplication.Gui.MainWindow, "Нет активного документа Navisworks.",
+                    "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string currentInput = ProjectPathTextBox?.Text;
+            if (!string.Equals(currentInput ?? string.Empty, projectPath ?? string.Empty, StringComparison.Ordinal))
+            {
+                InputPathText = currentInput;
+            }
+
+            if (string.IsNullOrEmpty(projectPath) || !Directory.Exists(projectPath))
+            {
+                if (!TrySelectProjectFolder(out string selectedPath))
+                {
+                    return;
+                }
+
+                InputPathText = selectedPath;
+                if (string.IsNullOrEmpty(projectPath) || !Directory.Exists(projectPath))
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Выбранная папка проекта недоступна.",
+                        "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
+            int initialModelCount = document.Models.Count;
             List<string> fileNames = new List<string>();
+            bool failed = false;
             isLoadingModels = true;
             try
             {
@@ -332,15 +458,32 @@ namespace ClashManager
             }
             catch (Exception ex)
             {
+                failed = true;
                 ShowCommandError("Загрузка моделей", ex);
             }
             finally
             {
                 isLoadingModels = false;
-                UploadPluginAllStateData();
+                if (failed || fileNames.Count > 0 || document.Models.Count != initialModelCount)
+                {
+                    UploadPluginAllStateData();
+                }
             }
 
-            if (fileNames.Count > 0 && ReferenceEquals(document, activeDocument) && !document.IsClear)
+            if (failed)
+            {
+                return;
+            }
+
+            if (fileNames.Count == 0)
+            {
+                MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    $"В папке \"{projectPath}\" не найдено новых моделей (.nwc) для загрузки.",
+                    "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (ReferenceEquals(document, activeDocument) && !document.IsClear)
             {
                 PathHelper.SaveAsemblyAsNWF(projectPath, fileNames);
             }

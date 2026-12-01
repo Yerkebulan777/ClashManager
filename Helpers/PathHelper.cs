@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using Autodesk.Navisworks.Api;
+using Microsoft.Win32;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
@@ -16,6 +17,13 @@ namespace ClashManager.Helpers
 {
     public static class PathHelper
     {
+        private static readonly Regex FileNamePattern = new Regex(
+            @"^(?=.{10,50}$)[^\s.~][^_\- ]*[_\- ].+$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex SectionLettersPattern = new Regex(
+            @"[\p{L}]+$",
+            RegexOptions.Compiled);
 
         private static readonly Dictionary<string, Discipline> disciplinesBySection = new Dictionary<string, Discipline>(StringComparer.OrdinalIgnoreCase)
         {
@@ -53,10 +61,14 @@ namespace ClashManager.Helpers
 
         public static string GetUNCPath(string inputPath)
         {
-            if (!string.IsNullOrEmpty(inputPath))
+            if (string.IsNullOrEmpty(inputPath))
             {
-                inputPath = Path.GetFullPath(inputPath);
+                return inputPath;
+            }
 
+            inputPath = Path.GetFullPath(inputPath);
+            if (inputPath.Length >= 2 && inputPath[1] == ':')
+            {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Network\\" + inputPath[0]))
                 {
                     object value = key?.GetValue("RemotePath");
@@ -102,23 +114,31 @@ namespace ClashManager.Helpers
                     _ = Directory.CreateDirectory(saveDirectory);
                 }
 
-                SaveFileDialog saveNavisFileDialog = new SaveFileDialog
+                using (SaveFileDialog saveNavisFileDialog = new SaveFileDialog
                 {
                     Filter = saveDialogFilter,
                     Title = "Save Navisworks File to...",
                     InitialDirectory = saveDirectory,
                     FileName = saveFileName
-                };
-
-                if (saveNavisFileDialog.ShowDialog() == DialogResult.OK)
+                })
                 {
-                    try
+                    IWin32Window owner = NavisApplication.Gui.MainWindow;
+                    if (saveNavisFileDialog.ShowDialog(owner) == DialogResult.OK)
                     {
-                        NavisApplication.Automation.SaveFile(saveNavisFileDialog.FileName);
-                    }
-                    catch (Exception ex)
-                    {
-                        _ = MessageBox.Show($"Error: {ex.Message}\n{ex.InnerException}");
+                        try
+                        {
+                            Document activeDocument = NavisApplication.ActiveDocument;
+                            if (activeDocument == null)
+                            {
+                                throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
+                            }
+
+                            activeDocument.SaveFile(saveNavisFileDialog.FileName);
+                        }
+                        catch (Exception ex)
+                        {
+                            _ = MessageBox.Show(owner, $"Error: {ex.Message}\n{ex.InnerException}");
+                        }
                     }
                 }
             }
@@ -159,32 +179,25 @@ namespace ClashManager.Helpers
         {
             List<FileInfo> result = new List<FileInfo>(10);
 
-            string pattern = @"^(\w+_\w\d_\w\d_.*)${10,50}";
-
             if (!string.IsNullOrEmpty(projectPath))
             {
                 foreach (string tempPath in Directory.EnumerateDirectories(projectPath).OrderBy(dp => dp))
                 {
-                    IEnumerable<string> dirs = Directory.EnumerateDirectories(tempPath).OrderBy(dp => dp);
+                    IEnumerable<string> matchingDirs = Directory.EnumerateDirectories(tempPath)
+                        .Where(subDir => Path.GetFileName(subDir).Contains(dirName))
+                        .OrderBy(dp => dp);
 
-                    foreach (string subDir in dirs.Where(subDir => Path.GetFileName(subDir).Contains(dirName)))
+                    foreach (string subDir in matchingDirs)
                     {
-                        foreach (string filepath in Directory.GetFiles(subDir, extension))
+                        foreach (string filepath in Directory.EnumerateFiles(subDir, extension))
                         {
-                            FileInfo fileInfo = new FileInfo(filepath);
+                            string fileName = Path.GetFileName(filepath);
+                            Debug.WriteLine(fileName);
 
-                            try
+                            if (FileNamePattern.IsMatch(fileName))
                             {
-                                if (Regex.IsMatch(fileInfo.Name, pattern))
-                                {
-                                    result.Add(fileInfo);
-                                }
+                                result.Add(new FileInfo(filepath));
                             }
-                            finally
-                            {
-                                Debug.WriteLine(fileInfo.Name);
-                            }
-
                         }
                     }
                 }
@@ -196,12 +209,17 @@ namespace ClashManager.Helpers
 
         internal static Discipline GetModelDiscipline(string filePath)
         {
-            string directory = string.IsNullOrEmpty(filePath) ? null : Path.GetDirectoryName(filePath);
-            for (DirectoryInfo folder = string.IsNullOrEmpty(directory) ? null : new DirectoryInfo(directory);
-                folder != null;
-                folder = folder.Parent)
+            for (string directory = string.IsNullOrEmpty(filePath) ? null : Path.GetDirectoryName(filePath);
+                !string.IsNullOrEmpty(directory);
+                directory = Path.GetDirectoryName(directory))
             {
-                string section = Regex.Match(folder.Name, @"[\p{L}]+$").Value;
+                string folderName = Path.GetFileName(directory);
+                if (string.IsNullOrEmpty(folderName))
+                {
+                    break;
+                }
+
+                string section = SectionLettersPattern.Match(folderName).Value;
                 if (disciplinesBySection.TryGetValue(section, out Discipline discipline))
                 {
                     return discipline;

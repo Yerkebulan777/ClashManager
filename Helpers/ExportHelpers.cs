@@ -71,7 +71,7 @@ namespace ClashManager.Helpers
                         FileName = $"{title} Total ClashData"
                     })
                     {
-                        if (saveClashData.ShowDialog() == DialogResult.OK)
+                        if (saveClashData.ShowDialog(Autodesk.Navisworks.Api.Application.Gui.MainWindow) == DialogResult.OK)
                         {
                             workbook.SaveAs(saveClashData.FileName);
                             output = $"Successfully saved: {title}";

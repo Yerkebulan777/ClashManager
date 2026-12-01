@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage SchemaVersion="1.0"
+                    AutodeskProduct="Navisworks"
+                    Name="ClashManager"
+                    Description="ClashManager plugin for Autodesk Navisworks Manage 2026"
+                    AppVersion="1.0.0"
+                    ProductType="Application"
+                    ProductCode="{A4665052-B19D-4ABC-8B17-B8480E9CD2EA}">
+  <CompanyDetails Name="IBIM" />
+  <Components Description="Autodesk Navisworks Manage 2026">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN" SeriesMin="Nw23" SeriesMax="Nw23" />
+    <ComponentEntry AppName="ClashManager"
+                    AppType="ManagedPlugin"
+                    ModuleName="./Contents/v23/ClashManager.dll"
+                    AppDescription="ClashManager" />
+  </Components>
+</ApplicationPackage>

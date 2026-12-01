@@ -35,13 +35,36 @@ namespace ClashManager.Helpers
                 document.Models.Select(model => PathHelper.GetUNCPath(model.FileName)),
                 StringComparer.OrdinalIgnoreCase);
 
+            List<(string Path, string Name)> pendingFiles = new List<(string Path, string Name)>();
             foreach (FileInfo file in PathHelper.GetInfoList(projectPath, "NWC", "*.nwc"))
             {
                 string path = PathHelper.GetUNCPath(file.FullName);
-                if (!loadedPaths.Contains(path) && document.TryAppendFile(path))
+                if (loadedPaths.Add(path))
                 {
-                    loadedPaths.Add(path);
-                    fileNames.Add(file.Name);
+                    pendingFiles.Add((path, file.Name));
+                }
+            }
+
+            if (pendingFiles.Count == 0)
+            {
+                return fileNames;
+            }
+
+            if (document.TryAppendFiles(pendingFiles.Select(file => file.Path)))
+            {
+                fileNames.AddRange(pendingFiles.Select(file => file.Name));
+            }
+            else
+            {
+                HashSet<string> afterPaths = new HashSet<string>(
+                    document.Models.Select(model => PathHelper.GetUNCPath(model.FileName)),
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var pending in pendingFiles)
+                {
+                    if (afterPaths.Contains(pending.Path))
+                    {
+                        fileNames.Add(pending.Name);
+                    }
                 }
             }
 
@@ -62,11 +85,16 @@ namespace ClashManager.Helpers
                 }
 
                 string modelPath = PathHelper.GetUNCPath(model.FileName);
-                string sourcePath = PathHelper.GetUNCPath(model.SourceFileName);
-                if (File.Exists(modelPath) && File.Exists(sourcePath)
-                    && File.GetLastWriteTimeUtc(modelPath) < File.GetLastWriteTimeUtc(sourcePath))
+                if (!string.IsNullOrEmpty(model.SourceFileName)
+                    && !string.Equals(model.FileName, model.SourceFileName, StringComparison.OrdinalIgnoreCase))
                 {
-                    continue;
+                    string sourcePath = PathHelper.GetUNCPath(model.SourceFileName);
+                    if (!string.Equals(modelPath, sourcePath, StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(modelPath) && File.Exists(sourcePath)
+                        && File.GetLastWriteTimeUtc(modelPath) < File.GetLastWriteTimeUtc(sourcePath))
+                    {
+                        continue;
+                    }
                 }
 
                 Discipline discipline = PathHelper.GetModelDiscipline(modelPath);

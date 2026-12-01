@@ -6,12 +6,37 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>7.3</LangVersion>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <NavisworksInstallDir Condition="'$(NavisworksInstallDir)' == ''">$(ProgramW6432)\Autodesk\Navisworks Manage 2027</NavisworksInstallDir>
+    <NavisworksInstallDir Condition="'$(NavisworksInstallDir)' == ''">$(ProgramW6432)\Autodesk\Navisworks Manage 2026</NavisworksInstallDir>
+    <StartAction>Program</StartAction>
+    <StartProgram>$(NavisworksInstallDir)\Roamer.exe</StartProgram>
+    <DeployNavisworksBundle Condition="'$(DeployNavisworksBundle)' == ''">true</DeployNavisworksBundle>
+    <NavisworksBundleDir Condition="'$(NavisworksBundleDir)' == ''">$(AppData)\Autodesk\ApplicationPlugins\ClashManager.bundle</NavisworksBundleDir>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="Autodesk.Navisworks.Api" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll" Private="false" />
     <Reference Include="Autodesk.Navisworks.Clash" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll" Private="false" />
     <PackageReference Include="ClosedXML" Version="0.104.1" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
   </ItemGroup>
+
+  <Target Name="VerifyNavisworks2026Sdk" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll')"
+           Text="Navisworks 2026 API assembly not found at '$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll'. Set NavisworksInstallDir to your Navisworks Manage 2026 installation folder." />
+    <Error Condition="!Exists('$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll')"
+           Text="Navisworks 2026 Clash assembly not found at '$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll'. Set NavisworksInstallDir to your Navisworks Manage 2026 installation folder." />
+  </Target>
+
+  <Target Name="DeployToNavisworks2026Bundle" AfterTargets="Build" Condition="'$(DeployNavisworksBundle)' == 'true'">
+    <ItemGroup>
+      <BundleOutputFiles Include="$(TargetDir)*.dll;$(TargetDir)*.pdb"
+                         Exclude="$(TargetDir)Autodesk.Navisworks.*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\PackageContents.xml"
+          DestinationFiles="$(NavisworksBundleDir)\PackageContents.xml"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(BundleOutputFiles)"
+          DestinationFolder="$(NavisworksBundleDir)\Contents\v23"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

@@ -5,6 +5,7 @@ using System;
 namespace ClashManager.Core
 {
     [Plugin("ClashManager.MainPaneAddin", "IBIM", DisplayName = "IBIMTool", ToolTip = "ClashManager")]
+    [AddInPlugin(AddInLocation.AddIn)]
     public class MainPaneAddin : AddInPlugin
     {
         public override int Execute(params string[] parameters)
@@ -13,35 +14,28 @@ namespace ClashManager.Core
             {
                 throw new InvalidOperationException("Invalid when running using Automation");
             }
-            else
+
+            AssemblyResolver.Initialize();
+
+            //Find the plugin
+            PluginRecord plugin = Autodesk.Navisworks.Api.Application.Plugins.FindPlugin("ClashManager.MainPanePlugin.IBIM");
+
+            if (plugin is DockPanePluginRecord && plugin.IsEnabled)
             {
-                //Find the plugin
-                PluginRecord plugin = Autodesk.Navisworks.Api.Application.Plugins.FindPlugin("ClashManager.MainPanePlugin.IBIM");
-
-                if (plugin is DockPanePluginRecord && plugin.IsEnabled)
+                //check if it needs loading
+                if (plugin.LoadedPlugin == null)
                 {
-                    try
-                    {
-                        //check if it needs loading
-                        if (plugin.LoadedPlugin == null)
-                        {
-                            _ = plugin.LoadPlugin();
-                        }
-
-                        if (plugin.LoadedPlugin is DockPanePlugin dpp)
-                        {
-                            //switch the Visible flag
-                            dpp.Visible = !dpp.Visible;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        throw new Exception(ex.Message);
-                    }
+                    _ = plugin.LoadPlugin();
                 }
 
-                return 0;
+                if (plugin.LoadedPlugin is DockPanePlugin dpp)
+                {
+                    //switch the Visible flag
+                    dpp.Visible = !dpp.Visible;
+                }
             }
+
+            return 0;
         }
     }
 }

@@ -6,6 +6,13 @@
     <UserControl.Resources>
         <converters:HasItemsToBooleanConverter x:Key="HasItems" />
         <converters:InverseBooleanConverter x:Key="InverseBoolean" />
+        <GroupStyle x:Key="ModelGroupStyle">
+            <GroupStyle.HeaderTemplate>
+                <DataTemplate>
+                    <TextBlock Margin="4,6,4,2" FontWeight="SemiBold" Text="{Binding Name}" />
+                </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+        </GroupStyle>
         <Style TargetType="Button">
             <Setter Property="Margin" Value="0,0,6,6" />
             <Setter Property="Padding" Value="8,3" />
@@ -19,6 +26,11 @@
                     Margin="6,0,0,0"
                     Content="Загрузить модели"
                     Click="Run_Click" />
+            <Button DockPanel.Dock="Right"
+                    Margin="6,0,0,0"
+                    Content="Обзор..."
+                    ToolTip="Выбрать папку проекта"
+                    Click="BrowseProjectPath_Click" />
             <TextBox x:Name="ProjectPathTextBox"
                      VerticalContentAlignment="Center"
                      Text="{Binding InputPathText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
@@ -62,17 +74,8 @@
                               SelectionMode="Extended"
                               EnableRowVirtualization="True"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
-                        <DataGrid.GroupStyle>
-                            <GroupStyle>
-                                <GroupStyle.HeaderTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Margin="4,6,4,2" FontWeight="SemiBold" Text="{Binding Name}" />
-                                    </DataTemplate>
-                                </GroupStyle.HeaderTemplate>
-                            </GroupStyle>
-                        </DataGrid.GroupStyle>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Учитывать">
+                            <DataGridTemplateColumn Header="Учитывать" Width="Auto" MinWidth="75">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <CheckBox HorizontalAlignment="Center"
@@ -83,8 +86,8 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Модель" Width="2*" Binding="{Binding DisplayName}" />
-                            <DataGridTextColumn Header="Дисциплина" Width="*" Binding="{Binding ProjectDiscipline}" />
+                            <DataGridTextColumn Header="Модель" Width="2*" MinWidth="160" Binding="{Binding DisplayName}" />
+                            <DataGridTextColumn Header="Дисциплина" Width="*" MinWidth="120" Binding="{Binding ProjectDiscipline}" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
@@ -145,7 +148,7 @@
                               IsReadOnly="True"
                               SelectionMode="Single">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Свойство" Width="1.4*">
+                            <DataGridTemplateColumn Header="Свойство" Width="1.4*" MinWidth="120">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <ComboBox AutomationProperties.Name="Свойство"
@@ -157,7 +160,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Сравнение" Width="*">
+                            <DataGridTemplateColumn Header="Сравнение" Width="*" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <ComboBox AutomationProperties.Name="Сравнение"
@@ -167,7 +170,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Значение" Width="*">
+                            <DataGridTemplateColumn Header="Значение" Width="*" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBox AutomationProperties.Name="Значение"
