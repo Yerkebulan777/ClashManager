@@ -3,6 +3,7 @@ using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 
@@ -12,45 +13,210 @@ namespace ClashManager.Helpers
     internal static class NavisSearchHelper
     {
         private const string ElementCategoryName = "LcRevitData_Element";
+        private const int MaxDistinctMatchedSamplesPerContainer = 8;
+        private const int MaxHomogeneousSamplesPerContainer = 2;
+        private const int MaxMatchedInspectedPerContainer = 32;
+        private const int MaxNonMatchingLeavesPerContainer = 8;
 
 
-        public static ObservableCollection<DataProperty> GetPropertyData(Document document)
+        internal sealed class PropertyScanSession : IDisposable
         {
-            if (document == null || document.Models.Count == 0)
+            private sealed class ContainerFrame : IDisposable
             {
-                return new ObservableCollection<DataProperty>();
+                public IEnumerator<ModelItem> Children { get; }
+                public bool CanEarlyBreak { get; }
+                public int MatchedSamples;
+                public int MatchedInspected;
+                public int SameNameMatches;
+                public int NonMatchingLeaves;
+                public string FirstMatchedName;
+                public HashSet<string> SeenNames;
+
+                public ContainerFrame(ModelItem container)
+                {
+                    Children = container.Children.GetEnumerator();
+                    CanEarlyBreak = !container.HasModel && !container.IsLayer;
+                }
+
+                public void Dispose()
+                {
+                    Children.Dispose();
+                }
             }
 
-            Dictionary<string, DataProperty> properties = new Dictionary<string, DataProperty>(StringComparer.Ordinal);
-            using (Search search = new Search())
+            private readonly Stack<ModelItem> pendingContainers = new Stack<ModelItem>();
+            private readonly Dictionary<string, DataProperty> properties = new Dictionary<string, DataProperty>(StringComparer.Ordinal);
+            private ContainerFrame activeFrame;
+
+            public PropertyScanSession(Document document)
             {
-                search.PruneBelowMatch = false;
-                search.SearchConditions.Add(SearchCondition.HasCategoryByName(ElementCategoryName));
-                search.Selection.SelectAll();
-
-                using (ModelItemCollection matches = search.FindAll(document, false))
+                if (document == null)
                 {
-                    foreach (ModelItem item in matches)
-                    {
-                        PropertyCategory category = item.PropertyCategories.FindCategoryByName(ElementCategoryName);
-                        if (category == null)
-                        {
-                            continue;
-                        }
+                    return;
+                }
 
-                        foreach (DataProperty property in category.Properties)
-                        {
-                            if (!properties.ContainsKey(property.Name) && SupportsComparison(property.Value))
-                            {
-                                properties.Add(property.Name, property);
-                            }
-                        }
+                for (int i = document.Models.Count - 1; i >= 0; i--)
+                {
+                    ModelItem root = document.Models[i].RootItem;
+                    if (root == null || root.IsDisposed)
+                    {
+                        continue;
+                    }
+
+                    PropertyCategory rootCategory = root.PropertyCategories.FindCategoryByName(ElementCategoryName);
+                    if (rootCategory != null)
+                    {
+                        CollectProperties(rootCategory);
+                    }
+                    else if (root.Children.First != null)
+                    {
+                        pendingContainers.Push(root);
                     }
                 }
             }
 
-            return new ObservableCollection<DataProperty>(properties.Values
-                .OrderBy(property => property.DisplayName).ThenBy(property => property.Name));
+            public bool Step(int timeBudgetMs)
+            {
+                Stopwatch stopwatch = timeBudgetMs > 0 ? Stopwatch.StartNew() : null;
+                int itemsChecked = 0;
+
+                while (activeFrame != null || pendingContainers.Count > 0)
+                {
+                    if (activeFrame == null)
+                    {
+                        ModelItem container = pendingContainers.Pop();
+                        if (container == null || container.IsDisposed)
+                        {
+                            continue;
+                        }
+
+                        activeFrame = new ContainerFrame(container);
+                    }
+
+                    if (!AdvanceActiveFrame())
+                    {
+                        activeFrame.Dispose();
+                        activeFrame = null;
+                    }
+
+                    if (stopwatch != null && (++itemsChecked & 15) == 0 && stopwatch.ElapsedMilliseconds >= timeBudgetMs)
+                    {
+                        break;
+                    }
+                }
+
+                return activeFrame == null && pendingContainers.Count == 0;
+            }
+
+            public ObservableCollection<DataProperty> BuildResult()
+            {
+                return new ObservableCollection<DataProperty>(properties.Values
+                    .OrderBy(property => property.DisplayName)
+                    .ThenBy(property => property.Name));
+            }
+
+            public void Dispose()
+            {
+                activeFrame?.Dispose();
+                activeFrame = null;
+                pendingContainers.Clear();
+            }
+
+            private bool AdvanceActiveFrame()
+            {
+                if (!activeFrame.Children.MoveNext())
+                {
+                    return false;
+                }
+
+                ModelItem child = activeFrame.Children.Current;
+                if (child == null || child.IsDisposed)
+                {
+                    return true;
+                }
+
+                PropertyCategory category = child.PropertyCategories.FindCategoryByName(ElementCategoryName);
+                if (category != null)
+                {
+                    activeFrame.MatchedInspected++;
+                    string displayName = child.DisplayName ?? string.Empty;
+
+                    if (activeFrame.MatchedSamples == 0)
+                    {
+                        CollectProperties(category);
+                        activeFrame.FirstMatchedName = displayName;
+                        activeFrame.MatchedSamples = 1;
+                        activeFrame.SameNameMatches = 1;
+                    }
+                    else if (activeFrame.SeenNames == null
+                        && string.Equals(displayName, activeFrame.FirstMatchedName, StringComparison.Ordinal))
+                    {
+                        if (activeFrame.SameNameMatches < MaxHomogeneousSamplesPerContainer)
+                        {
+                            CollectProperties(category);
+                            activeFrame.SameNameMatches++;
+                        }
+                        else if (activeFrame.CanEarlyBreak)
+                        {
+                            // Homogeneous Revit Type container: sibling instances share the same schema.
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        if (activeFrame.SeenNames == null)
+                        {
+                            activeFrame.SeenNames = new HashSet<string>(StringComparer.Ordinal) { activeFrame.FirstMatchedName };
+                        }
+
+                        if (activeFrame.SeenNames.Add(displayName))
+                        {
+                            CollectProperties(category);
+                            activeFrame.MatchedSamples++;
+                        }
+                    }
+
+                    if (activeFrame.CanEarlyBreak
+                        && (activeFrame.MatchedSamples >= MaxDistinctMatchedSamplesPerContainer
+                            || activeFrame.MatchedInspected >= MaxMatchedInspectedPerContainer))
+                    {
+                        return false;
+                    }
+
+                    return true;
+                }
+
+                if (child.Children.First != null)
+                {
+                    pendingContainers.Push(child);
+                }
+                else if (activeFrame.CanEarlyBreak
+                    && ++activeFrame.NonMatchingLeaves >= MaxNonMatchingLeavesPerContainer
+                    && activeFrame.MatchedSamples == 0)
+                {
+                    // Skip large flat geometry-leaf containers that have no Revit element data.
+                    return false;
+                }
+
+                return true;
+            }
+
+            private void CollectProperties(PropertyCategory category)
+            {
+                foreach (DataProperty property in category.Properties)
+                {
+                    if (!properties.ContainsKey(property.Name) && SupportsComparison(property.Value))
+                    {
+                        properties.Add(property.Name, property);
+                    }
+                }
+            }
+        }
+
+
+        public static PropertyScanSession CreatePropertyScan(Document document)
+        {
+            return new PropertyScanSession(document);
         }
 
 
@@ -103,7 +269,7 @@ namespace ClashManager.Helpers
                         search.PruneBelowMatch = false;
                         search.SearchConditions.Add(query.Condition);
                         search.Selection.SelectAll();
-                        using (ModelItemCollection results = search.FindAll(document, false))
+                        using (ModelItemCollection results = search.FindAll(document, true))
                         {
                             if (results.Count > 0)
                             {

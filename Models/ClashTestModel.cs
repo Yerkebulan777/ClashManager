@@ -9,18 +9,21 @@ namespace ClashManager.Models
 {
     public sealed class ClashTestModel
     {
+        public Guid Guid { get; }
         public string DisplayName { get; }
         public double ToleranceMm { get; }
-        public int ResultCount => ClashDetectHelpers.EnumerateClashResults(clashTest).Count();
-        public DateTime? LastRun => clashTest.LastRun;
-
-        private readonly ClashTest clashTest;
+        public ClashTestStatus Status { get; }
+        public int ResultCount { get; }
+        public DateTime? LastRun { get; }
 
         internal ClashTestModel(ClashTest test, Units documentUnits)
         {
-            ToleranceMm = test.Tolerance * UnitConversion.ScaleFactor(documentUnits, Units.Millimeters);
+            Guid = test.Guid;
             DisplayName = test.DisplayName;
-            clashTest = test;
+            ToleranceMm = test.Tolerance * UnitConversion.ScaleFactor(documentUnits, Units.Millimeters);
+            Status = test.Status;
+            ResultCount = ClashDetectHelpers.EnumerateClashResults(test).Count();
+            LastRun = test.LastRun;
         }
     }
 }

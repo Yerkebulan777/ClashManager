@@ -116,17 +116,36 @@
                 </DockPanel>
             </TabItem>
 
-            <TabItem Header="Коллизии">
+            <TabItem x:Name="ClashesTab" Header="Коллизии">
                 <DockPanel Margin="6">
-                    <WrapPanel DockPanel.Dock="Top">
-                        <Button Content="Пересоздать проверки"
-                                ToolTip="Пересоздать автоматические проверки ClashManager"
-                                IsEnabled="{Binding HasItems, ElementName=ModelDataGrid}"
-                                Click="Update_Click" />
-                        <Button Content="Экспорт в Excel"
-                                IsEnabled="{Binding HasItems, ElementName=ClashTestListBox}"
-                                Click="Export_Click" />
-                    </WrapPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <WrapPanel>
+                            <Button Content="Обновить проверки"
+                                    ToolTip="Синхронизировать и запустить проверки [CM] с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок."
+                                    IsEnabled="{Binding HasItems, ElementName=ModelDataGrid}"
+                                    Click="Update_Click" />
+                            <Button Content="Экспорт в Excel"
+                                    IsEnabled="{Binding HasItems, ElementName=ClashTestListBox}"
+                                    Click="Export_Click" />
+                            <CheckBox VerticalAlignment="Center"
+                                      Margin="4,0,0,6"
+                                      Content="Пропускать актуальные"
+                                      ToolTip="Не перезапускать проверки со статусом Complete, если их состав и настройки не менялись"
+                                      IsChecked="{Binding SkipCompleteTests, Mode=TwoWay}" />
+                        </WrapPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Left"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,6,0"
+                                       Text="Шаблон:" />
+                            <ComboBox AutomationProperties.Name="Шаблон проверки коллизий"
+                                      ToolTip="Наследовать правила игнорирования, тип проверки и допуск из выбранного теста"
+                                      ItemsSource="{Binding TemplateTestOptions}"
+                                      SelectedValuePath="Key"
+                                      SelectedValue="{Binding SelectedTemplateId, Mode=TwoWay}"
+                                      DisplayMemberPath="Value" />
+                        </DockPanel>
+                    </StackPanel>
                     <ListBox x:Name="ClashTestListBox"
                              ItemsSource="{Binding ClashTests}"
                              HorizontalContentAlignment="Stretch">
@@ -136,6 +155,10 @@
                                     <TextBlock DockPanel.Dock="Right"
                                                Margin="8,0,0,0"
                                                Text="{Binding ResultCount, StringFormat='Результаты: {0}'}" />
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Margin="8,0,0,0"
+                                               Foreground="Gray"
+                                               Text="{Binding Status}" />
                                     <TextBlock Text="{Binding DisplayName}"
                                                TextTrimming="CharacterEllipsis"
                                                ToolTip="{Binding DisplayName}" />
@@ -162,6 +185,21 @@
                                 ToolTip="Найти элементы, скрыть их и создать набор выбора"
                                 IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
                                 Click="Search_Click" />
+                        <TextBlock VerticalAlignment="Center"
+                                   Margin="4,0,0,6"
+                                   Foreground="Gray"
+                                   Text="Загрузка свойств...">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsLoadingSearchProperties}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </WrapPanel>
                     <DataGrid x:Name="ConditionDataGrid"
                               ItemsSource="{Binding Conditions}"

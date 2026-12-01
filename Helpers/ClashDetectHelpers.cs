@@ -18,7 +18,7 @@ namespace ClashManager.Helpers
     {
         private const double CriticalToleranceMm = 50;
         private const double StandardToleranceMm = 100;
-        private const string GeneratedFolderName = "[ClashManager] Автоматические проверки";
+        internal const string GeneratedTestPrefix = "[CM] ";
 
 
         public static List<string> GetNavisModels(Document document, string projectPath)
@@ -162,32 +162,21 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData = document.GetClash()?.TestsData;
             return clashData == null
                 ? new List<ClashTestModel>()
-                : EnumerateTests(clashData.Value.TestsRoot.Children)
+                : clashData.Tests.OfType<ClashTest>()
                     .Select(test => new ClashTestModel(test, document.Units)).ToList();
         }
 
 
-        private static IEnumerable<ClashTest> EnumerateTests(IEnumerable<SavedItem> items)
+        public static bool RebuildClashTests(
+            Document document,
+            DocumentClashTests clashData,
+            List<ItemFileModel> models,
+            bool skipComplete,
+            Guid? templateTestId,
+            out bool allUpToDate)
         {
-            foreach (SavedItem item in items)
-            {
-                if (item is ClashTest test)
-                {
-                    yield return test;
-                }
-                else if (item is FolderItem folder)
-                {
-                    foreach (ClashTest child in EnumerateTests(folder.Children))
-                    {
-                        yield return child;
-                    }
-                }
-            }
-        }
+            allUpToDate = false;
 
-
-        public static bool RebuildClashTests(Document document, DocumentClashTests clashData, List<ItemFileModel> models)
-        {
             List<ItemFileModel> enabledModels = models
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
                     && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
@@ -198,36 +187,137 @@ namespace ClashManager.Helpers
                 return false;
             }
 
+            ClashTest templateTest = null;
+            if (templateTestId.HasValue && templateTestId.Value != Guid.Empty)
+            {
+                int templateIndex = clashData.Tests.IndexOfGuid(templateTestId.Value);
+                if (templateIndex < 0 || !(clashData.Tests[templateIndex] is ClashTest resolvedTemplate))
+                {
+                    throw new InvalidOperationException("Выбранный шаблон проверки не найден в документе.");
+                }
+
+                templateTest = resolvedTemplate;
+            }
+
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
-            using (ClashTestFolder plannedTests = new ClashTestFolder { DisplayName = GeneratedFolderName })
+            Dictionary<ItemFileModel, string> modelLabels = BuildUniqueModelLabels(enabledModels);
+            List<(string Key, ClashTest Test)> plannedTests = new List<(string Key, ClashTest Test)>();
+            try
             {
                 foreach (var (model, targets) in EnumerateTestSelections(enabledModels))
                 {
-                    using (ModelItemCollection selectA = new ModelItemCollection())
-                    using (ModelItemCollection selectB = new ModelItemCollection())
-                    using (ClashTest test = new ClashTest())
+                    string key = $"{modelLabels[model]} vs {targets.Key}";
+                    plannedTests.Add((key, CreatePlannedTest(model, targets, key, millimetersToDocument, templateTest)));
+                }
+
+                allUpToDate = SyncGeneratedTests(clashData, plannedTests, enabledModels.Count, skipComplete);
+            }
+            finally
+            {
+                foreach (var (_, test) in plannedTests)
+                {
+                    test.Dispose();
+                }
+            }
+
+            return true;
+        }
+
+
+        private static Dictionary<ItemFileModel, string> BuildUniqueModelLabels(IReadOnlyList<ItemFileModel> models)
+        {
+            Dictionary<string, int> nameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (ItemFileModel model in models)
+            {
+                string name = model.DisplayName ?? string.Empty;
+                nameCounts[name] = nameCounts.TryGetValue(name, out int count) ? count + 1 : 1;
+            }
+
+            Dictionary<ItemFileModel, string> labels = new Dictionary<ItemFileModel, string>(models.Count);
+            HashSet<string> usedLabels = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ItemFileModel model in models)
+            {
+                string baseName = model.DisplayName ?? string.Empty;
+                string candidate = baseName;
+                if (nameCounts[baseName] > 1)
+                {
+                    string filePath = model.GetModelItem()?.Model?.FileName;
+                    if (!string.IsNullOrEmpty(filePath))
                     {
-                        selectA.Add(model.GetModelItem());
-                        selectB.AddRange(targets.Select(target => target.GetModelItem()));
-                        test.DisplayName = $"{model.DisplayName} vs {targets.Key}";
+                        string qualifier = model.Key.LayerIndex >= 0
+                            ? Path.GetFileNameWithoutExtension(filePath)
+                            : Path.GetFileName(Path.GetDirectoryName(filePath));
+                        if (!string.IsNullOrEmpty(qualifier) && !string.Equals(qualifier, baseName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            candidate = $"{qualifier}/{baseName}";
+                        }
+                    }
+
+                    if (usedLabels.Contains(candidate))
+                    {
+                        int suffix = 2;
+                        while (usedLabels.Contains($"{candidate} #{suffix}"))
+                        {
+                            suffix++;
+                        }
+
+                        candidate = $"{candidate} #{suffix}";
+                    }
+                }
+
+                usedLabels.Add(candidate);
+                labels[model] = candidate;
+            }
+
+            return labels;
+        }
+
+
+        private static ClashTest CreatePlannedTest(
+            ItemFileModel model,
+            IGrouping<Discipline, ItemFileModel> targets,
+            string key,
+            double millimetersToDocument,
+            ClashTest templateTest)
+        {
+            using (ModelItemCollection selectA = new ModelItemCollection())
+            using (ModelItemCollection selectB = new ModelItemCollection())
+            {
+                selectA.Add(model.GetModelItem());
+                selectB.AddRange(targets.Select(target => target.GetModelItem()));
+
+                ClashTest test = templateTest != null
+                    ? (ClashTest)templateTest.CreateCopyWithoutChildren()
+                    : new ClashTest();
+                try
+                {
+                    test.Guid = Guid.Empty;
+                    test.DisplayName = $"{GeneratedTestPrefix}{key}";
+                    test.Status = ClashTestStatus.New;
+
+                    if (templateTest == null)
+                    {
                         test.TestType = ClashTestType.Hard;
                         test.SimulationType = SimulationType.None;
                         test.SimulationStep = 0;
                         test.MergeComposites = true;
-                        test.SelectionA.Selection.CopyFrom(selectA);
-                        test.SelectionB.Selection.CopyFrom(selectB);
                         double toleranceMm = model.ProjectDiscipline == Discipline.Architecture
                             && targets.Key == Discipline.Architecture ? StandardToleranceMm : CriticalToleranceMm;
                         test.Tolerance = toleranceMm * millimetersToDocument;
-                        plannedTests.Children.Add(test.CreateCopy());
                     }
+
+                    test.SelectionA.Selection.Clear();
+                    test.SelectionA.Selection.CopyFrom(selectA);
+                    test.SelectionB.Selection.Clear();
+                    test.SelectionB.Selection.CopyFrom(selectB);
+                    return test;
                 }
-
-                ReplaceGeneratedTests(clashData, plannedTests);
-                LogManager.Info(nameof(ClashDetectHelpers), $"Rebuilt {plannedTests.Children.Count} clash test(s) from {enabledModels.Count} enabled model(s).");
+                catch
+                {
+                    test.Dispose();
+                    throw;
+                }
             }
-
-            return true;
         }
 
 
@@ -245,51 +335,174 @@ namespace ClashManager.Helpers
         }
 
 
-        private static void ReplaceGeneratedTests(DocumentClashTests clashData, ClashTestFolder plannedTests)
+        private static bool SyncGeneratedTests(
+            DocumentClashTests clashData,
+            IReadOnlyList<(string Key, ClashTest Test)> plannedTests,
+            int enabledModelCount,
+            bool skipComplete)
         {
-            SavedItemCollection tests = clashData.Value.TestsRoot.Children;
-            ClashTestFolder previous = tests.OfType<ClashTestFolder>()
-                .SingleOrDefault(folder => folder.DisplayName == GeneratedFolderName);
-            Guid? previousId = previous?.Guid;
+            Dictionary<string, Guid> existingByKey = new Dictionary<string, Guid>(StringComparer.Ordinal);
+            List<Guid> obsoleteIds = new List<Guid>();
 
-            int stagedIndex = tests.Count;
-            clashData.TestsAddCopy(clashData.Value.TestsRoot, plannedTests);
-            Guid stagedId = clashData.Value.TestsRoot.Children[stagedIndex].Guid;
+            foreach (ClashTest existing in clashData.Tests.OfType<ClashTest>())
+            {
+                if (existing.DisplayName == null || !existing.DisplayName.StartsWith(GeneratedTestPrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string existingKey = existing.DisplayName.Substring(GeneratedTestPrefix.Length);
+                if (!existingByKey.ContainsKey(existingKey))
+                {
+                    existingByKey.Add(existingKey, existing.Guid);
+                }
+                else
+                {
+                    obsoleteIds.Add(existing.Guid);
+                }
+            }
+
+            int addedCount = 0;
+            int updatedCount = 0;
+            int rerunCount = 0;
+            int skippedCount = 0;
+            int removedCount = 0;
+            List<Guid> addedIds = new List<Guid>();
 
             try
             {
-                for (int i = 0; i < plannedTests.Children.Count; i++)
+                foreach (var (key, plannedTest) in plannedTests)
                 {
-                    tests = clashData.Value.TestsRoot.Children;
-                    ClashTestFolder staged = (ClashTestFolder)tests[tests.IndexOfGuid(stagedId)];
-                    clashData.TestsRunTest((ClashTest)staged.Children[i]);
-
-                    tests = clashData.Value.TestsRoot.Children;
-                    staged = (ClashTestFolder)tests[tests.IndexOfGuid(stagedId)];
-                    if (((ClashTest)staged.Children[i]).Status != ClashTestStatus.Complete)
+                    if (existingByKey.TryGetValue(key, out Guid existingId))
                     {
-                        throw new InvalidOperationException("Navisworks не завершил проверку коллизий.");
-                    }
-                }
+                        existingByKey.Remove(key);
+                        int existingIndex = clashData.Tests.IndexOfGuid(existingId);
+                        if (existingIndex >= 0 && clashData.Tests[existingIndex] is ClashTest existingTest)
+                        {
+                            if (!MatchesPlannedSettings(existingTest, plannedTest))
+                            {
+                                ClashTest updated = UpdateExistingTest(clashData, existingTest, plannedTest);
+                                RunAndVerifyTest(clashData, updated);
+                                updatedCount++;
+                            }
+                            else if (skipComplete && existingTest.Status == ClashTestStatus.Complete)
+                            {
+                                skippedCount++;
+                            }
+                            else
+                            {
+                                RunAndVerifyTest(clashData, existingTest);
+                                rerunCount++;
+                            }
 
-                if (previousId.HasValue)
-                {
-                    int previousIndex = clashData.Value.TestsRoot.Children.IndexOfGuid(previousId.Value);
-                    if (previousIndex >= 0)
-                    {
-                        clashData.TestsRemoveAt(clashData.Value.TestsRoot, previousIndex);
+                            continue;
+                        }
                     }
+
+                    int addedIndex = clashData.Tests.Count;
+                    clashData.TestsAddCopy(plannedTest);
+
+                    ClashTest addedTest = (ClashTest)clashData.Tests[addedIndex];
+                    addedIds.Add(addedTest.Guid);
+                    RunAndVerifyTest(clashData, addedTest);
+                    addedCount++;
                 }
             }
             catch
             {
-                int rollbackIndex = clashData.Value.TestsRoot.Children.IndexOfGuid(stagedId);
-                if (rollbackIndex >= 0)
+                for (int i = addedIds.Count - 1; i >= 0; i--)
                 {
-                    clashData.TestsRemoveAt(clashData.Value.TestsRoot, rollbackIndex);
+                    int rollbackIndex = clashData.Tests.IndexOfGuid(addedIds[i]);
+                    if (rollbackIndex >= 0)
+                    {
+                        clashData.TestsRemoveAt(rollbackIndex);
+                    }
                 }
 
                 throw;
+            }
+
+            obsoleteIds.AddRange(existingByKey.Values);
+            foreach (Guid obsoleteId in obsoleteIds)
+            {
+                int obsoleteIndex = clashData.Tests.IndexOfGuid(obsoleteId);
+                if (obsoleteIndex >= 0)
+                {
+                    clashData.TestsRemoveAt(obsoleteIndex);
+                    removedCount++;
+                }
+            }
+
+            LogManager.Info(
+                nameof(ClashDetectHelpers),
+                $"Synced {plannedTests.Count} clash test(s) from {enabledModelCount} enabled model(s): " +
+                $"{addedCount} added, {updatedCount} updated, {rerunCount} rerun, " +
+                $"{skippedCount} skipped, {removedCount} removed.");
+
+            return addedCount == 0 && updatedCount == 0 && rerunCount == 0 && removedCount == 0 && skippedCount > 0;
+        }
+
+
+        private static bool MatchesPlannedSettings(ClashTest existing, ClashTest planned)
+        {
+            return existing.TestType == planned.TestType
+                && string.Equals(existing.CustomTestName, planned.CustomTestName, StringComparison.Ordinal)
+                && Math.Abs(existing.Tolerance - planned.Tolerance) <= 1e-9
+                && existing.MergeComposites == planned.MergeComposites
+                && existing.SimulationType == planned.SimulationType
+                && Math.Abs(existing.SimulationStep - planned.SimulationStep) <= 1e-9
+                && existing.Priority == planned.Priority
+                && existing.IgnoreRules.ValueEquals(planned.IgnoreRules)
+                && existing.SelectionA.PrimitiveTypes == planned.SelectionA.PrimitiveTypes
+                && existing.SelectionA.SelfIntersect == planned.SelectionA.SelfIntersect
+                && existing.SelectionB.PrimitiveTypes == planned.SelectionB.PrimitiveTypes
+                && existing.SelectionB.SelfIntersect == planned.SelectionB.SelfIntersect
+                && existing.SelectionA.Selection.ValueEquals(planned.SelectionA.Selection)
+                && existing.SelectionB.Selection.ValueEquals(planned.SelectionB.Selection);
+        }
+
+
+        private static ClashTest UpdateExistingTest(DocumentClashTests clashData, ClashTest existing, ClashTest plannedTest)
+        {
+            Guid existingId = existing.Guid;
+            plannedTest.Status = existing.Status == ClashTestStatus.New ? ClashTestStatus.New : ClashTestStatus.Old;
+
+            // TestsEditTestFromCopy returns early after enabling MergeComposites from false -> true.
+            bool needsSecondPass = !existing.MergeComposites && plannedTest.MergeComposites;
+            clashData.TestsEditTestFromCopy(existing, plannedTest);
+            int index = clashData.Tests.IndexOfGuid(existingId);
+            if (index < 0)
+            {
+                throw new InvalidOperationException("Не удалось найти обновлённую проверку коллизий.");
+            }
+
+            ClashTest refreshed = (ClashTest)clashData.Tests[index];
+            if (!needsSecondPass)
+            {
+                return refreshed;
+            }
+
+            clashData.TestsEditTestFromCopy(refreshed, plannedTest);
+            index = clashData.Tests.IndexOfGuid(existingId);
+            if (index < 0)
+            {
+                throw new InvalidOperationException("Не удалось найти обновлённую проверку коллизий.");
+            }
+
+            return (ClashTest)clashData.Tests[index];
+        }
+
+
+        private static void RunAndVerifyTest(DocumentClashTests clashData, ClashTest test)
+        {
+            Guid testId = test.Guid;
+            clashData.TestsRunTest(test);
+
+            SavedItemCollection tests = clashData.Tests;
+            int index = tests.IndexOfGuid(testId);
+            if (index < 0 || ((ClashTest)tests[index]).Status != ClashTestStatus.Complete)
+            {
+                throw new InvalidOperationException("Navisworks не завершил проверку коллизий.");
             }
         }
 

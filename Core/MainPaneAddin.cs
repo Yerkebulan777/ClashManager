@@ -1,5 +1,8 @@
 ﻿using Autodesk.Navisworks.Api.Plugins;
+using ClashManager.Logging;
 using System;
+using System.Windows.Forms;
+using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 
 namespace ClashManager.Core
@@ -10,32 +13,46 @@ namespace ClashManager.Core
     {
         public override int Execute(params string[] parameters)
         {
-            if (Autodesk.Navisworks.Api.Application.IsAutomated)
+            try
             {
-                throw new InvalidOperationException("Invalid when running using Automation");
-            }
-
-            AssemblyResolver.Initialize();
-
-            //Find the plugin
-            PluginRecord plugin = Autodesk.Navisworks.Api.Application.Plugins.FindPlugin("ClashManager.MainPanePlugin.IBIM");
-
-            if (plugin is DockPanePluginRecord && plugin.IsEnabled)
-            {
-                //check if it needs loading
-                if (plugin.LoadedPlugin == null)
+                if (NavisApplication.IsAutomated)
                 {
-                    _ = plugin.LoadPlugin();
+                    LogManager.Warn(nameof(MainPaneAddin), "Skipped opening dock pane while running in Automation mode.");
+                    return 0;
                 }
 
-                if (plugin.LoadedPlugin is DockPanePlugin dpp)
-                {
-                    //switch the Visible flag
-                    dpp.Visible = !dpp.Visible;
-                }
-            }
+                AssemblyResolver.Initialize();
 
-            return 0;
+                //Find the plugin
+                PluginRecord plugin = NavisApplication.Plugins.FindPlugin("ClashManager.MainPanePlugin.IBIM");
+
+                if (plugin is DockPanePluginRecord && plugin.IsEnabled)
+                {
+                    //check if it needs loading
+                    if (plugin.LoadedPlugin == null)
+                    {
+                        _ = plugin.LoadPlugin();
+                    }
+
+                    if (plugin.LoadedPlugin is DockPanePlugin dpp)
+                    {
+                        //switch the Visible flag
+                        dpp.Visible = !dpp.Visible;
+                    }
+                }
+
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error(nameof(MainPaneAddin), "Failed to toggle ClashManager dock pane.", ex);
+                if (!NavisApplication.IsAutomated && NavisApplication.Gui != null)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, ex.Message, "ClashManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+
+                return 1;
+            }
         }
     }
 }
