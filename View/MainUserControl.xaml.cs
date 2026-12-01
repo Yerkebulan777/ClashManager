@@ -682,14 +682,14 @@ namespace ClashManager
         {
             if (activeDocument != null && ClashTests.Count > 0)
             {
-                ExportHelpers.ExportToExcel(activeDocument, out string message);
+                ExportHelpers.ExportWithDialog(activeDocument, out string message);
 
                 IWin32Window owner = NavisApplication.Gui.MainWindow;
 
                 if (MessageBox.Show(owner, message) == DialogResult.OK)
                 {
                     Clipboard.SetText(message);
-                    LogManager.Info(nameof(MainUserControl), $"Excel export result: {message}");
+                    LogManager.Info(nameof(MainUserControl), $"Clash report export result: {message}");
                 }
             }
         }

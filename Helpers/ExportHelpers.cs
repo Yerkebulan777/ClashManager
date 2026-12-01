@@ -1,22 +1,84 @@
 ﻿using Autodesk.Navisworks.Api;
-using ClosedXML.Excel;
 using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
-
 
 namespace ClashManager.Helpers
 {
-    internal static class ExportHelpers
+    public static class ExportHelpers
     {
-        public static void ExportToExcel(Document doc, out string output)
+        private static readonly IClashReportExporter[] Exporters = new IClashReportExporter[]
         {
-            string[] headers = new[] { "Clash name", "Clash tolerance (mm)", "Collisions", "Last run date" };
+            new HtmlClashReportExporter(),
+            new XmlClashReportExporter(),
+            new ExcelClashReportExporter()
+        };
+
+        public static IClashReportExporter GetExporter(ClashExportFormat format)
+        {
+            IClashReportExporter exporter = Exporters.FirstOrDefault(item => item.Format == format);
+            if (exporter == null)
+            {
+                throw new ArgumentOutOfRangeException(nameof(format), format, "Неподдерживаемый формат экспорта.");
+            }
+
+            return exporter;
+        }
+
+        public static IClashReportExporter ResolveExporter(string filePath, int filterIndex = 1)
+        {
+            string extension = Path.GetExtension(filePath);
+            if (!string.IsNullOrEmpty(extension))
+            {
+                if (string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(extension, ".htm", StringComparison.OrdinalIgnoreCase))
+                {
+                    return GetExporter(ClashExportFormat.Html);
+                }
+
+                if (string.Equals(extension, ".xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    return GetExporter(ClashExportFormat.Xml);
+                }
+
+                if (string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase))
+                {
+                    return GetExporter(ClashExportFormat.Excel);
+                }
+            }
+
+            int zeroBasedIndex = filterIndex - 1;
+            if (zeroBasedIndex >= 0 && zeroBasedIndex < Exporters.Length)
+            {
+                return Exporters[zeroBasedIndex];
+            }
+
+            return GetExporter(ClashExportFormat.Html);
+        }
+
+        public static void ExportReport(ClashReportData report, ClashExportFormat format, string filePath)
+        {
+            if (report == null)
+            {
+                throw new ArgumentNullException(nameof(report));
+            }
+
+            GetExporter(format).Export(report, filePath);
+        }
+
+        public static void ExportWithDialog(Document doc, out string output)
+        {
+            if (doc == null)
+            {
+                output = "Нет активного документа Navisworks.";
+                return;
+            }
 
             string title = Path.GetFileNameWithoutExtension(doc.CurrentFileName);
-            if (string.IsNullOrEmpty(title))
+            if (string.IsNullOrWhiteSpace(title))
             {
                 title = "ClashManager";
             }
@@ -25,59 +87,23 @@ namespace ClashManager.Helpers
             {
                 output = "Экспорт отменён.";
 
-                using (XLWorkbook workbook = new XLWorkbook())
+                using (SaveFileDialog saveClashData = new SaveFileDialog
                 {
-                    IXLWorksheet worksheet = workbook.Worksheets.Add("Коллизии");
-
-                    // Сell formatting
-
-                    for (int idx = 0; idx < headers.Length; idx++)
+                    Title = "Сохранить отчёт о коллизиях...",
+                    Filter = string.Join("|", Exporters.Select(exporter => exporter.Filter)),
+                    FilterIndex = 1,
+                    DefaultExt = Exporters[0].DefaultExtension.TrimStart('.'),
+                    AddExtension = true,
+                    FileName = $"{title} Total ClashData"
+                })
+                {
+                    if (saveClashData.ShowDialog(Autodesk.Navisworks.Api.Application.Gui.MainWindow) == DialogResult.OK)
                     {
-                        worksheet.Cell(1, idx + 1).Value = headers[idx];
-                    }
-
-                    IXLRange headerRange = worksheet.Range(1, 1, 1, headers.Length);
-
-                    headerRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-                    headerRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
-                    headerRange.Style.Font.Bold = true;
-
-                    worksheet.Column(1).Width = 30;
-                    worksheet.Column(2).Width = 23;
-                    worksheet.Column(3).Width = 15;
-                    worksheet.Column(4).Width = 15;
-
-                    int row = 2;
-                    foreach (ClashTestModel model in ClashDetectHelpers.GetClashTestModelCollection(doc))
-                    {
-                        worksheet.Cell(row, 1).Value = model.DisplayName;
-                        worksheet.Cell(row, 2).Value = model.ToleranceMm;
-                        worksheet.Cell(row, 3).Value = model.ResultCount;
-                        if (model.LastRun is DateTime lastRun)
-                        {
-                            worksheet.Cell(row, 4).Value = lastRun.Date;
-                            worksheet.Cell(row, 4).Style.DateFormat.Format = "yyyy-mm-dd";
-                        }
-
-                        IXLRange dataRange = worksheet.Range(row, 2, row, headers.Length);
-                        dataRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-                        dataRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
-                        row++;
-                    }
-
-                    using (SaveFileDialog saveClashData = new SaveFileDialog
-                    {
-                        Title = "Save ClashData to...",
-                        Filter = "Excel Workbook | *.xlsx",
-                        FileName = $"{title} Total ClashData"
-                    })
-                    {
-                        if (saveClashData.ShowDialog(Autodesk.Navisworks.Api.Application.Gui.MainWindow) == DialogResult.OK)
-                        {
-                            workbook.SaveAs(saveClashData.FileName);
-                            LogManager.Info(nameof(ExportHelpers), $"Exported clash data to '{saveClashData.FileName}'.");
-                            output = $"Successfully saved: {title}";
-                        }
+                        ClashReportData report = ClashReportBuilder.Build(doc);
+                        IClashReportExporter exporter = ResolveExporter(saveClashData.FileName, saveClashData.FilterIndex);
+                        exporter.Export(report, saveClashData.FileName);
+                        LogManager.Info(nameof(ExportHelpers), $"Exported {exporter.Format} clash report to '{saveClashData.FileName}'.");
+                        output = $"Successfully saved ({exporter.Format}): {saveClashData.FileName}";
                     }
                 }
             }
@@ -87,6 +113,5 @@ namespace ClashManager.Helpers
                 output = $"Error occurred: {ex.Message}";
             }
         }
-
     }
 }

@@ -124,7 +124,8 @@
                                     ToolTip="Синхронизировать и запустить проверки [CM] с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок."
                                     IsEnabled="{Binding HasItems, ElementName=ModelDataGrid}"
                                     Click="Update_Click" />
-                            <Button Content="Экспорт в Excel"
+                            <Button Content="Экспорт отчёта..."
+                                    ToolTip="Экспортировать отчёт о коллизиях в HTML, XML (в стиле Navisworks) или Excel"
                                     IsEnabled="{Binding HasItems, ElementName=ClashTestListBox}"
                                     Click="Export_Click" />
                             <CheckBox VerticalAlignment="Center"

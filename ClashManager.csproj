@@ -10,6 +10,7 @@
     <StartProgram>$(NavisworksInstallDir)\Roamer.exe</StartProgram>
     <DeployNavisworksBundle Condition="'$(DeployNavisworksBundle)' == ''">true</DeployNavisworksBundle>
     <NavisworksBundleDir Condition="'$(NavisworksBundleDir)' == ''">$(AppData)\Autodesk\ApplicationPlugins\ClashManager.bundle</NavisworksBundleDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);ClashManager.Tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
