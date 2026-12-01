@@ -33,7 +33,6 @@ namespace ClashManager.Helpers
 
             XLWorkbook workbook = new XLWorkbook();
             BuildSummarySheet(workbook, report);
-            BuildDetailsSheet(workbook, report);
             return workbook;
         }
 
@@ -97,115 +96,6 @@ namespace ClashManager.Helpers
                 dataRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
                 row++;
             }
-        }
-
-        private static void BuildDetailsSheet(XLWorkbook workbook, ClashReportData report)
-        {
-            string[] headers = new[]
-            {
-                "Test Name",
-                "Clash Group",
-                "Clash Name",
-                "Status",
-                $"Distance ({report.Units})",
-                "Grid Location",
-                "X",
-                "Y",
-                "Z",
-                "Item 1 Name",
-                "Item 1 GUID",
-                "Item 1 Layer",
-                "Item 1 File",
-                "Item 2 Name",
-                "Item 2 GUID",
-                "Item 2 Layer",
-                "Item 2 File",
-                "Assigned To",
-                "Approved By",
-                "Approved Time",
-                "Description"
-            };
-
-            IXLWorksheet worksheet = workbook.Worksheets.Add("Детали");
-            for (int idx = 0; idx < headers.Length; idx++)
-            {
-                worksheet.Cell(1, idx + 1).Value = headers[idx];
-            }
-
-            IXLRange headerRange = worksheet.Range(1, 1, 1, headers.Length);
-            headerRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-            headerRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
-            headerRange.Style.Font.Bold = true;
-
-            int row = 2;
-            foreach (ClashReportTest test in report.Tests)
-            {
-                foreach (ClashReportEntry entry in test.Entries)
-                {
-                    if (entry is ClashReportGroup group)
-                    {
-                        foreach (ClashReportResult child in group.Results)
-                        {
-                            WriteDetailRow(worksheet, row++, test.Name, child);
-                        }
-                    }
-                    else if (entry is ClashReportResult result)
-                    {
-                        WriteDetailRow(worksheet, row++, test.Name, result);
-                    }
-                }
-            }
-
-            worksheet.Columns(1, headers.Length).AdjustToContents(1, Math.Max(row - 1, 1), 12, 48);
-        }
-
-        private static void WriteDetailRow(IXLWorksheet worksheet, int row, string testName, ClashReportResult result)
-        {
-            worksheet.Cell(row, 1).Value = testName;
-            worksheet.Cell(row, 2).Value = result.ParentGroupName;
-            worksheet.Cell(row, 3).Value = result.Name;
-            worksheet.Cell(row, 4).Value = result.Status.ToString();
-            worksheet.Cell(row, 5).Value = IsFinite(result.Distance) ? result.Distance : 0d;
-            worksheet.Cell(row, 6).Value = result.GridLocation;
-
-            if (result.Center.HasValue)
-            {
-                ClashPoint3D center = result.Center.Value;
-                if (IsFinite(center.X))
-                {
-                    worksheet.Cell(row, 7).Value = center.X;
-                }
-
-                if (IsFinite(center.Y))
-                {
-                    worksheet.Cell(row, 8).Value = center.Y;
-                }
-
-                if (IsFinite(center.Z))
-                {
-                    worksheet.Cell(row, 9).Value = center.Z;
-                }
-            }
-
-            worksheet.Cell(row, 10).Value = result.Item1.Name;
-            worksheet.Cell(row, 11).Value = result.Item1.ElementId;
-            worksheet.Cell(row, 12).Value = result.Item1.Layer;
-            worksheet.Cell(row, 13).Value = result.Item1.SourceFile;
-
-            worksheet.Cell(row, 14).Value = result.Item2.Name;
-            worksheet.Cell(row, 15).Value = result.Item2.ElementId;
-            worksheet.Cell(row, 16).Value = result.Item2.Layer;
-            worksheet.Cell(row, 17).Value = result.Item2.SourceFile;
-
-            worksheet.Cell(row, 18).Value = result.AssignedTo;
-            worksheet.Cell(row, 19).Value = result.ApprovedBy;
-            if (result.ApprovedTime is DateTime approvedTime)
-            {
-                worksheet.Cell(row, 20).Value = approvedTime;
-                worksheet.Cell(row, 20).Style.DateFormat.Format = "yyyy-mm-dd hh:mm";
-            }
-
-            worksheet.Cell(row, 21).Value = result.Description;
         }
 
         private static bool IsFinite(double value)

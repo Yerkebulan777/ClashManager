@@ -126,7 +126,7 @@
                                     Click="Update_Click" />
                             <Button Content="Экспорт отчёта"
                                     ToolTip="Сразу сохранить отчёт о коллизиях в HTML, XML и Excel в папку файла Navisworks (.nwf)"
-                                    IsEnabled="{Binding HasItems, ElementName=ClashTestListBox}"
+                                    IsEnabled="{Binding CanExportReport}"
                                     Click="Export_Click" />
                             <CheckBox VerticalAlignment="Center"
                                       Margin="4,0,0,6"

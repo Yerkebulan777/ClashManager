@@ -2,7 +2,6 @@
 using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Helpers;
 using System;
-using System.Linq;
 
 
 namespace ClashManager.Models
@@ -16,13 +15,13 @@ namespace ClashManager.Models
         public int ResultCount { get; }
         public DateTime? LastRun { get; }
 
-        internal ClashTestModel(ClashTest test, Units documentUnits)
+        internal ClashTestModel(ClashTest test, double toMillimeters)
         {
             Guid = test.Guid;
             DisplayName = test.DisplayName;
-            ToleranceMm = test.Tolerance * UnitConversion.ScaleFactor(documentUnits, Units.Millimeters);
+            ToleranceMm = test.Tolerance * toMillimeters;
             Status = test.Status;
-            ResultCount = ClashDetectHelpers.EnumerateClashResults(test).Count();
+            ResultCount = ClashDetectHelpers.CountClashResults(test);
             LastRun = test.LastRun;
         }
     }

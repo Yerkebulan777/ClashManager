@@ -4,6 +4,7 @@ using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -14,6 +15,23 @@ using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashManager.Helpers
 {
+    internal sealed class ClashRebuildResult
+    {
+        public bool HasEnoughModels { get; set; }
+        public bool AllUpToDate { get; set; }
+        public bool WasCanceled { get; set; }
+        public int AddedCount { get; set; }
+        public int UpdatedCount { get; set; }
+        public int RerunCount { get; set; }
+        public int ExecutedCount { get; set; }
+        public int PendingRunCount { get; set; }
+        public int SkippedUpToDateCount { get; set; }
+        public int SkippedNonOverlappingTests { get; set; }
+        public int PrunedTargetPairs { get; set; }
+        public int RemovedCount { get; set; }
+        public TimeSpan Elapsed { get; set; }
+    }
+
     internal static class ClashDetectHelpers
     {
         private const double CriticalToleranceMm = 50;
@@ -160,23 +178,25 @@ namespace ClashManager.Helpers
         public static List<ClashTestModel> GetClashTestModelCollection(Document document)
         {
             DocumentClashTests clashData = document.GetClash()?.TestsData;
-            return clashData == null
-                ? new List<ClashTestModel>()
-                : clashData.Tests.OfType<ClashTest>()
-                    .Select(test => new ClashTestModel(test, document.Units)).ToList();
+            if (clashData == null)
+            {
+                return new List<ClashTestModel>();
+            }
+
+            double toMillimeters = UnitConversion.ScaleFactor(document.Units, Units.Millimeters);
+            return clashData.Tests.OfType<ClashTest>()
+                .Select(test => new ClashTestModel(test, toMillimeters))
+                .ToList();
         }
 
 
-        public static bool RebuildClashTests(
+        public static ClashRebuildResult RebuildClashTests(
             Document document,
             DocumentClashTests clashData,
             List<ItemFileModel> models,
             bool skipComplete,
-            Guid? templateTestId,
-            out bool allUpToDate)
+            Guid? templateTestId)
         {
-            allUpToDate = false;
-
             List<ItemFileModel> enabledModels = models
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
                     && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
@@ -184,14 +204,14 @@ namespace ClashManager.Helpers
 
             if (enabledModels.Count < 2)
             {
-                return false;
+                return new ClashRebuildResult();
             }
 
             ClashTest templateTest = null;
             if (templateTestId.HasValue && templateTestId.Value != Guid.Empty)
             {
-                int templateIndex = clashData.Tests.IndexOfGuid(templateTestId.Value);
-                if (templateIndex < 0 || !(clashData.Tests[templateIndex] is ClashTest resolvedTemplate))
+                ClashTest resolvedTemplate = ResolveClashTest(clashData, templateTestId.Value);
+                if (resolvedTemplate == null)
                 {
                     throw new InvalidOperationException("Выбранный шаблон проверки не найден в документе.");
                 }
@@ -199,28 +219,640 @@ namespace ClashManager.Helpers
                 templateTest = resolvedTemplate;
             }
 
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            bool usesCustomTemplate = templateTest != null;
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
-            Dictionary<ItemFileModel, string> modelLabels = BuildUniqueModelLabels(enabledModels);
-            List<(string Key, ClashTest Test)> plannedTests = new List<(string Key, ClashTest Test)>();
+
+            ClashTest baseTemplate = usesCustomTemplate
+                ? (ClashTest)templateTest.CreateCopyWithoutChildren()
+                : new ClashTest
+                {
+                    TestType = ClashTestType.Hard,
+                    SimulationType = SimulationType.None,
+                    SimulationStep = 0,
+                    MergeComposites = true
+                };
+
+            Progress progress = null;
             try
             {
-                foreach (var (model, targets) in EnumerateTestSelections(enabledModels))
+                progress = NavisApplication.BeginProgress("Проверка коллизий", "Подготовка проверок...");
+                bool wasCanceled = !progress.Update(0.0);
+
+                Dictionary<ItemFileModel, string> modelLabels = null;
+                List<PlannedModelGroup<ItemFileModel>> planGroups = null;
+                if (!wasCanceled)
                 {
-                    string key = $"{modelLabels[model]} vs {targets.Key}";
-                    plannedTests.Add((key, CreatePlannedTest(model, targets, key, millimetersToDocument, templateTest)));
+                    planGroups = PrepareClashPlan(
+                        enabledModels,
+                        baseTemplate,
+                        usesCustomTemplate,
+                        millimetersToDocument,
+                        progress,
+                        out modelLabels,
+                        out wasCanceled);
                 }
 
-                allUpToDate = SyncGeneratedTests(clashData, plannedTests, enabledModels.Count, skipComplete);
+                if (wasCanceled || planGroups == null)
+                {
+                    stopwatch.Stop();
+                    LogManager.Info(nameof(ClashDetectHelpers), $"Clash check canceled during preparation ({stopwatch.Elapsed.TotalSeconds:F2}s).");
+                    return new ClashRebuildResult
+                    {
+                        HasEnoughModels = true,
+                        WasCanceled = true,
+                        Elapsed = stopwatch.Elapsed
+                    };
+                }
+
+                ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true };
+                int totalPlanned = 0;
+
+                document.StartDisableUndo();
+                try
+                {
+                    List<PlannedTestSpec> activeSpecs = BuildActiveSpecsAndObsoleteIds(
+                        clashData,
+                        planGroups,
+                        modelLabels,
+                        baseTemplate,
+                        usesCustomTemplate,
+                        millimetersToDocument,
+                        out Dictionary<string, ClashTest> existingByKey,
+                        out HashSet<Guid> obsoleteIds,
+                        result);
+                    totalPlanned = activeSpecs.Count;
+
+                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = SyncPlannedTests(
+                        document,
+                        clashData,
+                        activeSpecs,
+                        existingByKey,
+                        obsoleteIds,
+                        baseTemplate,
+                        usesCustomTemplate,
+                        skipComplete,
+                        progress,
+                        result,
+                        out wasCanceled);
+
+                    result.PendingRunCount = testsToRun.Count;
+
+                    if (!wasCanceled)
+                    {
+                        result.ExecutedCount = ExecuteScheduledTests(
+                            document,
+                            clashData,
+                            testsToRun,
+                            progress,
+                            out wasCanceled);
+                    }
+                }
+                finally
+                {
+                    document.EndDisableUndo();
+                }
+
+                stopwatch.Stop();
+                result.WasCanceled = wasCanceled;
+                result.Elapsed = stopwatch.Elapsed;
+                result.AllUpToDate = !wasCanceled
+                    && result.AddedCount == 0
+                    && result.UpdatedCount == 0
+                    && result.RerunCount == 0
+                    && result.RemovedCount == 0
+                    && result.SkippedUpToDateCount > 0;
+
+                LogManager.Info(
+                    nameof(ClashDetectHelpers),
+                    $"Synced {totalPlanned} clash test(s) from {enabledModels.Count} enabled model(s) in {stopwatch.Elapsed.TotalSeconds:F2}s: " +
+                    $"{result.ExecutedCount}/{result.PendingRunCount} executed ({result.AddedCount} added, {result.UpdatedCount} updated, {result.RerunCount} rerun), " +
+                    $"{result.SkippedUpToDateCount} skipped up-to-date, {result.SkippedNonOverlappingTests} skipped non-overlapping, " +
+                    $"{result.PrunedTargetPairs} target pair(s) pruned, {result.RemovedCount} removed" +
+                    (wasCanceled ? " [CANCELED]." : "."));
+
+                return result;
             }
             finally
             {
-                foreach (var (_, test) in plannedTests)
+                if (progress != null)
                 {
-                    test.Dispose();
+                    NavisApplication.EndProgress();
+                }
+
+                baseTemplate.Dispose();
+            }
+        }
+
+
+        private static List<PlannedModelGroup<ItemFileModel>> PrepareClashPlan(
+            List<ItemFileModel> enabledModels,
+            ClashTest baseTemplate,
+            bool usesCustomTemplate,
+            double millimetersToDocument,
+            Progress progress,
+            out Dictionary<ItemFileModel, string> modelLabels,
+            out bool wasCanceled)
+        {
+            modelLabels = null;
+            wasCanceled = false;
+
+            progress.BeginSubOperation(0.05, "Анализ геометрии и планирование проверок...");
+            bool prepCompleted = false;
+            try
+            {
+                Dictionary<ItemFileModel, Bounds3D> modelBounds = new Dictionary<ItemFileModel, Bounds3D>(enabledModels.Count);
+                for (int i = 0; i < enabledModels.Count; i++)
+                {
+                    if (progress.IsCanceled)
+                    {
+                        wasCanceled = true;
+                        return null;
+                    }
+
+                    ItemFileModel model = enabledModels[i];
+                    modelBounds[model] = ExtractModelBounds(model.GetModelItem());
+
+                    if ((i & 7) == 7 || i == enabledModels.Count - 1)
+                    {
+                        if (!progress.Update((double)(i + 1) / enabledModels.Count))
+                        {
+                            wasCanceled = true;
+                            return null;
+                        }
+                    }
+                }
+
+                modelLabels = BuildUniqueModelLabels(enabledModels);
+                bool hasSimulation = baseTemplate.SimulationType != SimulationType.None;
+                bool hasSelfIntersect = baseTemplate.SelectionA.SelfIntersect || baseTemplate.SelectionB.SelfIntersect;
+                ClashSpatialTestKind spatialKind = MapSpatialTestKind(baseTemplate.TestType);
+
+                List<PlannedModelGroup<ItemFileModel>> planGroups = ClashTestOptimizationHelper.PlanModelGroups(
+                    enabledModels,
+                    model => model.ProjectDiscipline,
+                    model => modelBounds[model],
+                    (source, targetDiscipline) =>
+                    {
+                        double tolerance = GetPlannedTolerance(
+                            baseTemplate,
+                            usesCustomTemplate,
+                            source.ProjectDiscipline,
+                            targetDiscipline,
+                            millimetersToDocument);
+                        return ClashTestOptimizationHelper.GetSpatialPruningRule(
+                            spatialKind,
+                            tolerance,
+                            hasSimulation,
+                            hasSelfIntersect);
+                    });
+
+                prepCompleted = true;
+                return planGroups;
+            }
+            finally
+            {
+                progress.EndSubOperation(prepCompleted);
+            }
+        }
+
+
+        private static List<PlannedTestSpec> BuildActiveSpecsAndObsoleteIds(
+            DocumentClashTests clashData,
+            List<PlannedModelGroup<ItemFileModel>> planGroups,
+            Dictionary<ItemFileModel, string> modelLabels,
+            ClashTest baseTemplate,
+            bool usesCustomTemplate,
+            double millimetersToDocument,
+            out Dictionary<string, ClashTest> existingByKey,
+            out HashSet<Guid> obsoleteIds,
+            ClashRebuildResult result)
+        {
+            SavedItemCollection existingTests = clashData.Tests;
+            existingByKey = new Dictionary<string, ClashTest>(StringComparer.Ordinal);
+            obsoleteIds = new HashSet<Guid>();
+
+            for (int i = 0; i < existingTests.Count; i++)
+            {
+                if (!(existingTests[i] is ClashTest existing)
+                    || existing.DisplayName == null
+                    || !existing.DisplayName.StartsWith(GeneratedTestPrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string existingKey = existing.DisplayName.Substring(GeneratedTestPrefix.Length);
+                if (!existingByKey.ContainsKey(existingKey))
+                {
+                    existingByKey.Add(existingKey, existing);
+                }
+                else
+                {
+                    obsoleteIds.Add(existing.Guid);
                 }
             }
 
-            return true;
+            List<PlannedTestSpec> activeSpecs = new List<PlannedTestSpec>(planGroups.Count);
+            HashSet<string> activeKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < planGroups.Count; i++)
+            {
+                PlannedModelGroup<ItemFileModel> group = planGroups[i];
+                string key = $"{modelLabels[group.Source]} vs {group.TargetDiscipline}";
+
+                IReadOnlyList<ItemFileModel> selectedTargets;
+                if (group.HasOverlappingTargets)
+                {
+                    selectedTargets = group.Targets;
+                    result.PrunedTargetPairs += group.PrunedTargetCount;
+                }
+                else if (existingByKey.TryGetValue(key, out ClashTest existingTest)
+                    && CountClashResults(existingTest) > 0)
+                {
+                    selectedTargets = group.AllTargets;
+                }
+                else
+                {
+                    result.SkippedNonOverlappingTests++;
+                    result.PrunedTargetPairs += group.PrunedTargetCount;
+                    continue;
+                }
+
+                double tolerance = GetPlannedTolerance(
+                    baseTemplate,
+                    usesCustomTemplate,
+                    group.Source.ProjectDiscipline,
+                    group.TargetDiscipline,
+                    millimetersToDocument);
+
+                List<ModelItem> selectionBItems = new List<ModelItem>(selectedTargets.Count);
+                for (int t = 0; t < selectedTargets.Count; t++)
+                {
+                    selectionBItems.Add(selectedTargets[t].GetModelItem());
+                }
+
+                activeKeys.Add(key);
+                activeSpecs.Add(new PlannedTestSpec
+                {
+                    Key = key,
+                    SelectionAItem = group.Source.GetModelItem(),
+                    SelectionBItems = selectionBItems,
+                    Tolerance = tolerance
+                });
+            }
+
+            foreach (KeyValuePair<string, ClashTest> pair in existingByKey)
+            {
+                if (!activeKeys.Contains(pair.Key))
+                {
+                    obsoleteIds.Add(pair.Value.Guid);
+                }
+            }
+
+            return activeSpecs;
+        }
+
+
+        private static List<(Guid Guid, string DisplayName, int Weight)> SyncPlannedTests(
+            Document document,
+            DocumentClashTests clashData,
+            List<PlannedTestSpec> activeSpecs,
+            Dictionary<string, ClashTest> existingByKey,
+            HashSet<Guid> obsoleteIds,
+            ClashTest baseTemplate,
+            bool usesCustomTemplate,
+            bool skipComplete,
+            Progress progress,
+            ClashRebuildResult result,
+            out bool wasCanceled)
+        {
+            List<(Guid Guid, string DisplayName, int Weight)> testsToRun = new List<(Guid Guid, string DisplayName, int Weight)>();
+            List<Guid> addedIds = new List<Guid>();
+            wasCanceled = progress.IsCanceled;
+
+            if (wasCanceled)
+            {
+                return testsToRun;
+            }
+
+            progress.BeginSubOperation(0.05, "Синхронизация списка проверок...");
+            bool syncCompleted = false;
+            try
+            {
+                using (Transaction syncTransaction = document.IsActiveTransaction ? null : document.BeginTransaction("Синхронизация проверок коллизий"))
+                {
+                    try
+                    {
+                        for (int s = 0; s < activeSpecs.Count; s++)
+                        {
+                            if (progress.IsCanceled)
+                            {
+                                wasCanceled = true;
+                                break;
+                            }
+
+                            PlannedTestSpec spec = activeSpecs[s];
+                            if (existingByKey.TryGetValue(spec.Key, out ClashTest existingTest))
+                            {
+                                if (!MatchesPlannedSettings(existingTest, baseTemplate, usesCustomTemplate, spec))
+                                {
+                                    using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, usesCustomTemplate, spec))
+                                    {
+                                        ClashTest updated = UpdateExistingTest(clashData, existingTest, nativeCopy);
+                                        testsToRun.Add((updated.Guid, spec.DisplayName, spec.Weight));
+                                        result.UpdatedCount++;
+                                    }
+                                }
+                                else if (skipComplete && existingTest.Status == ClashTestStatus.Complete)
+                                {
+                                    result.SkippedUpToDateCount++;
+                                }
+                                else
+                                {
+                                    testsToRun.Add((existingTest.Guid, spec.DisplayName, spec.Weight));
+                                    result.RerunCount++;
+                                }
+                            }
+                            else
+                            {
+                                using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, usesCustomTemplate, spec))
+                                {
+                                    int addedIndex = clashData.Tests.Count;
+                                    clashData.TestsAddCopy(nativeCopy);
+                                    ClashTest addedTest = (ClashTest)clashData.Tests[addedIndex];
+                                    addedIds.Add(addedTest.Guid);
+                                    testsToRun.Add((addedTest.Guid, spec.DisplayName, spec.Weight));
+                                    result.AddedCount++;
+                                }
+                            }
+
+                            if ((s & 7) == 7 || s == activeSpecs.Count - 1)
+                            {
+                                if (!progress.Update((double)(s + 1) / activeSpecs.Count))
+                                {
+                                    wasCanceled = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (!wasCanceled && obsoleteIds.Count > 0)
+                        {
+                            SavedItemCollection currentTests = clashData.Tests;
+                            for (int i = currentTests.Count - 1; i >= 0; i--)
+                            {
+                                if (currentTests[i] is ClashTest test && obsoleteIds.Contains(test.Guid))
+                                {
+                                    clashData.TestsRemoveAt(i);
+                                    result.RemovedCount++;
+                                }
+                            }
+                        }
+
+                        if (!wasCanceled)
+                        {
+                            syncCompleted = true;
+                        }
+                    }
+                    catch
+                    {
+                        for (int i = addedIds.Count - 1; i >= 0; i--)
+                        {
+                            int rollbackIndex = clashData.Tests.IndexOfGuid(addedIds[i]);
+                            if (rollbackIndex >= 0)
+                            {
+                                clashData.TestsRemoveAt(rollbackIndex);
+                            }
+                        }
+
+                        throw;
+                    }
+                    finally
+                    {
+                        syncTransaction?.Commit();
+                    }
+                }
+            }
+            finally
+            {
+                progress.EndSubOperation(syncCompleted);
+            }
+
+            return testsToRun;
+        }
+
+
+        private static int ExecuteScheduledTests(
+            Document document,
+            DocumentClashTests clashData,
+            List<(Guid Guid, string DisplayName, int Weight)> testsToRun,
+            Progress progress,
+            out bool wasCanceled)
+        {
+            wasCanceled = progress.IsCanceled;
+            if (wasCanceled)
+            {
+                return 0;
+            }
+
+            if (testsToRun.Count == 0)
+            {
+                progress.Update(1.0);
+                return 0;
+            }
+
+            int executedCount = 0;
+            long remainingWeight = 0;
+            for (int i = 0; i < testsToRun.Count; i++)
+            {
+                remainingWeight += testsToRun[i].Weight;
+            }
+
+            for (int i = 0; i < testsToRun.Count; i++)
+            {
+                if (progress.IsCanceled)
+                {
+                    wasCanceled = true;
+                    break;
+                }
+
+                (Guid Guid, string DisplayName, int Weight) item = testsToRun[i];
+                double fractionOfRemaining = (double)item.Weight / remainingWeight;
+                progress.BeginSubOperation(fractionOfRemaining, $"Проверка {i + 1} из {testsToRun.Count}: {item.DisplayName}");
+                bool subCompleted = false;
+                try
+                {
+                    if (!progress.Update(0.0))
+                    {
+                        wasCanceled = true;
+                        break;
+                    }
+
+                    ClashTest currentTest = ResolveClashTest(clashData, item.Guid);
+                    if (currentTest == null)
+                    {
+                        throw new InvalidOperationException($"Не удалось найти проверку коллизий «{item.DisplayName}».");
+                    }
+
+                    using (Transaction runTransaction = document.IsActiveTransaction ? null : document.BeginTransaction(item.DisplayName))
+                    {
+                        try
+                        {
+                            clashData.TestsRunTest(currentTest);
+                        }
+                        finally
+                        {
+                            runTransaction?.Commit();
+                        }
+                    }
+
+                    if (progress.IsCanceled)
+                    {
+                        wasCanceled = true;
+                        break;
+                    }
+
+                    ClashTest refreshed = ResolveClashTest(clashData, item.Guid);
+                    if (refreshed == null || refreshed.Status != ClashTestStatus.Complete)
+                    {
+                        throw new InvalidOperationException($"Navisworks не завершил проверку коллизий «{item.DisplayName}».");
+                    }
+
+                    executedCount++;
+                    subCompleted = true;
+                }
+                catch (CanceledOperationException)
+                {
+                    wasCanceled = true;
+                    break;
+                }
+                finally
+                {
+                    progress.EndSubOperation(subCompleted);
+                }
+
+                remainingWeight -= item.Weight;
+            }
+
+            if (!wasCanceled)
+            {
+                progress.Update(1.0);
+            }
+
+            return executedCount;
+        }
+
+
+        private sealed class PlannedTestSpec
+        {
+            public string Key { get; set; }
+            public string DisplayName => $"{GeneratedTestPrefix}{Key}";
+            public ModelItem SelectionAItem { get; set; }
+            public List<ModelItem> SelectionBItems { get; set; }
+            public double Tolerance { get; set; }
+            public int Weight => Math.Max(1, SelectionBItems.Count);
+        }
+
+
+        private static Bounds3D ExtractModelBounds(ModelItem item)
+        {
+            if (item == null || item.IsDisposed)
+            {
+                return Bounds3D.Unknown;
+            }
+
+            try
+            {
+                using (BoundingBox3D bbox = item.BoundingBox(false))
+                {
+                    if (bbox == null)
+                    {
+                        return Bounds3D.Unknown;
+                    }
+
+                    if (bbox.IsEmpty)
+                    {
+                        return Bounds3D.Empty;
+                    }
+
+                    using (Point3D min = bbox.Min)
+                    using (Point3D max = bbox.Max)
+                    {
+                        if (min == null || max == null)
+                        {
+                            return Bounds3D.Unknown;
+                        }
+
+                        return Bounds3D.FromMinMax(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Debug(nameof(ClashDetectHelpers), $"Failed to read bounding box for '{item.DisplayName}': {ex.Message}");
+                return Bounds3D.Unknown;
+            }
+        }
+
+
+        private static ClashSpatialTestKind MapSpatialTestKind(ClashTestType testType)
+        {
+            switch (testType)
+            {
+                case ClashTestType.Hard:
+                    return ClashSpatialTestKind.Hard;
+                case ClashTestType.HardConservative:
+                    return ClashSpatialTestKind.HardConservative;
+                case ClashTestType.Clearance:
+                    return ClashSpatialTestKind.Clearance;
+                case ClashTestType.Duplicate:
+                    return ClashSpatialTestKind.Duplicate;
+                default:
+                    return ClashSpatialTestKind.Custom;
+            }
+        }
+
+
+        private static double GetPlannedTolerance(
+            ClashTest baseTemplate,
+            bool usesCustomTemplate,
+            Discipline sourceDiscipline,
+            Discipline targetDiscipline,
+            double millimetersToDocument)
+        {
+            if (usesCustomTemplate)
+            {
+                return baseTemplate.Tolerance;
+            }
+
+            double toleranceMm = sourceDiscipline == Discipline.Architecture
+                && targetDiscipline == Discipline.Architecture
+                ? StandardToleranceMm
+                : CriticalToleranceMm;
+            return toleranceMm * millimetersToDocument;
+        }
+
+
+        private static ClashTest ResolveClashTest(DocumentClashTests clashData, Guid testId)
+        {
+            if (clashData == null || testId == Guid.Empty)
+            {
+                return null;
+            }
+
+            ClashTest resolved = clashData.ResolveGuid(testId) as ClashTest;
+            if (resolved != null && !resolved.IsDisposed)
+            {
+                return resolved;
+            }
+
+            int index = clashData.Tests.IndexOfGuid(testId);
+            if (index >= 0 && clashData.Tests[index] is ClashTest fallback && !fallback.IsDisposed)
+            {
+                return fallback;
+            }
+
+            return null;
         }
 
 
@@ -273,192 +905,98 @@ namespace ClashManager.Helpers
         }
 
 
-        private static ClashTest CreatePlannedTest(
-            ItemFileModel model,
-            IGrouping<Discipline, ItemFileModel> targets,
-            string key,
-            double millimetersToDocument,
-            ClashTest templateTest)
+        private static ClashTest CreateNativePlannedTest(
+            ClashTest baseTemplate,
+            bool usesCustomTemplate,
+            PlannedTestSpec spec)
         {
-            using (ModelItemCollection selectA = new ModelItemCollection())
-            using (ModelItemCollection selectB = new ModelItemCollection())
-            {
-                selectA.Add(model.GetModelItem());
-                selectB.AddRange(targets.Select(target => target.GetModelItem()));
-
-                ClashTest test = templateTest != null
-                    ? (ClashTest)templateTest.CreateCopyWithoutChildren()
-                    : new ClashTest();
-                try
-                {
-                    test.Guid = Guid.Empty;
-                    test.DisplayName = $"{GeneratedTestPrefix}{key}";
-                    test.Status = ClashTestStatus.New;
-
-                    if (templateTest == null)
-                    {
-                        test.TestType = ClashTestType.Hard;
-                        test.SimulationType = SimulationType.None;
-                        test.SimulationStep = 0;
-                        test.MergeComposites = true;
-                        double toleranceMm = model.ProjectDiscipline == Discipline.Architecture
-                            && targets.Key == Discipline.Architecture ? StandardToleranceMm : CriticalToleranceMm;
-                        test.Tolerance = toleranceMm * millimetersToDocument;
-                    }
-
-                    test.SelectionA.Selection.Clear();
-                    test.SelectionA.Selection.CopyFrom(selectA);
-                    test.SelectionB.Selection.Clear();
-                    test.SelectionB.Selection.CopyFrom(selectB);
-                    return test;
-                }
-                catch
-                {
-                    test.Dispose();
-                    throw;
-                }
-            }
-        }
-
-
-        private static IEnumerable<(ItemFileModel Model, IGrouping<Discipline, ItemFileModel> Targets)>
-            EnumerateTestSelections(IReadOnlyList<ItemFileModel> models)
-        {
-            for (int index = 0; index < models.Count - 1; index++)
-            {
-                // Only later rows can be on side B, so every unordered pair is visited once.
-                foreach (var targets in models.Skip(index + 1).GroupBy(model => model.ProjectDiscipline).OrderBy(group => group.Key))
-                {
-                    yield return (models[index], targets);
-                }
-            }
-        }
-
-
-        private static bool SyncGeneratedTests(
-            DocumentClashTests clashData,
-            IReadOnlyList<(string Key, ClashTest Test)> plannedTests,
-            int enabledModelCount,
-            bool skipComplete)
-        {
-            Dictionary<string, Guid> existingByKey = new Dictionary<string, Guid>(StringComparer.Ordinal);
-            List<Guid> obsoleteIds = new List<Guid>();
-
-            foreach (ClashTest existing in clashData.Tests.OfType<ClashTest>())
-            {
-                if (existing.DisplayName == null || !existing.DisplayName.StartsWith(GeneratedTestPrefix, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                string existingKey = existing.DisplayName.Substring(GeneratedTestPrefix.Length);
-                if (!existingByKey.ContainsKey(existingKey))
-                {
-                    existingByKey.Add(existingKey, existing.Guid);
-                }
-                else
-                {
-                    obsoleteIds.Add(existing.Guid);
-                }
-            }
-
-            int addedCount = 0;
-            int updatedCount = 0;
-            int rerunCount = 0;
-            int skippedCount = 0;
-            int removedCount = 0;
-            List<Guid> addedIds = new List<Guid>();
-
+            ClashTest test = (ClashTest)baseTemplate.CreateCopyWithoutChildren();
             try
             {
-                foreach (var (key, plannedTest) in plannedTests)
+                test.Guid = Guid.Empty;
+                test.DisplayName = spec.DisplayName;
+                test.Status = ClashTestStatus.New;
+
+                if (!usesCustomTemplate)
                 {
-                    if (existingByKey.TryGetValue(key, out Guid existingId))
-                    {
-                        existingByKey.Remove(key);
-                        int existingIndex = clashData.Tests.IndexOfGuid(existingId);
-                        if (existingIndex >= 0 && clashData.Tests[existingIndex] is ClashTest existingTest)
-                        {
-                            if (!MatchesPlannedSettings(existingTest, plannedTest))
-                            {
-                                ClashTest updated = UpdateExistingTest(clashData, existingTest, plannedTest);
-                                RunAndVerifyTest(clashData, updated);
-                                updatedCount++;
-                            }
-                            else if (skipComplete && existingTest.Status == ClashTestStatus.Complete)
-                            {
-                                skippedCount++;
-                            }
-                            else
-                            {
-                                RunAndVerifyTest(clashData, existingTest);
-                                rerunCount++;
-                            }
-
-                            continue;
-                        }
-                    }
-
-                    int addedIndex = clashData.Tests.Count;
-                    clashData.TestsAddCopy(plannedTest);
-
-                    ClashTest addedTest = (ClashTest)clashData.Tests[addedIndex];
-                    addedIds.Add(addedTest.Guid);
-                    RunAndVerifyTest(clashData, addedTest);
-                    addedCount++;
+                    test.Tolerance = spec.Tolerance;
                 }
+
+                test.SelectionA.Selection.Clear();
+                test.SelectionA.Selection.CopyFrom(new[] { spec.SelectionAItem });
+                test.SelectionB.Selection.Clear();
+                test.SelectionB.Selection.CopyFrom(spec.SelectionBItems);
+                return test;
             }
             catch
             {
-                for (int i = addedIds.Count - 1; i >= 0; i--)
-                {
-                    int rollbackIndex = clashData.Tests.IndexOfGuid(addedIds[i]);
-                    if (rollbackIndex >= 0)
-                    {
-                        clashData.TestsRemoveAt(rollbackIndex);
-                    }
-                }
-
+                test.Dispose();
                 throw;
             }
-
-            obsoleteIds.AddRange(existingByKey.Values);
-            foreach (Guid obsoleteId in obsoleteIds)
-            {
-                int obsoleteIndex = clashData.Tests.IndexOfGuid(obsoleteId);
-                if (obsoleteIndex >= 0)
-                {
-                    clashData.TestsRemoveAt(obsoleteIndex);
-                    removedCount++;
-                }
-            }
-
-            LogManager.Info(
-                nameof(ClashDetectHelpers),
-                $"Synced {plannedTests.Count} clash test(s) from {enabledModelCount} enabled model(s): " +
-                $"{addedCount} added, {updatedCount} updated, {rerunCount} rerun, " +
-                $"{skippedCount} skipped, {removedCount} removed.");
-
-            return addedCount == 0 && updatedCount == 0 && rerunCount == 0 && removedCount == 0 && skippedCount > 0;
         }
 
 
-        private static bool MatchesPlannedSettings(ClashTest existing, ClashTest planned)
+        private static bool MatchesPlannedSettings(
+            ClashTest existing,
+            ClashTest baseTemplate,
+            bool usesCustomTemplate,
+            PlannedTestSpec spec)
         {
-            return existing.TestType == planned.TestType
-                && string.Equals(existing.CustomTestName, planned.CustomTestName, StringComparison.Ordinal)
-                && Math.Abs(existing.Tolerance - planned.Tolerance) <= 1e-9
-                && existing.MergeComposites == planned.MergeComposites
-                && existing.SimulationType == planned.SimulationType
-                && Math.Abs(existing.SimulationStep - planned.SimulationStep) <= 1e-9
-                && existing.Priority == planned.Priority
-                && existing.IgnoreRules.ValueEquals(planned.IgnoreRules)
-                && existing.SelectionA.PrimitiveTypes == planned.SelectionA.PrimitiveTypes
-                && existing.SelectionA.SelfIntersect == planned.SelectionA.SelfIntersect
-                && existing.SelectionB.PrimitiveTypes == planned.SelectionB.PrimitiveTypes
-                && existing.SelectionB.SelfIntersect == planned.SelectionB.SelfIntersect
-                && existing.SelectionA.Selection.ValueEquals(planned.SelectionA.Selection)
-                && existing.SelectionB.Selection.ValueEquals(planned.SelectionB.Selection);
+            if (existing.TestType != baseTemplate.TestType
+                || !string.Equals(existing.CustomTestName, baseTemplate.CustomTestName, StringComparison.Ordinal)
+                || !(Math.Abs(existing.Tolerance - spec.Tolerance) <= 1e-9)
+                || existing.MergeComposites != baseTemplate.MergeComposites
+                || existing.SimulationType != baseTemplate.SimulationType
+                || !(Math.Abs(existing.SimulationStep - baseTemplate.SimulationStep) <= 1e-9)
+                || existing.Priority != baseTemplate.Priority
+                || existing.SelectionA.PrimitiveTypes != baseTemplate.SelectionA.PrimitiveTypes
+                || existing.SelectionA.SelfIntersect != baseTemplate.SelectionA.SelfIntersect
+                || existing.SelectionB.PrimitiveTypes != baseTemplate.SelectionB.PrimitiveTypes
+                || existing.SelectionB.SelfIntersect != baseTemplate.SelectionB.SelfIntersect)
+            {
+                return false;
+            }
+
+            bool ignoreRulesMatch = usesCustomTemplate
+                ? existing.IgnoreRules.ValueEquals(baseTemplate.IgnoreRules)
+                : existing.IgnoreRules.Count == 0;
+            if (!ignoreRulesMatch)
+            {
+                return false;
+            }
+
+            return MatchesExplicitSelection(existing.SelectionA.Selection, spec.SelectionAItem)
+                && MatchesExplicitSelection(existing.SelectionB.Selection, spec.SelectionBItems);
+        }
+
+
+        private static bool MatchesExplicitSelection(Selection selection, ModelItem expectedItem)
+        {
+            if (selection == null || selection.HasSelectionSources || !selection.HasExplicitSelection)
+            {
+                return false;
+            }
+
+            ModelItemCollection explicitItems = selection.ExplicitSelection;
+            return explicitItems != null && explicitItems.Count == 1 && Equals(explicitItems[0], expectedItem);
+        }
+
+
+        private static bool MatchesExplicitSelection(Selection selection, IReadOnlyList<ModelItem> expectedItems)
+        {
+            if (selection == null || selection.HasSelectionSources || !selection.HasExplicitSelection)
+            {
+                return false;
+            }
+
+            ModelItemCollection explicitItems = selection.ExplicitSelection;
+            if (explicitItems == null || explicitItems.Count != expectedItems.Count)
+            {
+                return false;
+            }
+
+            HashSet<ModelItem> expectedSet = new HashSet<ModelItem>(expectedItems);
+            return expectedSet.Count == explicitItems.Count && expectedSet.SetEquals(explicitItems.Cast<ModelItem>());
         }
 
 
@@ -470,41 +1008,61 @@ namespace ClashManager.Helpers
             // TestsEditTestFromCopy returns early after enabling MergeComposites from false -> true.
             bool needsSecondPass = !existing.MergeComposites && plannedTest.MergeComposites;
             clashData.TestsEditTestFromCopy(existing, plannedTest);
-            int index = clashData.Tests.IndexOfGuid(existingId);
-            if (index < 0)
+            ClashTest refreshed = ResolveClashTest(clashData, existingId);
+            if (refreshed == null)
             {
                 throw new InvalidOperationException("Не удалось найти обновлённую проверку коллизий.");
             }
 
-            ClashTest refreshed = (ClashTest)clashData.Tests[index];
             if (!needsSecondPass)
             {
                 return refreshed;
             }
 
             clashData.TestsEditTestFromCopy(refreshed, plannedTest);
-            index = clashData.Tests.IndexOfGuid(existingId);
-            if (index < 0)
+            refreshed = ResolveClashTest(clashData, existingId);
+            if (refreshed == null)
             {
                 throw new InvalidOperationException("Не удалось найти обновлённую проверку коллизий.");
             }
 
-            return (ClashTest)clashData.Tests[index];
+            return refreshed;
         }
 
 
-        private static void RunAndVerifyTest(DocumentClashTests clashData, ClashTest test)
+        internal static int CountClashResults(GroupItem group)
         {
-            Guid testId = test.Guid;
-            clashData.TestsRunTest(test);
-
-            SavedItemCollection tests = clashData.Tests;
-            int index = tests.IndexOfGuid(testId);
-            if (index < 0 || ((ClashTest)tests[index]).Status != ClashTestStatus.Complete)
+            if (group == null || group.IsDisposed)
             {
-                throw new InvalidOperationException("Navisworks не завершил проверку коллизий.");
+                return 0;
             }
+
+            SavedItemCollection children = group.Children;
+            if (children == null || children.Count == 0)
+            {
+                return 0;
+            }
+
+            int count = 0;
+            foreach (SavedItem child in children)
+            {
+                if (child is ClashResultGroup clashGroup)
+                {
+                    count += clashGroup.Children?.Count ?? 0;
+                }
+                else if (child is GroupItem nestedGroup)
+                {
+                    count += CountClashResults(nestedGroup);
+                }
+                else if (child is ClashResult)
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
+
 
         internal static IEnumerable<ClashResult> EnumerateClashResults(GroupItem group)
         {

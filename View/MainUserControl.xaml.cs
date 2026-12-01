@@ -31,6 +31,7 @@ namespace ClashManager
         private bool isUpdatingClashes;
         private bool isSearching;
         private bool isExporting;
+        private bool isReportExported;
         private bool searchPropertiesDirty = true;
         private bool conditionsLoaded;
         private Document modelListDocument;
@@ -135,6 +136,20 @@ namespace ClashManager
                 clashTests = value;
                 LogManager.Debug(nameof(MainUserControl), $"ClashTests count: {clashTests.Count}");
                 OnPropertyChanged(nameof(ClashTests));
+                OnPropertyChanged(nameof(CanExportReport));
+            }
+        }
+
+
+        public bool CanExportReport => ClashTests.Count > 0 && !isExporting && !isUpdatingClashes && !isReportExported;
+
+
+        private void SetReportExported(bool value)
+        {
+            if (isReportExported != value)
+            {
+                isReportExported = value;
+                OnPropertyChanged(nameof(CanExportReport));
             }
         }
 
@@ -293,6 +308,7 @@ namespace ClashManager
 
         private void ClearExportStatus()
         {
+            SetReportExported(false);
             ExportStatusText = string.Empty;
             ExportStatusToolTip = null;
         }
@@ -699,14 +715,32 @@ namespace ClashManager
 
             PauseSearchPropertiesLoad();
             isUpdatingClashes = true;
+            OnPropertyChanged(nameof(CanExportReport));
             try
             {
-                if (!ClashDetectHelpers.RebuildClashTests(document, clashData, itemViewModelList, skipComplete, templateTestId, out bool allUpToDate))
+                ClashRebuildResult result = ClashDetectHelpers.RebuildClashTests(
+                    document,
+                    clashData,
+                    itemViewModelList,
+                    skipComplete,
+                    templateTestId);
+
+                SetReportExported(false);
+
+                if (!result.HasEnoughModels)
                 {
                     MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
                         "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                else if (allUpToDate)
+                else if (result.WasCanceled)
+                {
+                    LogManager.Info(nameof(MainUserControl), $"Clash update was canceled by user ({result.ExecutedCount}/{result.PendingRunCount}).");
+                    ExportStatusText = result.PendingRunCount > 0
+                        ? $"Проверка отменена: выполнено {result.ExecutedCount} из {result.PendingRunCount} ({result.Elapsed.TotalSeconds:F1} с)."
+                        : $"Проверка отменена пользователем ({result.Elapsed.TotalSeconds:F1} с).";
+                    ExportStatusToolTip = BuildClashUpdateStatusToolTip(result);
+                }
+                else if (result.AllUpToDate)
                 {
                     MessageBox.Show(
                         NavisApplication.Gui.MainWindow,
@@ -717,7 +751,11 @@ namespace ClashManager
                 }
                 else
                 {
-                    ClearExportStatus();
+                    string nonOverlappingPart = result.SkippedNonOverlappingTests > 0
+                        ? $", без пересечения: {result.SkippedNonOverlappingTests}"
+                        : string.Empty;
+                    ExportStatusText = $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{nonOverlappingPart}.";
+                    ExportStatusToolTip = BuildClashUpdateStatusToolTip(result);
                 }
             }
             catch (Exception ex)
@@ -727,20 +765,42 @@ namespace ClashManager
             finally
             {
                 isUpdatingClashes = false;
-                UploadClashTestCollectionView(activeDocument);
+                OnPropertyChanged(nameof(CanExportReport));
+                if (activeDocument != null && !activeDocument.IsDisposed)
+                {
+                    UploadClashTestCollectionView(activeDocument);
+                }
             }
+        }
+
+
+        private static string BuildClashUpdateStatusToolTip(ClashRebuildResult result)
+        {
+            return string.Join(Environment.NewLine, new[]
+            {
+                $"Выполнено проверок: {result.ExecutedCount} из {result.PendingRunCount}",
+                $"Добавлено: {result.AddedCount}",
+                $"Обновлено: {result.UpdatedCount}",
+                $"Перезапущено: {result.RerunCount}",
+                $"Пропущено актуальных: {result.SkippedUpToDateCount}",
+                $"Исключено непересекающихся проверок: {result.SkippedNonOverlappingTests}",
+                $"Отсечено непересекающихся пар моделей: {result.PrunedTargetPairs}",
+                $"Удалено устаревших: {result.RemovedCount}",
+                $"Время: {result.Elapsed.TotalSeconds:F2} с"
+            });
         }
 
 
         private void Export_Click(object sender, RoutedEventArgs args)
         {
             Document document = activeDocument;
-            if (document == null || ClashTests.Count == 0 || isExporting || isLoadingModels || isUpdatingClashes || isSearching)
+            if (document == null || !CanExportReport || isLoadingModels || isUpdatingClashes || isSearching)
             {
                 return;
             }
 
             isExporting = true;
+            OnPropertyChanged(nameof(CanExportReport));
             System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
             try
             {
@@ -758,6 +818,7 @@ namespace ClashManager
                 string timestamp = DateTime.Now.ToString("HH:mm:ss");
                 if (result.IsSuccess)
                 {
+                    SetReportExported(true);
                     ExportStatusText = $"Отчёты сохранены ({result.SavedFiles.Count}) в {timestamp}: {result.TargetDirectory}";
                     ExportStatusToolTip = string.Join(Environment.NewLine, result.SavedFiles);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
@@ -792,6 +853,7 @@ namespace ClashManager
             finally
             {
                 isExporting = false;
+                OnPropertyChanged(nameof(CanExportReport));
             }
         }
 

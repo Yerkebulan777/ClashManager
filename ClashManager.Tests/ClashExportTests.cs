@@ -251,7 +251,7 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void ExcelExporter_CreatesSummaryAndDetailsSheets()
+        public void ExcelExporter_CreatesSummarySheetOnly()
         {
             ClashReportData report = CreateSampleReport();
             string xlsxPath = Path.Combine(_tempDir, "report.xlsx");
@@ -261,15 +261,18 @@ namespace ClashManager.Tests
             Assert.True(File.Exists(xlsxPath));
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
+                Assert.Single(wb.Worksheets);
+                Assert.False(wb.Worksheets.Contains("Детали"));
+
                 IXLWorksheet summary = wb.Worksheet("Коллизии");
                 Assert.Equal("AR vs KR <Test>", summary.Cell(2, 1).GetString());
                 Assert.Equal(50.0, summary.Cell(2, 2).GetDouble());
                 Assert.Equal(3, summary.Cell(2, 3).GetValue<int>());
-
-                IXLWorksheet details = wb.Worksheet("Детали");
-                Assert.Equal("Group 1", details.Cell(2, 2).GetString());
-                Assert.Equal("Clash 1", details.Cell(2, 3).GetString());
-                Assert.Equal("Clash 3", details.Cell(4, 3).GetString());
+                Assert.Equal(1, summary.Cell(2, 5).GetValue<int>());
+                Assert.Equal(1, summary.Cell(2, 6).GetValue<int>());
+                Assert.Equal(0, summary.Cell(2, 7).GetValue<int>());
+                Assert.Equal(1, summary.Cell(2, 8).GetValue<int>());
+                Assert.Equal(0, summary.Cell(2, 9).GetValue<int>());
             }
         }
 
@@ -299,8 +302,9 @@ namespace ClashManager.Tests
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
+                Assert.Single(wb.Worksheets);
                 Assert.True(wb.Worksheets.Contains("Коллизии"));
-                Assert.True(wb.Worksheets.Contains("Детали"));
+                Assert.False(wb.Worksheets.Contains("Детали"));
             }
         }
 
@@ -575,14 +579,11 @@ namespace ClashManager.Tests
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
+                Assert.Single(wb.Worksheets);
+                Assert.False(wb.Worksheets.Contains("Детали"));
+
                 IXLWorksheet summary = wb.Worksheet("Коллизии");
                 Assert.Equal(0.0, summary.Cell(2, 2).GetDouble());
-
-                IXLWorksheet details = wb.Worksheet("Детали");
-                Assert.Equal(0.0, details.Cell(2, 5).GetDouble());
-                Assert.True(details.Cell(2, 7).IsEmpty());
-                Assert.True(details.Cell(2, 8).IsEmpty());
-                Assert.Equal(1.0004, details.Cell(2, 9).GetDouble());
             }
         }
 
@@ -614,8 +615,9 @@ namespace ClashManager.Tests
             Assert.Equal("exchange", XDocument.Load(xmlPath).Root.Name.LocalName);
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
+                Assert.Single(wb.Worksheets);
                 Assert.True(wb.Worksheets.Contains("Коллизии"));
-                Assert.True(wb.Worksheets.Contains("Детали"));
+                Assert.False(wb.Worksheets.Contains("Детали"));
             }
         }
 
