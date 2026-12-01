@@ -426,12 +426,6 @@ namespace ClashManager
                 return;
             }
 
-            string currentInput = ProjectPathTextBox?.Text;
-            if (!string.Equals(currentInput ?? string.Empty, projectPath ?? string.Empty, StringComparison.Ordinal))
-            {
-                InputPathText = currentInput;
-            }
-
             if (!TrySelectProjectFolder(out string selectedPath))
             {
                 return;
@@ -442,12 +436,6 @@ namespace ClashManager
             {
                 MessageBox.Show(NavisApplication.Gui.MainWindow, "Выбранная папка проекта недоступна.",
                     "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            if (!ProjectStructureHelper.HasRequiredProjectFolder(projectPath))
-            {
-                ShowMissingProjectFolderWarning();
                 return;
             }
 
