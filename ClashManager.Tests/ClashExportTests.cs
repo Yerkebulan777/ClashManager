@@ -586,6 +586,165 @@ namespace ClashManager.Tests
             }
         }
 
+        [Fact]
+        public void ExportAllNextToDocument_ExportsHtmlXmlAndExcelInSameDirectoryAsNwf()
+        {
+            ClashReportData report = CreateSampleReport();
+            string nwfPath = Path.Combine(_tempDir, "Project_00_M3.nwf");
+
+            ClashReportBatchExportResult result = ExportHelpers.ExportAllNextToDocument(report, nwfPath);
+
+            Assert.True(result.IsSuccess);
+            Assert.Empty(result.Errors);
+            Assert.Equal(_tempDir, result.TargetDirectory);
+            Assert.Equal(3, result.SavedFiles.Count);
+
+            string htmlPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.html");
+            string xmlPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.xml");
+            string xlsxPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.xlsx");
+
+            Assert.Contains(htmlPath, result.SavedFiles);
+            Assert.Contains(xmlPath, result.SavedFiles);
+            Assert.Contains(xlsxPath, result.SavedFiles);
+            Assert.True(File.Exists(htmlPath));
+            Assert.True(File.Exists(xmlPath));
+            Assert.True(File.Exists(xlsxPath));
+
+            Assert.Contains("table.mainTable", File.ReadAllText(htmlPath));
+            Assert.Equal("exchange", XDocument.Load(xmlPath).Root.Name.LocalName);
+            using (XLWorkbook wb = new XLWorkbook(xlsxPath))
+            {
+                Assert.True(wb.Worksheets.Contains("Коллизии"));
+                Assert.True(wb.Worksheets.Contains("Детали"));
+            }
+        }
+
+        [Fact]
+        public void ExportAllNextToDocument_OverwritesExistingReportsWithoutError()
+        {
+            ClashReportData report = CreateSampleReport();
+            string nwfPath = Path.Combine(_tempDir, "OverwriteTest.nwf");
+
+            string htmlPath = Path.Combine(_tempDir, "OverwriteTest Total ClashData.html");
+            string xmlPath = Path.Combine(_tempDir, "OverwriteTest Total ClashData.xml");
+            string xlsxPath = Path.Combine(_tempDir, "OverwriteTest Total ClashData.xlsx");
+
+            File.WriteAllText(htmlPath, "stale html");
+            File.WriteAllText(xmlPath, "stale xml");
+            File.WriteAllText(xlsxPath, "stale xlsx");
+
+            ClashReportBatchExportResult result = ExportHelpers.ExportAllNextToDocument(report, nwfPath);
+
+            Assert.True(result.IsSuccess);
+            Assert.Empty(result.Errors);
+            Assert.Equal(3, result.SavedFiles.Count);
+            Assert.Contains("table.mainTable", File.ReadAllText(htmlPath));
+            Assert.Equal("exchange", XDocument.Load(xmlPath).Root.Name.LocalName);
+            using (XLWorkbook wb = new XLWorkbook(xlsxPath))
+            {
+                Assert.True(wb.Worksheets.Contains("Коллизии"));
+            }
+        }
+
+        [Theory]
+        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub", "Model Total ClashData")]
+        [InlineData(@"C:\Model.nwf", @"C:\", "Model Total ClashData")]
+        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir", "Model Total ClashData")]
+        [InlineData(@"C:\Projects\.nwf", @"C:\Projects", "ClashManager Total ClashData")]
+        public void TryResolveDocumentReportTarget_AcceptsValidFullyQualifiedPaths(
+            string documentPath,
+            string expectedDirectory,
+            string expectedBaseName)
+        {
+            bool resolved = ExportHelpers.TryResolveDocumentReportTarget(
+                documentPath,
+                out string directoryPath,
+                out string baseFileName,
+                out string error);
+
+            Assert.True(resolved);
+            Assert.Equal(expectedDirectory, directoryPath);
+            Assert.Equal(expectedBaseName, baseFileName);
+            Assert.Null(error);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("Untitled.nwf")]
+        [InlineData("http://example.com/model.nwf")]
+        [InlineData(@"\Untitled.nwf")]
+        [InlineData("/folder/model.nwf")]
+        [InlineData(@"C:sub\Model.nwf")]
+        [InlineData(@"C:\Projects\.")]
+        [InlineData(@"C:\Projects\..")]
+        [InlineData(@"C:\Projects\a:b.nwf")]
+        [InlineData(@"C:\Projects\a*.nwf")]
+        [InlineData(@"C:\Projects\a?.nwf")]
+        [InlineData(@"\\server\share")]
+        public void ExportAllNextToDocument_WhenDocumentPathIsUnsavedOrInvalid_ReturnsErrorWithoutCreatingFiles(string documentPath)
+        {
+            ClashReportData report = CreateSampleReport();
+
+            ClashReportBatchExportResult result = ExportHelpers.ExportAllNextToDocument(report, documentPath);
+
+            Assert.False(result.IsSuccess);
+            Assert.Empty(result.SavedFiles);
+            Assert.NotEmpty(result.Errors);
+            Assert.Empty(Directory.GetFiles(_tempDir));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ExportAllNextToDocument_WhenDocumentPathIsExistingDirectory_ReturnsErrorWithoutCreatingFiles(bool withTrailingSeparator)
+        {
+            ClashReportData report = CreateSampleReport();
+            string directoryOnlyPath = withTrailingSeparator
+                ? _tempDir + Path.DirectorySeparatorChar
+                : _tempDir;
+
+            ClashReportBatchExportResult result = ExportHelpers.ExportAllNextToDocument(report, directoryOnlyPath);
+
+            Assert.False(result.IsSuccess);
+            Assert.Empty(result.SavedFiles);
+            Assert.NotEmpty(result.Errors);
+            Assert.Empty(Directory.GetFiles(_tempDir));
+        }
+
+        [Fact]
+        public void ExportAllNextToDocument_ValidatesNullArguments()
+        {
+            Assert.Throws<ArgumentNullException>(() =>
+                ExportHelpers.ExportAllNextToDocument((ClashReportData)null, Path.Combine(_tempDir, "Project.nwf")));
+        }
+
+        [Fact]
+        public void ExportAllNextToDocument_WhenOneFormatFileIsLocked_ExportsRemainingFormatsAndReportsError()
+        {
+            ClashReportData report = CreateSampleReport();
+            string nwfPath = Path.Combine(_tempDir, "LockedTest.nwf");
+            string htmlPath = Path.Combine(_tempDir, "LockedTest Total ClashData.html");
+            string xmlPath = Path.Combine(_tempDir, "LockedTest Total ClashData.xml");
+            string xlsxPath = Path.Combine(_tempDir, "LockedTest Total ClashData.xlsx");
+
+            ClashReportBatchExportResult result;
+            using (FileStream lockedStream = new FileStream(xlsxPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                result = ExportHelpers.ExportAllNextToDocument(report, nwfPath);
+            }
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal(2, result.SavedFiles.Count);
+            Assert.Contains(htmlPath, result.SavedFiles);
+            Assert.Contains(xmlPath, result.SavedFiles);
+            Assert.True(File.Exists(htmlPath));
+            Assert.True(File.Exists(xmlPath));
+            Assert.Single(result.Errors);
+            Assert.Contains("Excel", result.Errors[0]);
+        }
+
         private static List<int> GetMainTableRowColumnCounts(string html)
         {
             Match tableMatch = Regex.Match(html, "<table\\s+class=\"mainTable\"[^>]*>([\\s\\S]*?)</table>", RegexOptions.IgnoreCase);

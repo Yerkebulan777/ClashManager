@@ -15,7 +15,6 @@ using System.Windows.Data;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Threading;
-using Clipboard = System.Windows.Forms.Clipboard;
 using ComboBox = System.Windows.Controls.ComboBox;
 using MessageBox = System.Windows.Forms.MessageBox;
 using NavisApplication = Autodesk.Navisworks.Api.Application;
@@ -31,6 +30,7 @@ namespace ClashManager
         private volatile bool isLoadingModels;
         private bool isUpdatingClashes;
         private bool isSearching;
+        private bool isExporting;
         private bool searchPropertiesDirty = true;
         private bool conditionsLoaded;
         private Document modelListDocument;
@@ -181,6 +181,36 @@ namespace ClashManager
         }
 
 
+        private string exportStatusText = string.Empty;
+        public string ExportStatusText
+        {
+            get => exportStatusText;
+            private set
+            {
+                if (!string.Equals(exportStatusText, value, StringComparison.Ordinal))
+                {
+                    exportStatusText = value;
+                    OnPropertyChanged(nameof(ExportStatusText));
+                }
+            }
+        }
+
+
+        private string exportStatusToolTip;
+        public string ExportStatusToolTip
+        {
+            get => exportStatusToolTip;
+            private set
+            {
+                if (!string.Equals(exportStatusToolTip, value, StringComparison.Ordinal))
+                {
+                    exportStatusToolTip = value;
+                    OnPropertyChanged(nameof(ExportStatusToolTip));
+                }
+            }
+        }
+
+
         public ObservableCollection<ConditionModel> Conditions { get; } = new ObservableCollection<ConditionModel>();
 
 
@@ -261,18 +291,38 @@ namespace ClashManager
         }
 
 
+        private void ClearExportStatus()
+        {
+            ExportStatusText = string.Empty;
+            ExportStatusToolTip = null;
+        }
+
+
         private void SetActiveDocument(Document document)
         {
-            if (activeDocument != null)
+            if (!ReferenceEquals(activeDocument, document))
             {
+                ClearExportStatus();
+            }
+
+            if (activeDocument != null && !activeDocument.IsDisposed)
+            {
+                activeDocument.FileNameChanged -= DocumentFileNameChanged;
                 activeDocument.Models.CollectionChanged -= ModelCollectionChanged;
             }
 
             activeDocument = document;
-            if (activeDocument != null)
+            if (activeDocument != null && !activeDocument.IsDisposed)
             {
+                activeDocument.FileNameChanged += DocumentFileNameChanged;
                 activeDocument.Models.CollectionChanged += ModelCollectionChanged;
             }
+        }
+
+
+        private void DocumentFileNameChanged(object sender, EventArgs e)
+        {
+            Dispatcher.Invoke(ClearExportStatus);
         }
 
 
@@ -418,7 +468,7 @@ namespace ClashManager
         private void StartSearchPropertiesLoad()
         {
             EnsureConditionsLoaded();
-            if (!searchPropertiesDirty || isLoadingModels || isUpdatingClashes || isSearching)
+            if (!searchPropertiesDirty || isLoadingModels || isUpdatingClashes || isSearching || isExporting)
             {
                 return;
             }
@@ -452,7 +502,7 @@ namespace ClashManager
                 return;
             }
 
-            if (isLoadingModels || isUpdatingClashes || isSearching || SearchTab?.IsSelected != true)
+            if (isLoadingModels || isUpdatingClashes || isSearching || isExporting || SearchTab?.IsSelected != true)
             {
                 PauseSearchPropertiesLoad();
                 return;
@@ -558,7 +608,7 @@ namespace ClashManager
 
         private void Run_Click(object sender, RoutedEventArgs args)
         {
-            if (isLoadingModels || isUpdatingClashes || isSearching)
+            if (isLoadingModels || isUpdatingClashes || isSearching || isExporting)
             {
                 return;
             }
@@ -636,7 +686,7 @@ namespace ClashManager
         {
             Document document = activeDocument;
             DocumentClashTests clashData = document?.GetClash()?.TestsData;
-            if (clashData == null || isUpdatingClashes || isLoadingModels || isSearching)
+            if (clashData == null || isUpdatingClashes || isLoadingModels || isSearching || isExporting)
             {
                 return;
             }
@@ -665,6 +715,10 @@ namespace ClashManager
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
                 }
+                else
+                {
+                    ClearExportStatus();
+                }
             }
             catch (Exception ex)
             {
@@ -680,17 +734,64 @@ namespace ClashManager
 
         private void Export_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument != null && ClashTests.Count > 0)
+            Document document = activeDocument;
+            if (document == null || ClashTests.Count == 0 || isExporting || isLoadingModels || isUpdatingClashes || isSearching)
             {
-                ExportHelpers.ExportWithDialog(activeDocument, out string message);
+                return;
+            }
 
-                IWin32Window owner = NavisApplication.Gui.MainWindow;
-
-                if (MessageBox.Show(owner, message) == DialogResult.OK)
+            isExporting = true;
+            System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
+            try
+            {
+                ClashReportBatchExportResult result;
+                Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+                try
                 {
-                    Clipboard.SetText(message);
-                    LogManager.Info(nameof(MainUserControl), $"Clash report export result: {message}");
+                    result = ExportHelpers.ExportAllNextToDocument(document);
                 }
+                finally
+                {
+                    Mouse.OverrideCursor = previousCursor;
+                }
+
+                string timestamp = DateTime.Now.ToString("HH:mm:ss");
+                if (result.IsSuccess)
+                {
+                    ExportStatusText = $"Отчёты сохранены ({result.SavedFiles.Count}) в {timestamp}: {result.TargetDirectory}";
+                    ExportStatusToolTip = string.Join(Environment.NewLine, result.SavedFiles);
+                    LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
+                }
+                else if (result.SavedFiles.Count > 0)
+                {
+                    int totalCount = result.SavedFiles.Count + result.Errors.Count;
+                    string savedList = string.Join(Environment.NewLine, result.SavedFiles);
+                    string errorList = string.Join(Environment.NewLine, result.Errors);
+
+                    ExportStatusText = $"Отчёты сохранены частично ({result.SavedFiles.Count} из {totalCount}) в {timestamp}: {result.TargetDirectory}";
+                    ExportStatusToolTip = $"Сохранены:{Environment.NewLine}{savedList}{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorList}";
+                    LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} of {totalCount} clash report(s) to '{result.TargetDirectory}'.");
+
+                    string message = $"Часть отчётов сохранена:{Environment.NewLine}{savedList}{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorList}";
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, message, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                else
+                {
+                    ClearExportStatus();
+                    string errorDetails = result.Errors.Count > 0
+                        ? string.Join(Environment.NewLine, result.Errors)
+                        : "Не удалось экспортировать отчёты.";
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, errorDetails, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                ClearExportStatus();
+                ShowCommandError("Экспорт отчёта", ex);
+            }
+            finally
+            {
+                isExporting = false;
             }
         }
 
@@ -751,7 +852,7 @@ namespace ClashManager
 
         private void Search_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument == null || Conditions.Count == 0 || isSearching || isLoadingModels || isUpdatingClashes)
+            if (activeDocument == null || Conditions.Count == 0 || isSearching || isLoadingModels || isUpdatingClashes || isExporting)
             {
                 return;
             }

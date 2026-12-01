@@ -124,8 +124,8 @@
                                     ToolTip="Синхронизировать и запустить проверки [CM] с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок."
                                     IsEnabled="{Binding HasItems, ElementName=ModelDataGrid}"
                                     Click="Update_Click" />
-                            <Button Content="Экспорт отчёта..."
-                                    ToolTip="Экспортировать отчёт о коллизиях в HTML, XML (в стиле Navisworks) или Excel"
+                            <Button Content="Экспорт отчёта"
+                                    ToolTip="Сразу сохранить отчёт о коллизиях в HTML, XML и Excel в папку файла Navisworks (.nwf)"
                                     IsEnabled="{Binding HasItems, ElementName=ClashTestListBox}"
                                     Click="Export_Click" />
                             <CheckBox VerticalAlignment="Center"
@@ -147,6 +147,26 @@
                                       DisplayMemberPath="Value" />
                         </DockPanel>
                     </StackPanel>
+                    <TextBlock DockPanel.Dock="Bottom"
+                               Margin="0,6,0,0"
+                               Foreground="Gray"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding ExportStatusText}"
+                               ToolTip="{Binding ExportStatusToolTip}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ExportStatusText}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ExportStatusText}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <ListBox x:Name="ClashTestListBox"
                              ItemsSource="{Binding ClashTests}"
                              HorizontalContentAlignment="Stretch">

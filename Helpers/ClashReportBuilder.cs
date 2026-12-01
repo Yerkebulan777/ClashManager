@@ -25,7 +25,7 @@ namespace ClashManager.Helpers
                 throw new ArgumentNullException(nameof(doc));
             }
 
-            string fileName = doc.CurrentFileName ?? string.Empty;
+            string fileName = ExportHelpers.GetDocumentFilePath(doc);
             string title = Path.GetFileNameWithoutExtension(fileName);
             if (string.IsNullOrWhiteSpace(title))
             {
