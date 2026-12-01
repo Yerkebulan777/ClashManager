@@ -64,7 +64,8 @@ namespace ClashManager.Models
             string layer,
             string sourceFile,
             IReadOnlyList<string> pathNodes,
-            string elementIdLabel = "GUID")
+            string elementIdLabel = "GUID",
+            string itemType = "")
         {
             ElementIdLabel = string.IsNullOrWhiteSpace(elementIdLabel) ? "GUID" : elementIdLabel;
             ElementId = elementId ?? string.Empty;
@@ -72,6 +73,7 @@ namespace ClashManager.Models
             Layer = layer ?? string.Empty;
             SourceFile = sourceFile ?? string.Empty;
             PathNodes = pathNodes ?? Array.Empty<string>();
+            ItemType = itemType ?? string.Empty;
         }
 
         public string ElementIdLabel { get; }
@@ -80,6 +82,7 @@ namespace ClashManager.Models
         public string Layer { get; }
         public string SourceFile { get; }
         public IReadOnlyList<string> PathNodes { get; }
+        public string ItemType { get; }
     }
 
     public abstract class ClashReportEntry
@@ -99,7 +102,8 @@ namespace ClashManager.Models
             DateTime? resolvedTime,
             string resolvedBy,
             ClashPoint3D? center,
-            IReadOnlyList<ClashReportComment> comments)
+            IReadOnlyList<ClashReportComment> comments,
+            string imageHref = "")
         {
             Guid = guid;
             Name = name ?? string.Empty;
@@ -116,6 +120,7 @@ namespace ClashManager.Models
             ResolvedBy = resolvedBy ?? string.Empty;
             Center = center;
             Comments = comments ?? Array.Empty<ClashReportComment>();
+            ImageHref = imageHref ?? string.Empty;
         }
 
         public Guid Guid { get; }
@@ -133,6 +138,7 @@ namespace ClashManager.Models
         public string ResolvedBy { get; }
         public ClashPoint3D? Center { get; }
         public IReadOnlyList<ClashReportComment> Comments { get; }
+        public string ImageHref { get; }
     }
 
     public sealed class ClashReportResult : ClashReportEntry
@@ -155,7 +161,8 @@ namespace ClashManager.Models
             ClashPoint3D? center,
             ClashReportObject item1,
             ClashReportObject item2,
-            IReadOnlyList<ClashReportComment> comments)
+            IReadOnlyList<ClashReportComment> comments,
+            string imageHref = "")
             : base(
                 guid,
                 name,
@@ -171,7 +178,8 @@ namespace ClashManager.Models
                 resolvedTime,
                 resolvedBy,
                 center,
-                comments)
+                comments,
+                imageHref)
         {
             ParentGroupName = parentGroupName ?? string.Empty;
             Item1 = item1 ?? ClashReportObject.Empty;
@@ -203,7 +211,8 @@ namespace ClashManager.Models
             IReadOnlyList<ClashReportResult> results,
             IReadOnlyList<ClashReportComment> comments,
             ClashReportObject item1 = null,
-            ClashReportObject item2 = null)
+            ClashReportObject item2 = null,
+            string imageHref = "")
             : base(
                 guid,
                 name,
@@ -219,7 +228,8 @@ namespace ClashManager.Models
                 resolvedTime,
                 resolvedBy,
                 center,
-                comments)
+                comments,
+                imageHref)
         {
             Results = results ?? Array.Empty<ClashReportResult>();
             Item1 = item1 ?? ClashReportObject.Empty;

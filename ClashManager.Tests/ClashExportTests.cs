@@ -212,9 +212,11 @@ namespace ClashManager.Tests
             Assert.Contains("Дата решения", html);
             Assert.Contains("Кем решено", html);
             Assert.Contains("Reviewer", html);
-            Assert.Contains("Файл-источник", html);
-            Assert.Contains("AR_01.nwc", html);
-            Assert.Contains("-0.0004", html);
+            Assert.Contains("Элемент Имя", html);
+            Assert.Contains("Элемент Тип", html);
+            Assert.Contains("Wall-01", html);
+            Assert.Contains(">0.000<", html);
+            Assert.DoesNotContain("Файл-источник", html);
             Assert.DoesNotContain("Расположение сетки", html);
             Assert.DoesNotContain("Описание", html);
         }
@@ -241,8 +243,8 @@ namespace ClashManager.Tests
             Assert.DoesNotContain("<script>alert(1)</script>", html);
             Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", html);
             Assert.Contains("X:12.345", html);
-            Assert.Contains("Y:-4.5", html);
-            Assert.Contains("Z:3.2", html);
+            Assert.Contains("Y:-4.500", html);
+            Assert.Contains("Z:3.200", html);
             Assert.Contains("Wall-01", html);
 
             List<int> rowColumnCounts = GetMainTableRowColumnCounts(html);
@@ -574,8 +576,8 @@ namespace ClashManager.Tests
             Assert.Equal("1.0004", (string)firstResult.Element("clashpoint").Element("pos3f").Attribute("z"));
 
             string html = File.ReadAllText(htmlPath);
-            Assert.Matches(@"X:0,\s*Y:0,\s*Z:1\.0004", html);
-            Assert.Matches(@"X:1\.0004,\s*Y:2,\s*Z:3", html);
+            Assert.Matches(@"X:0\.000,\s*Y:0\.000,\s*Z:1\.000", html);
+            Assert.Matches(@"X:1\.000,\s*Y:2\.000,\s*Z:3\.000", html);
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
@@ -600,10 +602,16 @@ namespace ClashManager.Tests
             Assert.Equal(_tempDir, result.TargetDirectory);
             Assert.Equal(3, result.SavedFiles.Count);
 
-            string htmlPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.html");
-            string xmlPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.xml");
+            string htmlDir = Path.Combine(_tempDir, "Project_00_M3 HTML Reports");
+            string htmlPath = Path.Combine(htmlDir, "AR vs KR _Test_.html");
+            string legacyCombinedHtmlPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.html");
+            string xmlDir = Path.Combine(_tempDir, "Project_00_M3 XML Reports");
+            string xmlPath = Path.Combine(xmlDir, "AR vs KR _Test_.xml");
+            string legacyCombinedXmlPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.xml");
             string xlsxPath = Path.Combine(_tempDir, "Project_00_M3 Total ClashData.xlsx");
 
+            Assert.False(File.Exists(legacyCombinedHtmlPath));
+            Assert.False(File.Exists(legacyCombinedXmlPath));
             Assert.Contains(htmlPath, result.SavedFiles);
             Assert.Contains(xmlPath, result.SavedFiles);
             Assert.Contains(xlsxPath, result.SavedFiles);
@@ -627,8 +635,12 @@ namespace ClashManager.Tests
             ClashReportData report = CreateSampleReport();
             string nwfPath = Path.Combine(_tempDir, "OverwriteTest.nwf");
 
-            string htmlPath = Path.Combine(_tempDir, "OverwriteTest Total ClashData.html");
-            string xmlPath = Path.Combine(_tempDir, "OverwriteTest Total ClashData.xml");
+            string htmlDir = Path.Combine(_tempDir, "OverwriteTest HTML Reports");
+            Directory.CreateDirectory(htmlDir);
+            string htmlPath = Path.Combine(htmlDir, "AR vs KR _Test_.html");
+            string xmlDir = Path.Combine(_tempDir, "OverwriteTest XML Reports");
+            Directory.CreateDirectory(xmlDir);
+            string xmlPath = Path.Combine(xmlDir, "AR vs KR _Test_.xml");
             string xlsxPath = Path.Combine(_tempDir, "OverwriteTest Total ClashData.xlsx");
 
             File.WriteAllText(htmlPath, "stale html");
@@ -727,8 +739,8 @@ namespace ClashManager.Tests
         {
             ClashReportData report = CreateSampleReport();
             string nwfPath = Path.Combine(_tempDir, "LockedTest.nwf");
-            string htmlPath = Path.Combine(_tempDir, "LockedTest Total ClashData.html");
-            string xmlPath = Path.Combine(_tempDir, "LockedTest Total ClashData.xml");
+            string htmlPath = Path.Combine(_tempDir, "LockedTest HTML Reports", "AR vs KR _Test_.html");
+            string xmlPath = Path.Combine(_tempDir, "LockedTest XML Reports", "AR vs KR _Test_.xml");
             string xlsxPath = Path.Combine(_tempDir, "LockedTest Total ClashData.xlsx");
 
             ClashReportBatchExportResult result;
@@ -745,6 +757,353 @@ namespace ClashManager.Tests
             Assert.True(File.Exists(xmlPath));
             Assert.Single(result.Errors);
             Assert.Contains("Excel", result.Errors[0]);
+        }
+
+        [Fact]
+        public void HtmlExporter_ExportSeparate_CreatesOneTabularHtmlPerTest_MatchingNavisworksExampleStructure()
+        {
+            ClashReportObject item1 = new ClashReportObject(
+                "6282893",
+                "BI_фасадная_система_клинкерная_плитка_14",
+                "02 Этаж",
+                "3240_01_03_S1_AR_01_M3.nwc",
+                new[] { "Файл", "Файл", "3240_01_03_S1_AR_01_M3.nwc", "02 Этаж", "Стены", "BI_фасадная_система_клинкерная_плитка_14" },
+                "ID объекта",
+                "Твердое тело");
+
+            ClashReportObject item2 = new ClashReportObject(
+                "6975728",
+                "BI_металл_сталь_литейная",
+                "02 Этаж верх кровли",
+                "3240_02_03_P1_AR_01_M3.nwc",
+                new[] { "Файл", "Файл", "3240_02_03_P1_AR_01_M3.nwc", "02 Этаж верх кровли", "Ограждение", "BI_металл_сталь_литейная" },
+                "ID объекта",
+                "Твердое тело");
+
+            ClashReportResult firstTestClash = new ClashReportResult(
+                Guid.NewGuid(),
+                "Конфликт1",
+                null,
+                ClashItemStatus.New,
+                -0.203,
+                "1/Д-1/8 : 02 Этаж",
+                string.Empty,
+                0,
+                new DateTime(2026, 12, 1, 14, 48, 0),
+                string.Empty,
+                null,
+                string.Empty,
+                null,
+                string.Empty,
+                new ClashPoint3D(84.222, 3.975, 4.703),
+                item1,
+                item2,
+                Array.Empty<ClashReportComment>(),
+                @"[CM] 3240_01_03_S1_AR_01_M3 vs Architecture_files\cd000001.jpg");
+
+            ClashReportTest firstTest = new ClashReportTest(
+                "[CM] 3240_01_03_S1_AR_01_M3 vs Architecture",
+                "По пересечению",
+                "hard",
+                "ОК",
+                "complete",
+                0.100,
+                100.0,
+                false,
+                false,
+                false,
+                new DateTime(2026, 12, 1, 14, 48, 0),
+                1,
+                1,
+                0,
+                0,
+                0,
+                0,
+                new ClashReportEntry[] { firstTestClash });
+
+            ClashReportResult secondTestClash = new ClashReportResult(
+                Guid.NewGuid(),
+                "Конфликт2",
+                null,
+                ClashItemStatus.Active,
+                -0.050,
+                "A-1 : 01 Этаж",
+                string.Empty,
+                0,
+                new DateTime(2026, 12, 1, 15, 0, 0),
+                string.Empty,
+                null,
+                string.Empty,
+                null,
+                string.Empty,
+                new ClashPoint3D(1, 2, 3),
+                item1,
+                item2,
+                Array.Empty<ClashReportComment>());
+
+            ClashReportTest secondTest = new ClashReportTest(
+                "AR/KR: Test *2?",
+                "По пересечению",
+                "hard",
+                "ОК",
+                "complete",
+                0.050,
+                50.0,
+                false,
+                false,
+                false,
+                new DateTime(2026, 12, 1, 15, 0, 0),
+                1,
+                0,
+                1,
+                0,
+                0,
+                0,
+                new ClashReportEntry[] { secondTestClash });
+
+            ClashReportData report = new ClashReportData(
+                "SampleProject",
+                @"C:\Projects\SampleProject.nwf",
+                "m",
+                new DateTime(2026, 12, 1, 16, 0, 0),
+                new[] { firstTest, secondTest });
+
+            HtmlClashReportExporter exporter = new HtmlClashReportExporter();
+            string htmlDir = Path.Combine(_tempDir, "SeparateHtml");
+            IReadOnlyList<string> files = exporter.ExportSeparate(report, htmlDir);
+
+            Assert.Equal(2, files.Count);
+            string firstFile = Path.Combine(htmlDir, "[CM] 3240_01_03_S1_AR_01_M3 vs Architecture.html");
+            string secondFile = Path.Combine(htmlDir, "AR_KR_ Test _2_.html");
+            Assert.Contains(firstFile, files);
+            Assert.Contains(secondFile, files);
+            Assert.True(File.Exists(firstFile));
+            Assert.True(File.Exists(secondFile));
+
+            string firstHtml = File.ReadAllText(firstFile);
+            Assert.Contains("table.titleTable", firstHtml);
+            Assert.Contains("table.testSummaryTable", firstHtml);
+            Assert.Contains("table.mainTable", firstHtml);
+            Assert.Contains("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture", firstHtml);
+            Assert.DoesNotContain("AR/KR: Test *2?", firstHtml);
+            Assert.Contains("0.100m", firstHtml);
+            Assert.Contains("По пересечению", firstHtml);
+            Assert.Contains("ОК", firstHtml);
+            Assert.Contains("Изображение", firstHtml);
+            Assert.Contains("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture_files\\logo.jpg", firstHtml);
+            Assert.Contains("Создать", firstHtml);
+            Assert.Contains("-0.203", firstHtml);
+            Assert.Matches(@"X:84\.222,\s*Y:3\.975,\s*Z:4\.703", firstHtml);
+            Assert.Contains("Элемент Имя", firstHtml);
+            Assert.Contains("Элемент Тип", firstHtml);
+            Assert.Contains("Твердое тело", firstHtml);
+            Assert.Matches(@"<i>\s*ID объекта\s*</i>:\s*6282893", firstHtml);
+
+            List<int> firstRowColumnCounts = GetMainTableRowColumnCounts(firstHtml);
+            Assert.Equal(3, firstRowColumnCounts.Count);
+            Assert.Single(firstRowColumnCounts.Distinct());
+
+            string secondHtml = File.ReadAllText(secondFile);
+            Assert.Contains("AR/KR: Test *2?", secondHtml);
+            Assert.DoesNotContain("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture", secondHtml);
+            Assert.DoesNotContain("Изображение", secondHtml);
+        }
+
+        [Fact]
+        public void HtmlExporter_ExportSeparate_HandlesDuplicateSanitizedNamesWithoutClobbering()
+        {
+            ClashReportTest test1 = CreateMinimalTest("A/B");
+            ClashReportTest test2 = CreateMinimalTest("A:B");
+
+            ClashReportData report = new ClashReportData(
+                "DupTestDoc",
+                "DupTestDoc.nwf",
+                "m",
+                new DateTime(2026, 12, 1, 12, 0, 0),
+                new[] { test1, test2 });
+
+            HtmlClashReportExporter exporter = new HtmlClashReportExporter();
+            string htmlDir = Path.Combine(_tempDir, "DuplicateNames");
+            IReadOnlyList<string> files = exporter.ExportSeparate(report, htmlDir);
+
+            Assert.Equal(2, files.Count);
+            string file1 = Path.Combine(htmlDir, "A_B.html");
+            string file2 = Path.Combine(htmlDir, "A_B (2).html");
+            Assert.Contains(file1, files);
+            Assert.Contains(file2, files);
+            Assert.Contains("A/B", File.ReadAllText(file1));
+            Assert.Contains("A:B", File.ReadAllText(file2));
+        }
+
+        [Fact]
+        public void HtmlExporter_WithoutImages_DoesNotEmitImageColumnOrBrokenLogoHref()
+        {
+            ClashReportTest test = CreateMinimalTest("NoImagesTest");
+            ClashReportData report = new ClashReportData(
+                "NoImagesDoc",
+                "NoImagesDoc.nwf",
+                "m",
+                new DateTime(2026, 12, 1, 12, 0, 0),
+                new[] { test });
+
+            string html = HtmlClashReportExporter.BuildHtml(report, @"NoImagesTest_files\logo.jpg");
+
+            Assert.DoesNotContain("Изображение", html);
+            Assert.DoesNotContain("width=\"95\" height=\"95\"", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"NoImagesTest_files\logo.jpg", html);
+        }
+
+        [Theory]
+        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub", "Model Total ClashData", @"C:\Projects\Sub\Model HTML Reports", @"C:\Projects\Sub\Model XML Reports")]
+        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir", "Model Total ClashData", @"\\server\share\dir\Model HTML Reports", @"\\server\share\dir\Model XML Reports")]
+        public void TryResolveDocumentReportTarget_ResolvesHtmlAndXmlReportsSubdirectories(
+            string documentPath,
+            string expectedDirectory,
+            string expectedBaseName,
+            string expectedHtmlDirectory,
+            string expectedXmlDirectory)
+        {
+            bool resolved = ExportHelpers.TryResolveDocumentReportTarget(
+                documentPath,
+                out string directoryPath,
+                out string baseFileName,
+                out string htmlDirectoryPath,
+                out string xmlDirectoryPath,
+                out string error);
+
+            Assert.True(resolved);
+            Assert.Equal(expectedDirectory, directoryPath);
+            Assert.Equal(expectedBaseName, baseFileName);
+            Assert.Equal(expectedHtmlDirectory, htmlDirectoryPath);
+            Assert.Equal(expectedXmlDirectory, xmlDirectoryPath);
+            Assert.Null(error);
+        }
+
+        [Fact]
+        public void XmlExporter_ExportSeparate_CreatesOneStandardNavisworksXmlPerTest()
+        {
+            ClashReportTest test1 = CreateMinimalTest("A/B");
+            ClashReportTest test2 = CreateMinimalTest("A:B");
+
+            ClashReportData report = new ClashReportData(
+                "SeparateXmlDoc",
+                @"C:\Projects\SeparateXmlDoc.nwf",
+                "m",
+                new DateTime(2026, 12, 1, 12, 0, 0),
+                new[] { test1, test2 });
+
+            XmlClashReportExporter exporter = new XmlClashReportExporter();
+            string xmlDir = Path.Combine(_tempDir, "SeparateXml");
+            IReadOnlyList<string> files = exporter.ExportSeparate(report, xmlDir);
+
+            Assert.Equal(2, files.Count);
+            string file1 = Path.Combine(xmlDir, "A_B.xml");
+            string file2 = Path.Combine(xmlDir, "A_B (2).xml");
+            Assert.Contains(file1, files);
+            Assert.Contains(file2, files);
+
+            XDocument doc1 = XDocument.Load(file1);
+            Assert.Equal("exchange", doc1.Root.Name.LocalName);
+            XElement clashTest1 = Assert.Single(doc1.Descendants("clashtest"));
+            Assert.Equal("A/B", (string)clashTest1.Attribute("name"));
+
+            XDocument doc2 = XDocument.Load(file2);
+            Assert.Equal("exchange", doc2.Root.Name.LocalName);
+            XElement clashTest2 = Assert.Single(doc2.Descendants("clashtest"));
+            Assert.Equal("A:B", (string)clashTest2.Attribute("name"));
+        }
+
+        [Fact]
+        public void ExportAllNextToDocument_WhenReportHasNoTests_ExportsExcelWithoutCreatingHtmlOrXmlSubdirectories()
+        {
+            ClashReportData empty = new ClashReportData(
+                "NoTestsDoc",
+                string.Empty,
+                "m",
+                new DateTime(2026, 12, 1, 12, 0, 0),
+                Array.Empty<ClashReportTest>());
+
+            string nwfPath = Path.Combine(_tempDir, "NoTestsDoc.nwf");
+            ClashReportBatchExportResult result = ExportHelpers.ExportAllNextToDocument(empty, nwfPath);
+
+            Assert.True(result.IsSuccess);
+            Assert.Empty(result.Errors);
+            string xlsxPath = Path.Combine(_tempDir, "NoTestsDoc Total ClashData.xlsx");
+            Assert.Single(result.SavedFiles);
+            Assert.Equal(xlsxPath, result.SavedFiles[0]);
+            Assert.True(File.Exists(xlsxPath));
+            Assert.False(Directory.Exists(Path.Combine(_tempDir, "NoTestsDoc HTML Reports")));
+            Assert.False(Directory.Exists(Path.Combine(_tempDir, "NoTestsDoc XML Reports")));
+        }
+
+        [Fact]
+        public void HtmlExporter_ExportSeparate_SanitizesReservedDeviceNamesAndTrailingDotsSpaces()
+        {
+            ClashReportData report = new ClashReportData(
+                "SanitizeDoc",
+                "SanitizeDoc.nwf",
+                "m",
+                new DateTime(2026, 12, 1, 12, 0, 0),
+                new[]
+                {
+                    CreateMinimalTest("CON"),
+                    CreateMinimalTest("NUL.1"),
+                    CreateMinimalTest("Name . ")
+                });
+
+            HtmlClashReportExporter exporter = new HtmlClashReportExporter();
+            string htmlDir = Path.Combine(_tempDir, "SanitizeEdgeCases");
+            IReadOnlyList<string> files = exporter.ExportSeparate(report, htmlDir);
+
+            Assert.Equal(3, files.Count);
+            Assert.Contains(Path.Combine(htmlDir, "_CON.html"), files);
+            Assert.Contains(Path.Combine(htmlDir, "_NUL.1.html"), files);
+            Assert.Contains(Path.Combine(htmlDir, "Name.html"), files);
+        }
+
+        private static ClashReportTest CreateMinimalTest(string name)
+        {
+            ClashReportObject obj1 = new ClashReportObject("101", "Wall-01", "Walls", "AR.nwc", new[] { "Model", "Wall-01" }, "ID объекта", "Твердое тело");
+            ClashReportObject obj2 = new ClashReportObject("202", "Beam-01", "Framing", "KR.nwc", new[] { "Model", "Beam-01" }, "ID объекта", "Твердое тело");
+            ClashReportResult clash = new ClashReportResult(
+                Guid.NewGuid(),
+                "Конфликт1",
+                null,
+                ClashItemStatus.New,
+                -0.010,
+                string.Empty,
+                string.Empty,
+                0,
+                null,
+                string.Empty,
+                null,
+                string.Empty,
+                null,
+                string.Empty,
+                new ClashPoint3D(1, 2, 3),
+                obj1,
+                obj2,
+                Array.Empty<ClashReportComment>());
+
+            return new ClashReportTest(
+                name,
+                "По пересечению",
+                "hard",
+                "ОК",
+                "complete",
+                0.05,
+                50.0,
+                false,
+                false,
+                false,
+                null,
+                1,
+                1,
+                0,
+                0,
+                0,
+                0,
+                new ClashReportEntry[] { clash });
         }
 
         private static List<int> GetMainTableRowColumnCounts(string html)

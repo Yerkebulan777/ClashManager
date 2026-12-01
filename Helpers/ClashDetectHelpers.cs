@@ -22,6 +22,7 @@ namespace ClashManager.Helpers
         public bool WasCanceled { get; set; }
         public int AddedCount { get; set; }
         public int UpdatedCount { get; set; }
+        public int RenamedCount { get; set; }
         public int RerunCount { get; set; }
         public int ExecutedCount { get; set; }
         public int PendingRunCount { get; set; }
@@ -36,7 +37,6 @@ namespace ClashManager.Helpers
     {
         private const double CriticalToleranceMm = 50;
         private const double StandardToleranceMm = 100;
-        internal const string GeneratedTestPrefix = "[CM] ";
 
 
         public static List<string> GetNavisModels(Document document, string projectPath)
@@ -278,6 +278,7 @@ namespace ClashManager.Helpers
                         baseTemplate,
                         usesCustomTemplate,
                         millimetersToDocument,
+                        templateTest?.Guid,
                         out Dictionary<string, ClashTest> existingByKey,
                         out HashSet<Guid> obsoleteIds,
                         result);
@@ -319,6 +320,7 @@ namespace ClashManager.Helpers
                 result.AllUpToDate = !wasCanceled
                     && result.AddedCount == 0
                     && result.UpdatedCount == 0
+                    && result.RenamedCount == 0
                     && result.RerunCount == 0
                     && result.RemovedCount == 0
                     && result.SkippedUpToDateCount > 0;
@@ -326,7 +328,7 @@ namespace ClashManager.Helpers
                 LogManager.Info(
                     nameof(ClashDetectHelpers),
                     $"Synced {totalPlanned} clash test(s) from {enabledModels.Count} enabled model(s) in {stopwatch.Elapsed.TotalSeconds:F2}s: " +
-                    $"{result.ExecutedCount}/{result.PendingRunCount} executed ({result.AddedCount} added, {result.UpdatedCount} updated, {result.RerunCount} rerun), " +
+                    $"{result.ExecutedCount}/{result.PendingRunCount} executed ({result.AddedCount} added, {result.UpdatedCount} updated, {result.RenamedCount} renamed, {result.RerunCount} rerun), " +
                     $"{result.SkippedUpToDateCount} skipped up-to-date, {result.SkippedNonOverlappingTests} skipped non-overlapping, " +
                     $"{result.PrunedTargetPairs} target pair(s) pruned, {result.RemovedCount} removed" +
                     (wasCanceled ? " [CANCELED]." : "."));
@@ -424,29 +426,40 @@ namespace ClashManager.Helpers
             ClashTest baseTemplate,
             bool usesCustomTemplate,
             double millimetersToDocument,
+            Guid? protectedTemplateId,
             out Dictionary<string, ClashTest> existingByKey,
             out HashSet<Guid> obsoleteIds,
             ClashRebuildResult result)
         {
             SavedItemCollection existingTests = clashData.Tests;
             existingByKey = new Dictionary<string, ClashTest>(StringComparer.Ordinal);
+            Dictionary<string, bool> existingIsLegacy = new Dictionary<string, bool>(StringComparer.Ordinal);
             obsoleteIds = new HashSet<Guid>();
 
             for (int i = 0; i < existingTests.Count; i++)
             {
                 if (!(existingTests[i] is ClashTest existing)
-                    || existing.DisplayName == null
-                    || !existing.DisplayName.StartsWith(GeneratedTestPrefix, StringComparison.Ordinal))
+                    || !ClashTestOptimizationHelper.TryExtractManagedTestKey(existing.DisplayName, out string existingKey, out bool isLegacy))
                 {
                     continue;
                 }
 
-                string existingKey = existing.DisplayName.Substring(GeneratedTestPrefix.Length);
-                if (!existingByKey.ContainsKey(existingKey))
+                if (!existingByKey.TryGetValue(existingKey, out ClashTest currentExisting))
                 {
                     existingByKey.Add(existingKey, existing);
+                    existingIsLegacy[existingKey] = isLegacy;
                 }
-                else
+                else if (existingIsLegacy[existingKey] && !isLegacy)
+                {
+                    if (!protectedTemplateId.HasValue || currentExisting.Guid != protectedTemplateId.Value)
+                    {
+                        obsoleteIds.Add(currentExisting.Guid);
+                    }
+
+                    existingByKey[existingKey] = existing;
+                    existingIsLegacy[existingKey] = false;
+                }
+                else if (!protectedTemplateId.HasValue || existing.Guid != protectedTemplateId.Value)
                 {
                     obsoleteIds.Add(existing.Guid);
                 }
@@ -503,7 +516,8 @@ namespace ClashManager.Helpers
 
             foreach (KeyValuePair<string, ClashTest> pair in existingByKey)
             {
-                if (!activeKeys.Contains(pair.Key))
+                if (!activeKeys.Contains(pair.Key)
+                    && (!protectedTemplateId.HasValue || pair.Value.Guid != protectedTemplateId.Value))
                 {
                     obsoleteIds.Add(pair.Value.Guid);
                 }
@@ -554,6 +568,13 @@ namespace ClashManager.Helpers
                             PlannedTestSpec spec = activeSpecs[s];
                             if (existingByKey.TryGetValue(spec.Key, out ClashTest existingTest))
                             {
+                                if (!string.Equals(existingTest.DisplayName, spec.DisplayName, StringComparison.Ordinal))
+                                {
+                                    clashData.TestsEditDisplayName(existingTest, spec.DisplayName);
+                                    existingTest = ResolveClashTest(clashData, existingTest.Guid) ?? existingTest;
+                                    result.RenamedCount++;
+                                }
+
                                 if (!MatchesPlannedSettings(existingTest, baseTemplate, usesCustomTemplate, spec))
                                 {
                                     using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, usesCustomTemplate, spec))
@@ -603,8 +624,10 @@ namespace ClashManager.Helpers
                             {
                                 if (currentTests[i] is ClashTest test && obsoleteIds.Contains(test.Guid))
                                 {
+                                    string removedName = test.DisplayName;
                                     clashData.TestsRemoveAt(i);
                                     result.RemovedCount++;
+                                    LogManager.Info(nameof(ClashDetectHelpers), $"Removed obsolete clash test '{removedName}'.");
                                 }
                             }
                         }
@@ -746,7 +769,7 @@ namespace ClashManager.Helpers
         private sealed class PlannedTestSpec
         {
             public string Key { get; set; }
-            public string DisplayName => $"{GeneratedTestPrefix}{Key}";
+            public string DisplayName => Key;
             public ModelItem SelectionAItem { get; set; }
             public List<ModelItem> SelectionBItems { get; set; }
             public double Tolerance { get; set; }

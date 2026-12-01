@@ -121,11 +121,11 @@
                     <StackPanel DockPanel.Dock="Top">
                         <WrapPanel>
                             <Button Content="Обновить проверки"
-                                    ToolTip="Синхронизировать и запустить проверки [CM] с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок."
+                                    ToolTip="Синхронизировать и запустить проверки с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок."
                                     IsEnabled="{Binding HasItems, ElementName=ModelDataGrid}"
                                     Click="Update_Click" />
                             <Button Content="Экспорт отчёта"
-                                    ToolTip="Сразу сохранить отчёт о коллизиях в HTML, XML и Excel в папку файла Navisworks (.nwf)"
+                                    ToolTip="Сохранить раздельные табличные HTML- и XML-отчёты (в подпапки), а также Excel рядом с файлом Navisworks (.nwf)"
                                     IsEnabled="{Binding CanExportReport}"
                                     Click="Export_Click" />
                             <CheckBox VerticalAlignment="Center"

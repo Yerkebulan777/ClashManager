@@ -744,17 +744,20 @@ namespace ClashManager
                 {
                     MessageBox.Show(
                         NavisApplication.Gui.MainWindow,
-                        "Все проверки [CM] уже актуальны. Удерживайте Ctrl при нажатии «Обновить проверки» или снимите галочку «Пропускать актуальные» для принудительного перезапуска.",
+                        "Все проверки уже актуальны. Удерживайте Ctrl при нажатии «Обновить проверки» или снимите галочку «Пропускать актуальные» для принудительного перезапуска.",
                         "Проверка коллизий",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
                 }
                 else
                 {
+                    string renamedPart = result.RenamedCount > 0
+                        ? $", переименовано: {result.RenamedCount}"
+                        : string.Empty;
                     string nonOverlappingPart = result.SkippedNonOverlappingTests > 0
                         ? $", без пересечения: {result.SkippedNonOverlappingTests}"
                         : string.Empty;
-                    ExportStatusText = $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{nonOverlappingPart}.";
+                    ExportStatusText = $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{renamedPart}{nonOverlappingPart}.";
                     ExportStatusToolTip = BuildClashUpdateStatusToolTip(result);
                 }
             }
@@ -781,6 +784,7 @@ namespace ClashManager
                 $"Выполнено проверок: {result.ExecutedCount} из {result.PendingRunCount}",
                 $"Добавлено: {result.AddedCount}",
                 $"Обновлено: {result.UpdatedCount}",
+                $"Переименовано: {result.RenamedCount}",
                 $"Перезапущено: {result.RerunCount}",
                 $"Пропущено актуальных: {result.SkippedUpToDateCount}",
                 $"Исключено непересекающихся проверок: {result.SkippedNonOverlappingTests}",
@@ -788,6 +792,24 @@ namespace ClashManager
                 $"Удалено устаревших: {result.RemovedCount}",
                 $"Время: {result.Elapsed.TotalSeconds:F2} с"
             });
+        }
+
+
+        private static string FormatFileListPreview(IReadOnlyList<string> paths, int maxItems)
+        {
+            if (paths == null || paths.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            if (paths.Count <= maxItems)
+            {
+                return string.Join(Environment.NewLine, paths);
+            }
+
+            return string.Join(Environment.NewLine, paths.Take(maxItems))
+                + Environment.NewLine
+                + $"... и ещё {paths.Count - maxItems} файл(ов)";
         }
 
 
@@ -820,20 +842,19 @@ namespace ClashManager
                 {
                     SetReportExported(true);
                     ExportStatusText = $"Отчёты сохранены ({result.SavedFiles.Count}) в {timestamp}: {result.TargetDirectory}";
-                    ExportStatusToolTip = string.Join(Environment.NewLine, result.SavedFiles);
+                    ExportStatusToolTip = FormatFileListPreview(result.SavedFiles, 20);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
                 }
                 else if (result.SavedFiles.Count > 0)
                 {
-                    int totalCount = result.SavedFiles.Count + result.Errors.Count;
-                    string savedList = string.Join(Environment.NewLine, result.SavedFiles);
                     string errorList = string.Join(Environment.NewLine, result.Errors);
+                    string savedPreview = FormatFileListPreview(result.SavedFiles, 10);
 
-                    ExportStatusText = $"Отчёты сохранены частично ({result.SavedFiles.Count} из {totalCount}) в {timestamp}: {result.TargetDirectory}";
-                    ExportStatusToolTip = $"Сохранены:{Environment.NewLine}{savedList}{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorList}";
-                    LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} of {totalCount} clash report(s) to '{result.TargetDirectory}'.");
+                    ExportStatusText = $"Отчёты сохранены частично (файлов: {result.SavedFiles.Count}, ошибок: {result.Errors.Count}) в {timestamp}: {result.TargetDirectory}";
+                    ExportStatusToolTip = $"Ошибки:{Environment.NewLine}{errorList}{Environment.NewLine}{Environment.NewLine}Сохранено файлов ({result.SavedFiles.Count}):{Environment.NewLine}{savedPreview}";
+                    LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}' with {result.Errors.Count} error(s).");
 
-                    string message = $"Часть отчётов сохранена:{Environment.NewLine}{savedList}{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorList}";
+                    string message = $"Часть отчётов не удалось сохранить.{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorList}{Environment.NewLine}{Environment.NewLine}Сохранено файлов ({result.SavedFiles.Count}):{Environment.NewLine}{savedPreview}";
                     MessageBox.Show(NavisApplication.Gui.MainWindow, message, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 else

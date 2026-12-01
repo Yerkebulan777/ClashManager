@@ -258,5 +258,34 @@ namespace ClashManager.Tests
                 (src, target) => (true, 0.0));
             Assert.Empty(singlePlan);
         }
+
+        [Theory]
+        [InlineData("3240_01_03_S1_AR_01_M3 vs Architecture", true, "3240_01_03_S1_AR_01_M3 vs Architecture", false)]
+        [InlineData("Model vs HVACSystems", true, "Model vs HVACSystems", false)]
+        [InlineData("A vs B vs Architecture", true, "A vs B vs Architecture", false)]
+        [InlineData("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture", true, "3240_01_03_S1_AR_01_M3 vs Architecture", true)]
+        [InlineData("[CM] LegacyTest", true, "LegacyTest", true)]
+        [InlineData("Custom Check", false, "", false)]
+        [InlineData("AR vs KR", false, "", false)]
+        [InlineData("Model vs Undefined", false, "", false)]
+        [InlineData(" vs Architecture", false, "", false)]
+        [InlineData("", false, "", false)]
+        [InlineData(null, false, "", false)]
+        [InlineData("[CM] ", false, "", false)]
+        public void TryExtractManagedTestKey_RecognizesUnprefixedAndLegacyTestsOnly(
+            string displayName,
+            bool expectedMatch,
+            string expectedKey,
+            bool expectedIsLegacy)
+        {
+            bool matched = ClashTestOptimizationHelper.TryExtractManagedTestKey(
+                displayName,
+                out string key,
+                out bool isLegacyPrefixed);
+
+            Assert.Equal(expectedMatch, matched);
+            Assert.Equal(expectedKey, key);
+            Assert.Equal(expectedIsLegacy, isLegacyPrefixed);
+        }
     }
 }

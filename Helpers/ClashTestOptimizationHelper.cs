@@ -1,6 +1,7 @@
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClashManager.Helpers
 {
@@ -132,6 +133,51 @@ namespace ClashManager.Helpers
     public static class ClashTestOptimizationHelper
     {
         public const double SpatialIntersectionEpsilon = 1e-6;
+        public const string LegacyGeneratedTestPrefix = "[CM] ";
+        private const string TestNameSeparator = " vs ";
+        private static readonly HashSet<string> ValidDisciplineNames = new HashSet<string>(
+            Enum.GetNames(typeof(Discipline)).Where(n => !string.Equals(n, nameof(Discipline.Undefined), StringComparison.Ordinal)),
+            StringComparer.Ordinal);
+
+        public static bool TryExtractManagedTestKey(string displayName, out string key, out bool isLegacyPrefixed)
+        {
+            key = string.Empty;
+            isLegacyPrefixed = false;
+
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                return false;
+            }
+
+            if (displayName.StartsWith(LegacyGeneratedTestPrefix, StringComparison.Ordinal))
+            {
+                string stripped = displayName.Substring(LegacyGeneratedTestPrefix.Length);
+                if (string.IsNullOrWhiteSpace(stripped))
+                {
+                    return false;
+                }
+
+                key = stripped;
+                isLegacyPrefixed = true;
+                return true;
+            }
+
+            int sepIndex = displayName.LastIndexOf(TestNameSeparator, StringComparison.Ordinal);
+            if (sepIndex <= 0)
+            {
+                return false;
+            }
+
+            string leftPart = displayName.Substring(0, sepIndex);
+            string rightPart = displayName.Substring(sepIndex + TestNameSeparator.Length);
+            if (string.IsNullOrWhiteSpace(leftPart) || !ValidDisciplineNames.Contains(rightPart))
+            {
+                return false;
+            }
+
+            key = displayName;
+            return true;
+        }
 
         public static (bool CanPrune, double Margin) GetSpatialPruningRule(
             ClashSpatialTestKind testKind,

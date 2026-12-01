@@ -105,8 +105,27 @@ namespace ClashManager.Helpers
             out string baseFileName,
             out string error)
         {
+            return TryResolveDocumentReportTarget(
+                documentFilePath,
+                out directoryPath,
+                out baseFileName,
+                out _,
+                out _,
+                out error);
+        }
+
+        public static bool TryResolveDocumentReportTarget(
+            string documentFilePath,
+            out string directoryPath,
+            out string baseFileName,
+            out string htmlDirectoryPath,
+            out string xmlDirectoryPath,
+            out string error)
+        {
             directoryPath = string.Empty;
             baseFileName = string.Empty;
+            htmlDirectoryPath = string.Empty;
+            xmlDirectoryPath = string.Empty;
             error = "Сначала сохраните файл Navisworks (.nwf), чтобы сохранить отчёты рядом с ним.";
 
             if (string.IsNullOrWhiteSpace(documentFilePath))
@@ -177,6 +196,8 @@ namespace ClashManager.Helpers
 
                 directoryPath = directory;
                 baseFileName = $"{title} Total ClashData";
+                htmlDirectoryPath = Path.Combine(directory, $"{title} HTML Reports");
+                xmlDirectoryPath = Path.Combine(directory, $"{title} XML Reports");
                 error = null;
                 return true;
             }
@@ -193,12 +214,19 @@ namespace ClashManager.Helpers
                 throw new ArgumentNullException(nameof(report));
             }
 
-            if (!TryResolveDocumentReportTarget(documentFilePath, out string directoryPath, out string baseFileName, out string error))
+            if (!TryResolveDocumentReportTarget(documentFilePath, out string directoryPath, out string baseFileName, out string htmlDirectoryPath, out string xmlDirectoryPath, out string error))
             {
                 return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
             }
 
-            return ExportAllToTarget(report, directoryPath, baseFileName);
+            return ExportAllToTargets(
+                report,
+                directoryPath,
+                baseFileName,
+                htmlDirectoryPath,
+                xmlDirectoryPath,
+                () => ((HtmlClashReportExporter)GetExporter(ClashExportFormat.Html)).ExportSeparate(report, htmlDirectoryPath),
+                () => ((XmlClashReportExporter)GetExporter(ClashExportFormat.Xml)).ExportSeparate(report, xmlDirectoryPath));
         }
 
         public static ClashReportBatchExportResult ExportAllNextToDocument(Document doc)
@@ -212,13 +240,20 @@ namespace ClashManager.Helpers
             try
             {
                 documentPath = GetDocumentFilePath(doc);
-                if (!TryResolveDocumentReportTarget(documentPath, out string directoryPath, out string baseFileName, out string error))
+                if (!TryResolveDocumentReportTarget(documentPath, out string directoryPath, out string baseFileName, out string htmlDirectoryPath, out string xmlDirectoryPath, out string error))
                 {
                     return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
                 }
 
                 ClashReportData report = ClashReportBuilder.Build(doc);
-                return ExportAllToTarget(report, directoryPath, baseFileName);
+                return ExportAllToTargets(
+                    report,
+                    directoryPath,
+                    baseFileName,
+                    htmlDirectoryPath,
+                    xmlDirectoryPath,
+                    () => NavisworksNativeReportExporter.ExportSeparateTabularHtml(doc, htmlDirectoryPath, report.Tests),
+                    () => NavisworksNativeReportExporter.ExportSeparateXml(doc, xmlDirectoryPath, report.Tests));
             }
             catch (Exception ex)
             {
@@ -227,28 +262,74 @@ namespace ClashManager.Helpers
             }
         }
 
-        private static ClashReportBatchExportResult ExportAllToTarget(ClashReportData report, string directoryPath, string baseFileName)
+        private static ClashReportBatchExportResult ExportAllToTargets(
+            ClashReportData report,
+            string directoryPath,
+            string baseFileName,
+            string htmlDirectoryPath,
+            string xmlDirectoryPath,
+            Func<IReadOnlyList<string>> exportHtml,
+            Func<IReadOnlyList<string>> exportXml)
         {
-            List<string> savedFiles = new List<string>(Exporters.Length);
+            List<string> savedFiles = new List<string>();
             List<string> errors = new List<string>();
 
-            foreach (IClashReportExporter exporter in Exporters)
-            {
-                string filePath = Path.Combine(directoryPath, baseFileName + exporter.DefaultExtension);
-                try
-                {
-                    exporter.Export(report, filePath);
-                    savedFiles.Add(filePath);
-                    LogManager.Info(nameof(ExportHelpers), $"Exported {exporter.Format} clash report to '{filePath}'.");
-                }
-                catch (Exception ex)
-                {
-                    LogManager.Error(nameof(ExportHelpers), $"Failed to export {exporter.Format} clash report to '{filePath}'.", ex);
-                    errors.Add($"{exporter.Format}: {ex.Message}");
-                }
-            }
+            ExportSeparateReports(ClashExportFormat.Html, report.Tests, htmlDirectoryPath, exportHtml, savedFiles, errors);
+            ExportSeparateReports(ClashExportFormat.Xml, report.Tests, xmlDirectoryPath, exportXml, savedFiles, errors);
+            ExportExcelReport(report, directoryPath, baseFileName, savedFiles, errors);
 
             return new ClashReportBatchExportResult(directoryPath, savedFiles, errors);
+        }
+
+        private static void ExportSeparateReports(
+            ClashExportFormat format,
+            IReadOnlyList<ClashReportTest> tests,
+            string targetDirectory,
+            Func<IReadOnlyList<string>> exportAction,
+            List<string> savedFiles,
+            List<string> errors)
+        {
+            if (tests == null || tests.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                IReadOnlyList<string> exportedFiles = exportAction();
+                foreach (string exportedFile in exportedFiles)
+                {
+                    savedFiles.Add(exportedFile);
+                    LogManager.Info(nameof(ExportHelpers), $"Exported {format} clash report to '{exportedFile}'.");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error(nameof(ExportHelpers), $"Failed to export {format} clash reports to '{targetDirectory}'.", ex);
+                errors.Add($"{format}: {ex.Message}");
+            }
+        }
+
+        private static void ExportExcelReport(
+            ClashReportData report,
+            string directoryPath,
+            string baseFileName,
+            List<string> savedFiles,
+            List<string> errors)
+        {
+            IClashReportExporter exporter = GetExporter(ClashExportFormat.Excel);
+            string filePath = Path.Combine(directoryPath, baseFileName + exporter.DefaultExtension);
+            try
+            {
+                exporter.Export(report, filePath);
+                savedFiles.Add(filePath);
+                LogManager.Info(nameof(ExportHelpers), $"Exported {exporter.Format} clash report to '{filePath}'.");
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error(nameof(ExportHelpers), $"Failed to export {exporter.Format} clash report to '{filePath}'.", ex);
+                errors.Add($"{exporter.Format}: {ex.Message}");
+            }
         }
     }
 }

@@ -247,7 +247,11 @@ namespace ClashManager.Helpers
                         ? nearestDisplayName
                         : (primaryItem.ClassDisplayName ?? string.Empty)));
 
-            return new ClashReportObject(elementId, name, layer, sourceFile, pathNodes, elementIdLabel);
+            string itemType = !string.IsNullOrEmpty(primaryItem.ClassDisplayName)
+                ? primaryItem.ClassDisplayName
+                : (validComposite?.ClassDisplayName ?? string.Empty);
+
+            return new ClashReportObject(elementId, name, layer, sourceFile, pathNodes, elementIdLabel, itemType);
         }
 
         private static void TryExtractElementIdentifier(
@@ -477,7 +481,7 @@ namespace ClashManager.Helpers
                 case ClashTestStatus.Partial:
                     return "Частично";
                 case ClashTestStatus.Complete:
-                    return "Выполнена";
+                    return "ОК";
                 default:
                     return status.ToString();
             }

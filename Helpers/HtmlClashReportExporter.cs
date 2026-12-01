@@ -1,7 +1,9 @@
 using ClashManager.Models;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -36,14 +38,70 @@ namespace ClashManager.Helpers
             File.WriteAllText(filePath, html, new UTF8Encoding(false));
         }
 
-        public static string BuildHtml(ClashReportData report)
+        public IReadOnlyList<string> ExportSeparate(ClashReportData report, string targetDirectory)
         {
             if (report == null)
             {
                 throw new ArgumentNullException(nameof(report));
             }
 
-            XDocument document = XmlClashReportExporter.BuildDocument(report);
+            if (string.IsNullOrWhiteSpace(targetDirectory))
+            {
+                throw new ArgumentException("Папка для HTML-отчётов не задана.", nameof(targetDirectory));
+            }
+
+            Directory.CreateDirectory(targetDirectory);
+
+            List<string> savedFiles = new List<string>(report.Tests.Count);
+            HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string logoSourcePath = ResolveNavisworksLogoPath();
+            Encoding utf8NoBom = new UTF8Encoding(false);
+
+            foreach (ClashReportTest test in report.Tests)
+            {
+                string safeStem = ClashReportFileWriter.SanitizeFileName(test.Name, usedNames);
+                string logoHref = null;
+
+                if (TestHasImages(test) && !string.IsNullOrEmpty(logoSourcePath) && File.Exists(logoSourcePath))
+                {
+                    string filesFolderName = safeStem + "_files";
+                    string filesFolderPath = Path.Combine(targetDirectory, filesFolderName);
+                    Directory.CreateDirectory(filesFolderPath);
+
+                    string logoDestPath = Path.Combine(filesFolderPath, "logo.jpg");
+                    File.Copy(logoSourcePath, logoDestPath, overwrite: true);
+                    logoHref = filesFolderName + @"\logo.jpg";
+                }
+
+                ClashReportData singleTestReport = new ClashReportData(
+                    report.DocumentTitle,
+                    report.DocumentFileName,
+                    report.Units,
+                    report.GeneratedAt,
+                    new[] { test });
+
+                string html = BuildHtml(singleTestReport, logoHref);
+                string outputPath = Path.Combine(targetDirectory, safeStem + DefaultExtension);
+                File.WriteAllText(outputPath, html, utf8NoBom);
+                savedFiles.Add(outputPath);
+            }
+
+            return savedFiles;
+        }
+
+        public static string BuildHtml(ClashReportData report)
+        {
+            return BuildHtml(report, null);
+        }
+
+        public static string BuildHtml(ClashReportData report, string logoHref)
+        {
+            if (report == null)
+            {
+                throw new ArgumentNullException(nameof(report));
+            }
+
+            XDocument document = XmlClashReportExporter.BuildTabularHtmlDocument(report, logoHref);
             using (XmlReader reader = document.CreateReader())
             using (StringWriter writer = new StringWriter(CultureInfo.InvariantCulture))
             {
@@ -52,15 +110,31 @@ namespace ClashManager.Helpers
             }
         }
 
+        private static bool TestHasImages(ClashReportTest test)
+        {
+            if (test == null)
+            {
+                return false;
+            }
+
+            foreach (ClashReportEntry entry in test.Entries)
+            {
+                if (!string.IsNullOrWhiteSpace(entry.ImageHref))
+                {
+                    return true;
+                }
+
+                if (entry is ClashReportGroup group && group.Results.Any(r => !string.IsNullOrWhiteSpace(r.ImageHref)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static string ResolveStylesheetPath()
         {
-            string[] roots = new[]
-            {
-                AppDomain.CurrentDomain.BaseDirectory,
-                TryGetNavisworksAssemblyDirectory(),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Autodesk", "Navisworks Manage 2026")
-            };
-
             string[] locales = new[]
             {
                 "ru-RU",
@@ -68,13 +142,8 @@ namespace ClashManager.Helpers
                 "en-US"
             };
 
-            foreach (string root in roots)
+            foreach (string root in ResolveNavisworksRoots())
             {
-                if (string.IsNullOrEmpty(root))
-                {
-                    continue;
-                }
-
                 foreach (string locale in locales)
                 {
                     if (string.IsNullOrEmpty(locale))
@@ -91,6 +160,39 @@ namespace ClashManager.Helpers
             }
 
             throw new FileNotFoundException($"Не найден стандартный шаблон Navisworks '{TabularStylesheetName}'.");
+        }
+
+        private static string ResolveNavisworksLogoPath()
+        {
+            foreach (string root in ResolveNavisworksRoots())
+            {
+                string candidate = Path.Combine(root, "Images", "logo.jpg");
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private static IEnumerable<string> ResolveNavisworksRoots()
+        {
+            string[] candidates = new[]
+            {
+                AppDomain.CurrentDomain.BaseDirectory,
+                TryGetNavisworksAssemblyDirectory(),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Autodesk", "Navisworks Manage 2026")
+            };
+
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(root) && seen.Add(root))
+                {
+                    yield return root;
+                }
+            }
         }
 
         private static string TryGetNavisworksAssemblyDirectory()
