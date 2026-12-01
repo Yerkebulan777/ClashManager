@@ -52,16 +52,13 @@
             <Label DockPanel.Dock="Top" Content="Путь к проекту" Target="{Binding ElementName=ProjectPathTextBox}" />
             <Button DockPanel.Dock="Right"
                     Margin="6,0,0,0"
-                    Content="Загрузить модели"
-                    Click="Run_Click" />
-            <Button DockPanel.Dock="Right"
-                    Margin="6,0,0,0"
-                    Content="Обзор..."
+                    Content="Загрузить модели..."
                     ToolTip="{x:Static helpers:ProjectStructureHelper.SelectProjectFolderToolTip}"
-                    Click="BrowseProjectPath_Click" />
+                    Click="Run_Click" />
             <TextBox x:Name="ProjectPathTextBox"
+                     IsReadOnly="True"
                      VerticalContentAlignment="Center"
-                     Text="{Binding InputPathText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                     Text="{Binding InputPathText, Mode=OneWay}" />
         </DockPanel>
 
         <TabControl SelectionChanged="Tabs_SelectionChanged">

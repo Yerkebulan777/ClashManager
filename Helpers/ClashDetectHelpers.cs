@@ -12,7 +12,6 @@ using System.Windows.Forms;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
 using Model = Autodesk.Navisworks.Api.Model;
 using NavisApplication = Autodesk.Navisworks.Api.Application;
-using SaveFileDialog = System.Windows.Forms.SaveFileDialog;
 
 
 namespace ClashManager.Helpers
@@ -237,9 +236,8 @@ namespace ClashManager.Helpers
                 .SingleOrDefault(folder => folder.DisplayName == GeneratedFolderName);
             Guid? previousId = previous?.Guid;
 
-            // TestsAddCopy appends a copy at the top level when the parent is null.
             int stagedIndex = tests.Count;
-            clashData.TestsAddCopy(null, plannedTests);
+            clashData.TestsAddCopy(clashData.Value.TestsRoot, plannedTests);
             Guid stagedId = clashData.Value.TestsRoot.Children[stagedIndex].Guid;
 
             try
@@ -263,7 +261,7 @@ namespace ClashManager.Helpers
                     int previousIndex = clashData.Value.TestsRoot.Children.IndexOfGuid(previousId.Value);
                     if (previousIndex >= 0)
                     {
-                        clashData.TestsRemoveAt(null, previousIndex);
+                        clashData.TestsRemoveAt(clashData.Value.TestsRoot, previousIndex);
                     }
                 }
             }
@@ -272,7 +270,7 @@ namespace ClashManager.Helpers
                 int rollbackIndex = clashData.Value.TestsRoot.Children.IndexOfGuid(stagedId);
                 if (rollbackIndex >= 0)
                 {
-                    clashData.TestsRemoveAt(null, rollbackIndex);
+                    clashData.TestsRemoveAt(clashData.Value.TestsRoot, rollbackIndex);
                 }
 
                 throw;
@@ -335,39 +333,28 @@ namespace ClashManager.Helpers
                 return;
             }
 
-            string saveFileName = $"{FileNameHelper.GetCommonName(fileNames)}_00_M3";
-            string saveDialogFilter = "Navisworks File Set | *.nwf | Navisworks Document | *.nwd";
+            string saveFileName = $"{FileNameHelper.GetCommonName(fileNames)}_00_M3.nwf";
             string saveDirectory = Path.Combine(projectRoot, "X_BIM");
-            Directory.CreateDirectory(saveDirectory);
+            string targetFilePath = Path.Combine(saveDirectory, saveFileName);
 
-            using (SaveFileDialog saveNavisFileDialog = new SaveFileDialog
+            IWin32Window owner = NavisApplication.Gui.MainWindow;
+            try
             {
-                Filter = saveDialogFilter,
-                Title = "Save Navisworks File to...",
-                InitialDirectory = saveDirectory,
-                FileName = saveFileName
-            })
-            {
-                IWin32Window owner = NavisApplication.Gui.MainWindow;
-                if (saveNavisFileDialog.ShowDialog(owner) == DialogResult.OK)
+                Directory.CreateDirectory(saveDirectory);
+
+                Document activeDocument = NavisApplication.ActiveDocument;
+                if (activeDocument == null)
                 {
-                    try
-                    {
-                        Document activeDocument = NavisApplication.ActiveDocument;
-                        if (activeDocument == null)
-                        {
-                            throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
-                        }
-
-                        activeDocument.SaveFile(saveNavisFileDialog.FileName);
-                        LogManager.Info(nameof(ClashDetectHelpers), $"Saved Navisworks assembly to '{saveNavisFileDialog.FileName}'.");
-                    }
-                    catch (Exception ex)
-                    {
-                        LogManager.Error(nameof(ClashDetectHelpers), $"Failed to save Navisworks file '{saveNavisFileDialog.FileName}'.", ex);
-                        _ = MessageBox.Show(owner, $"Error: {ex.Message}\n{ex.InnerException}");
-                    }
+                    throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
                 }
+
+                activeDocument.SaveFile(targetFilePath);
+                LogManager.Info(nameof(ClashDetectHelpers), $"Saved Navisworks assembly to '{targetFilePath}'.");
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error(nameof(ClashDetectHelpers), $"Failed to save Navisworks file '{targetFilePath}'.", ex);
+                _ = MessageBox.Show(owner, $"Error: {ex.Message}\n{ex.InnerException}");
             }
         }
 

@@ -406,20 +406,6 @@ namespace ClashManager
         }
 
 
-        private void BrowseProjectPath_Click(object sender, RoutedEventArgs args)
-        {
-            if (isLoadingModels)
-            {
-                return;
-            }
-
-            if (TrySelectProjectFolder(out string selectedPath))
-            {
-                InputPathText = selectedPath;
-            }
-        }
-
-
         private void Run_Click(object sender, RoutedEventArgs args)
         {
             if (isLoadingModels)
@@ -446,20 +432,17 @@ namespace ClashManager
                 InputPathText = currentInput;
             }
 
+            if (!TrySelectProjectFolder(out string selectedPath))
+            {
+                return;
+            }
+
+            InputPathText = selectedPath;
             if (string.IsNullOrEmpty(projectPath) || !Directory.Exists(projectPath))
             {
-                if (!TrySelectProjectFolder(out string selectedPath))
-                {
-                    return;
-                }
-
-                InputPathText = selectedPath;
-                if (string.IsNullOrEmpty(projectPath) || !Directory.Exists(projectPath))
-                {
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Выбранная папка проекта недоступна.",
-                        "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                MessageBox.Show(NavisApplication.Gui.MainWindow, "Выбранная папка проекта недоступна.",
+                    "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
 
             if (!ProjectStructureHelper.HasRequiredProjectFolder(projectPath))
