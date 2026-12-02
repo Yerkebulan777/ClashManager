@@ -801,9 +801,9 @@ namespace ClashManager
                 try
                 {
                     System.Xml.Linq.XElement root = System.Xml.Linq.XDocument.Load(dialog.FileName).Root;
-                    if (root == null || !root.Descendants().Any(e => e.Name.LocalName == "clashtest" || e.Name.LocalName == "selectionset"))
+                    if (root == null || !root.Descendants().Any(e => e.Name.LocalName == "clashtest"))
                     {
-                        throw new InvalidOperationException("В файле нет наборов поиска и проверок коллизий.");
+                        throw new InvalidOperationException("В файле нет проверок коллизий (clashtest).");
                     }
 
                     Directory.CreateDirectory(ClashTemplateImporter.TemplatesDirectory);
