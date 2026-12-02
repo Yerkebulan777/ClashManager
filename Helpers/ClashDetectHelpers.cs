@@ -194,8 +194,7 @@ namespace ClashManager.Helpers
             Document document,
             DocumentClashTests clashData,
             List<ItemFileModel> models,
-            bool skipComplete,
-            Guid? templateTestId)
+            bool skipComplete)
         {
             List<ItemFileModel> enabledModels = models
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
@@ -207,31 +206,16 @@ namespace ClashManager.Helpers
                 return new ClashRebuildResult();
             }
 
-            ClashTest templateTest = null;
-            if (templateTestId.HasValue && templateTestId.Value != Guid.Empty)
-            {
-                ClashTest resolvedTemplate = ResolveClashTest(clashData, templateTestId.Value);
-                if (resolvedTemplate == null)
-                {
-                    throw new InvalidOperationException("Выбранный шаблон проверки не найден в документе.");
-                }
-
-                templateTest = resolvedTemplate;
-            }
-
             Stopwatch stopwatch = Stopwatch.StartNew();
-            bool usesCustomTemplate = templateTest != null;
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
 
-            ClashTest baseTemplate = usesCustomTemplate
-                ? (ClashTest)templateTest.CreateCopyWithoutChildren()
-                : new ClashTest
-                {
-                    TestType = ClashTestType.Hard,
-                    SimulationType = SimulationType.None,
-                    SimulationStep = 0,
-                    MergeComposites = true
-                };
+            ClashTest baseTemplate = new ClashTest
+            {
+                TestType = ClashTestType.Hard,
+                SimulationType = SimulationType.None,
+                SimulationStep = 0,
+                MergeComposites = true
+            };
 
             Progress progress = null;
             try
@@ -246,7 +230,6 @@ namespace ClashManager.Helpers
                     planGroups = PrepareClashPlan(
                         enabledModels,
                         baseTemplate,
-                        usesCustomTemplate,
                         millimetersToDocument,
                         progress,
                         out modelLabels,
@@ -275,10 +258,7 @@ namespace ClashManager.Helpers
                         clashData,
                         planGroups,
                         modelLabels,
-                        baseTemplate,
-                        usesCustomTemplate,
                         millimetersToDocument,
-                        templateTest?.Guid,
                         out Dictionary<string, ClashTest> existingByKey,
                         out HashSet<Guid> obsoleteIds,
                         result);
@@ -291,7 +271,6 @@ namespace ClashManager.Helpers
                         existingByKey,
                         obsoleteIds,
                         baseTemplate,
-                        usesCustomTemplate,
                         skipComplete,
                         progress,
                         result,
@@ -347,10 +326,47 @@ namespace ClashManager.Helpers
         }
 
 
+        /// <summary>Runs only the root-level clash tests with the given names (e.g. just imported from an XML template).</summary>
+        public static ClashRebuildResult RunTestsByName(Document document, DocumentClashTests clashData, ICollection<string> names)
+        {
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            HashSet<string> nameSet = new HashSet<string>(names, StringComparer.Ordinal);
+            List<(Guid Guid, string DisplayName, int Weight)> testsToRun = clashData.Tests.OfType<ClashTest>()
+                .Where(test => nameSet.Contains(test.DisplayName))
+                .Select(test => (test.Guid, test.DisplayName, 1))
+                .ToList();
+
+            ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true, PendingRunCount = testsToRun.Count };
+            if (testsToRun.Count > 0)
+            {
+                Progress progress = null;
+                document.StartDisableUndo();
+                try
+                {
+                    progress = NavisApplication.BeginProgress("Проверка коллизий", "Запуск проверок шаблона...");
+                    result.ExecutedCount = ExecuteScheduledTests(document, clashData, testsToRun, progress, out bool wasCanceled);
+                    result.WasCanceled = wasCanceled;
+                }
+                finally
+                {
+                    if (progress != null)
+                    {
+                        NavisApplication.EndProgress();
+                    }
+
+                    document.EndDisableUndo();
+                }
+            }
+
+            result.Elapsed = stopwatch.Elapsed;
+            LogManager.Info(nameof(ClashDetectHelpers), $"Ran {result.ExecutedCount}/{result.PendingRunCount} template clash test(s) in {result.Elapsed.TotalSeconds:F2}s" + (result.WasCanceled ? " [CANCELED]." : "."));
+            return result;
+        }
+
+
         private static List<PlannedModelGroup<ItemFileModel>> PrepareClashPlan(
             List<ItemFileModel> enabledModels,
             ClashTest baseTemplate,
-            bool usesCustomTemplate,
             double millimetersToDocument,
             Progress progress,
             out Dictionary<ItemFileModel, string> modelLabels,
@@ -397,8 +413,6 @@ namespace ClashManager.Helpers
                     (source, targetDiscipline) =>
                     {
                         double tolerance = GetPlannedTolerance(
-                            baseTemplate,
-                            usesCustomTemplate,
                             source.ProjectDiscipline,
                             targetDiscipline,
                             millimetersToDocument);
@@ -423,10 +437,7 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData,
             List<PlannedModelGroup<ItemFileModel>> planGroups,
             Dictionary<ItemFileModel, string> modelLabels,
-            ClashTest baseTemplate,
-            bool usesCustomTemplate,
             double millimetersToDocument,
-            Guid? protectedTemplateId,
             out Dictionary<string, ClashTest> existingByKey,
             out HashSet<Guid> obsoleteIds,
             ClashRebuildResult result)
@@ -451,15 +462,12 @@ namespace ClashManager.Helpers
                 }
                 else if (existingIsLegacy[existingKey] && !isLegacy)
                 {
-                    if (!protectedTemplateId.HasValue || currentExisting.Guid != protectedTemplateId.Value)
-                    {
-                        obsoleteIds.Add(currentExisting.Guid);
-                    }
+                    obsoleteIds.Add(currentExisting.Guid);
 
                     existingByKey[existingKey] = existing;
                     existingIsLegacy[existingKey] = false;
                 }
-                else if (!protectedTemplateId.HasValue || existing.Guid != protectedTemplateId.Value)
+                else
                 {
                     obsoleteIds.Add(existing.Guid);
                 }
@@ -492,8 +500,6 @@ namespace ClashManager.Helpers
                 }
 
                 double tolerance = GetPlannedTolerance(
-                    baseTemplate,
-                    usesCustomTemplate,
                     group.Source.ProjectDiscipline,
                     group.TargetDiscipline,
                     millimetersToDocument);
@@ -516,8 +522,7 @@ namespace ClashManager.Helpers
 
             foreach (KeyValuePair<string, ClashTest> pair in existingByKey)
             {
-                if (!activeKeys.Contains(pair.Key)
-                    && (!protectedTemplateId.HasValue || pair.Value.Guid != protectedTemplateId.Value))
+                if (!activeKeys.Contains(pair.Key))
                 {
                     obsoleteIds.Add(pair.Value.Guid);
                 }
@@ -534,7 +539,6 @@ namespace ClashManager.Helpers
             Dictionary<string, ClashTest> existingByKey,
             HashSet<Guid> obsoleteIds,
             ClashTest baseTemplate,
-            bool usesCustomTemplate,
             bool skipComplete,
             Progress progress,
             ClashRebuildResult result,
@@ -575,9 +579,9 @@ namespace ClashManager.Helpers
                                     result.RenamedCount++;
                                 }
 
-                                if (!MatchesPlannedSettings(existingTest, baseTemplate, usesCustomTemplate, spec))
+                                if (!MatchesPlannedSettings(existingTest, baseTemplate, spec))
                                 {
-                                    using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, usesCustomTemplate, spec))
+                                    using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
                                     {
                                         ClashTest updated = UpdateExistingTest(clashData, existingTest, nativeCopy);
                                         testsToRun.Add((updated.Guid, spec.DisplayName, spec.Weight));
@@ -596,7 +600,7 @@ namespace ClashManager.Helpers
                             }
                             else
                             {
-                                using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, usesCustomTemplate, spec))
+                                using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
                                 {
                                     int addedIndex = clashData.Tests.Count;
                                     clashData.TestsAddCopy(nativeCopy);
@@ -837,17 +841,10 @@ namespace ClashManager.Helpers
 
 
         private static double GetPlannedTolerance(
-            ClashTest baseTemplate,
-            bool usesCustomTemplate,
             Discipline sourceDiscipline,
             Discipline targetDiscipline,
             double millimetersToDocument)
         {
-            if (usesCustomTemplate)
-            {
-                return baseTemplate.Tolerance;
-            }
-
             double toleranceMm = sourceDiscipline == Discipline.Architecture
                 && targetDiscipline == Discipline.Architecture
                 ? StandardToleranceMm
@@ -930,7 +927,6 @@ namespace ClashManager.Helpers
 
         private static ClashTest CreateNativePlannedTest(
             ClashTest baseTemplate,
-            bool usesCustomTemplate,
             PlannedTestSpec spec)
         {
             ClashTest test = (ClashTest)baseTemplate.CreateCopyWithoutChildren();
@@ -939,11 +935,7 @@ namespace ClashManager.Helpers
                 test.Guid = Guid.Empty;
                 test.DisplayName = spec.DisplayName;
                 test.Status = ClashTestStatus.New;
-
-                if (!usesCustomTemplate)
-                {
-                    test.Tolerance = spec.Tolerance;
-                }
+                test.Tolerance = spec.Tolerance;
 
                 test.SelectionA.Selection.Clear();
                 test.SelectionA.Selection.CopyFrom(new[] { spec.SelectionAItem });
@@ -962,7 +954,6 @@ namespace ClashManager.Helpers
         private static bool MatchesPlannedSettings(
             ClashTest existing,
             ClashTest baseTemplate,
-            bool usesCustomTemplate,
             PlannedTestSpec spec)
         {
             if (existing.TestType != baseTemplate.TestType
@@ -980,10 +971,7 @@ namespace ClashManager.Helpers
                 return false;
             }
 
-            bool ignoreRulesMatch = usesCustomTemplate
-                ? existing.IgnoreRules.ValueEquals(baseTemplate.IgnoreRules)
-                : existing.IgnoreRules.Count == 0;
-            if (!ignoreRulesMatch)
+            if (existing.IgnoreRules.Count != 0)
             {
                 return false;
             }

@@ -39,7 +39,15 @@ namespace ClashManager.Helpers
         }
 
 
-        public static (int Sets, int Tests, List<string> Skipped) Import(Document document, string xmlPath)
+        public sealed class ImportResult
+        {
+            public int Sets { get; set; }
+            public List<string> Skipped { get; } = new List<string>();
+            public List<string> TestNames { get; } = new List<string>();
+        }
+
+
+        public static ImportResult Import(Document document, string xmlPath)
         {
             XElement exchange = XDocument.Load(xmlPath).Root
                 ?? throw new InvalidOperationException("Пустой XML-файл.");
@@ -58,25 +66,26 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException("Clash Detective недоступен для текущего документа.");
             }
 
-            List<string> skipped = new List<string>();
-            int importedSets;
-            int importedTests;
+            ImportResult result = new ImportResult();
+            List<string> skipped = result.Skipped;
             using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
             {
-                importedSets = ImportAll(setElements, "Набор", xmlPath, skipped,
+                result.Sets = ImportAll(setElements, "Набор", xmlPath, skipped,
                     (element, name) => BuildSelectionSet(element, name, fileToDocument),
                     () => document.SelectionSets.Value,
                     item => document.SelectionSets.Remove(item),
-                    (index, item) => document.SelectionSets.InsertCopy(index, item));
-                importedTests = ImportAll(testElements, "Проверка", xmlPath, skipped,
+                    (index, item) => document.SelectionSets.InsertCopy(index, item),
+                    null);
+                ImportAll(testElements, "Проверка", xmlPath, skipped,
                     (element, name) => BuildClashTest(document, element, name, fileToDocument),
                     () => clashData.Tests,
                     item => clashData.TestsRemove((ClashTest)item),
-                    (index, item) => clashData.TestsInsertCopy(index, (ClashTest)item));
+                    (index, item) => clashData.TestsInsertCopy(index, (ClashTest)item),
+                    result.TestNames);
                 transaction.Commit();
             }
 
-            return (importedSets, importedTests, skipped);
+            return result;
         }
 
 
@@ -87,7 +96,7 @@ namespace ClashManager.Helpers
         private static int ImportAll(
             List<XElement> elements, string label, string xmlPath, List<string> skipped,
             Func<XElement, string, SavedItem> build, Func<SavedItemCollection> getRootItems,
-            Action<SavedItem> remove, Action<int, SavedItem> insert)
+            Action<SavedItem> remove, Action<int, SavedItem> insert, List<string> importedNames)
         {
             int imported = 0;
             foreach (XElement element in elements)
@@ -105,6 +114,7 @@ namespace ClashManager.Helpers
                     }
 
                     insert(index, replacement);
+                    importedNames?.Add(name);
                     imported++;
                 }
             }

@@ -121,8 +121,8 @@
                     <StackPanel DockPanel.Dock="Top">
                         <WrapPanel>
                             <Button Content="Обновить проверки"
-                                    ToolTip="Синхронизировать и запустить проверки с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок."
-                                    IsEnabled="{Binding HasItems, ElementName=ModelDataGrid}"
+                                    ToolTip="Синхронизировать и запустить проверки с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок (для XML-шаблона проверки всегда перезапускаются)."
+                                    IsEnabled="{Binding CanUpdateChecks}"
                                     Click="Update_Click" />
                             <Button Content="Экспорт отчёта"
                                     ToolTip="Сохранить раздельные табличные HTML- и XML-отчёты (в подпапки), а также Excel рядом с файлом Navisworks (.nwf)"
@@ -139,25 +139,15 @@
                                        VerticalAlignment="Center"
                                        Margin="0,0,6,0"
                                        Text="Шаблон:" />
-                            <ComboBox AutomationProperties.Name="Шаблон проверки коллизий"
-                                      ToolTip="Наследовать правила игнорирования, тип проверки и допуск из выбранного теста"
-                                      ItemsSource="{Binding TemplateTestOptions}"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedTemplateId, Mode=TwoWay}"
-                                      DisplayMemberPath="Value" />
-                        </DockPanel>
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock DockPanel.Dock="Left"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,6,0"
-                                       Text="XML:" />
                             <Button DockPanel.Dock="Right"
                                     Margin="6,0,0,0"
-                                    Content="Импорт"
-                                    ToolTip="Импортировать наборы поиска и проверки из XML (как «Импорт проверок» в Clash Detective). Одноимённые наборы и проверки заменяются."
-                                    Click="ImportTemplate_Click" />
-                            <ComboBox AutomationProperties.Name="XML-шаблон проверок"
-                                      ToolTip="Файлы из папки Документы\ClashManager\Templates; список обновляется при открытии"
+                                    Content="+"
+                                    MinWidth="24"
+                                    AutomationProperties.Name="Добавить XML-шаблон"
+                                    ToolTip="Добавить XML-шаблон проверок из файла (копируется в папку шаблонов)"
+                                    Click="AddTemplate_Click" />
+                            <ComboBox AutomationProperties.Name="Шаблон проверок"
+                                      ToolTip="По умолчанию — проверки по дисциплинам моделей. XML-шаблон (папка Документы\ClashManager\Templates) импортируется при обновлении, запускаются только его проверки."
                                       ItemsSource="{Binding XmlTemplateFiles}"
                                       SelectedValuePath="Key"
                                       SelectedValue="{Binding SelectedXmlTemplate, Mode=TwoWay}"

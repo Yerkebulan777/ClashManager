@@ -103,6 +103,7 @@ namespace ClashManager
 
                 UpdateModelGridGrouping(value != null && value.Count > 0);
                 OnPropertyChanged(nameof(ModelItemCollectionView));
+                OnPropertyChanged(nameof(CanUpdateChecks));
             }
         }
 
@@ -155,18 +156,6 @@ namespace ClashManager
         }
 
 
-        private List<KeyValuePair<Guid, string>> templateTestOptions = new List<KeyValuePair<Guid, string>>();
-        public List<KeyValuePair<Guid, string>> TemplateTestOptions
-        {
-            get => templateTestOptions;
-            set
-            {
-                templateTestOptions = value;
-                OnPropertyChanged(nameof(TemplateTestOptions));
-            }
-        }
-
-
         private List<KeyValuePair<string, string>> xmlTemplateFiles = new List<KeyValuePair<string, string>>();
         public List<KeyValuePair<string, string>> XmlTemplateFiles
         {
@@ -179,31 +168,22 @@ namespace ClashManager
         }
 
 
-        private string selectedXmlTemplate;
+        // Empty = default checks (no XML template).
+        private string selectedXmlTemplate = string.Empty;
         public string SelectedXmlTemplate
         {
             get => selectedXmlTemplate;
             set
             {
-                selectedXmlTemplate = value;
+                selectedXmlTemplate = value ?? string.Empty;
                 OnPropertyChanged(nameof(SelectedXmlTemplate));
+                OnPropertyChanged(nameof(CanUpdateChecks));
             }
         }
 
 
-        private Guid selectedTemplateId = Guid.Empty;
-        public Guid SelectedTemplateId
-        {
-            get => selectedTemplateId;
-            set
-            {
-                if (selectedTemplateId != value)
-                {
-                    selectedTemplateId = value;
-                    OnPropertyChanged(nameof(SelectedTemplateId));
-                }
-            }
-        }
+        // An XML template needs no loaded models; the default flow does.
+        public bool CanUpdateChecks => SelectedXmlTemplate.Length > 0 || ModelItemCollectionView?.Count > 0;
 
 
         private bool skipCompleteTests = true;
@@ -404,18 +384,6 @@ namespace ClashManager
                 : new List<ClashTestModel>();
 
             ClashTests = tests;
-
-            List<KeyValuePair<Guid, string>> options = new List<KeyValuePair<Guid, string>>(tests.Count + 1)
-            {
-                new KeyValuePair<Guid, string>(Guid.Empty, "(По умолчанию: 50 / 100 мм)")
-            };
-            options.AddRange(tests.Select(test => new KeyValuePair<Guid, string>(test.Guid, test.DisplayName)));
-
-            Guid previousTemplateId = SelectedTemplateId;
-            TemplateTestOptions = options;
-            SelectedTemplateId = options.Any(option => option.Key == previousTemplateId)
-                ? previousTemplateId
-                : Guid.Empty;
         }
 
 
@@ -734,21 +702,20 @@ namespace ClashManager
 
             bool forceRerun = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
             bool skipComplete = SkipCompleteTests && !forceRerun;
-            Guid? templateTestId = SelectedTemplateId != Guid.Empty
-                ? SelectedTemplateId
-                : (Guid?)null;
+            string xmlTemplatePath = SelectedXmlTemplate;
 
             PauseSearchPropertiesLoad();
             isUpdatingClashes = true;
             OnPropertyChanged(nameof(CanExportReport));
             try
             {
-                ClashRebuildResult result = ClashDetectHelpers.RebuildClashTests(
-                    document,
-                    clashData,
-                    itemViewModelList,
-                    skipComplete,
-                    templateTestId);
+                ClashRebuildResult result = xmlTemplatePath.Length > 0
+                    ? RunXmlTemplate(document, clashData, xmlTemplatePath)
+                    : ClashDetectHelpers.RebuildClashTests(
+                        document,
+                        clashData,
+                        itemViewModelList,
+                        skipComplete);
 
                 SetReportExported(false);
 
@@ -805,12 +772,14 @@ namespace ClashManager
         private void ReloadXmlTemplates()
         {
             string previous = SelectedXmlTemplate;
-            XmlTemplateFiles = ClashTemplateImporter.GetTemplateFiles()
-                .Select(path => new KeyValuePair<string, string>(path, Path.GetFileNameWithoutExtension(path)))
-                .ToList();
-            SelectedXmlTemplate = XmlTemplateFiles.Any(file => file.Key == previous)
-                ? previous
-                : XmlTemplateFiles.FirstOrDefault().Key;
+            List<KeyValuePair<string, string>> files = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>(string.Empty, "(По умолчанию: 50 / 100 мм)")
+            };
+            files.AddRange(ClashTemplateImporter.GetTemplateFiles()
+                .Select(path => new KeyValuePair<string, string>(path, Path.GetFileNameWithoutExtension(path))));
+            XmlTemplateFiles = files;
+            SelectedXmlTemplate = files.Any(file => file.Key == previous) ? previous : string.Empty;
         }
 
 
@@ -820,49 +789,75 @@ namespace ClashManager
         }
 
 
-        private void ImportTemplate_Click(object sender, RoutedEventArgs args)
+        private void AddTemplate_Click(object sender, RoutedEventArgs args)
         {
-            Document document = activeDocument;
-            string path = SelectedXmlTemplate;
-            if (document == null || isUpdatingClashes || isLoadingModels || isSearching || isExporting)
+            using (OpenFileDialog dialog = new OpenFileDialog { Filter = "XML-шаблон (*.xml)|*.xml", Title = "Добавить шаблон проверок" })
             {
-                return;
-            }
-
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}",
-                    "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                ReloadXmlTemplates();
-                return;
-            }
-
-            try
-            {
-                var (sets, tests, skipped) = ClashTemplateImporter.Import(document, path);
-                ExportStatusText = $"Импортировано из «{Path.GetFileName(path)}»: наборов {sets}, проверок {tests}.";
-                ExportStatusToolTip = path;
-                LogManager.Info(nameof(MainUserControl), $"Imported {sets} set(s) and {tests} test(s) from '{path}', skipped {skipped.Count}.");
-
-                if (skipped.Count > 0)
+                if (dialog.ShowDialog(NavisApplication.Gui.MainWindow) != DialogResult.OK)
                 {
-                    string skippedList = FormatFileListPreview(skipped, 20);
-                    ExportStatusText = ExportStatusText.TrimEnd('.') + $", пропущено {skipped.Count}.";
-                    ExportStatusToolTip = path + Environment.NewLine + skippedList;
-                    MessageBox.Show(NavisApplication.Gui.MainWindow,
-                        $"Импорт завершён. Пропущено (дубль не удалён): {skipped.Count}{Environment.NewLine}{Environment.NewLine}{skippedList}",
-                        "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                try
+                {
+                    System.Xml.Linq.XElement root = System.Xml.Linq.XDocument.Load(dialog.FileName).Root;
+                    if (root == null || !root.Descendants().Any(e => e.Name.LocalName == "clashtest" || e.Name.LocalName == "selectionset"))
+                    {
+                        throw new InvalidOperationException("В файле нет наборов поиска и проверок коллизий.");
+                    }
+
+                    Directory.CreateDirectory(ClashTemplateImporter.TemplatesDirectory);
+                    string target = Path.Combine(ClashTemplateImporter.TemplatesDirectory, Path.GetFileName(dialog.FileName));
+                    if (!string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (File.Exists(target)
+                            && MessageBox.Show(NavisApplication.Gui.MainWindow,
+                                $"Шаблон «{Path.GetFileName(target)}» уже есть в папке шаблонов. Заменить?",
+                                "Добавление шаблона", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                        {
+                            return;
+                        }
+
+                        File.Copy(dialog.FileName, target, true);
+                    }
+
+                    SelectedXmlTemplate = target;
+                    ReloadXmlTemplates();
+                }
+                catch (Exception ex)
+                {
+                    ShowCommandError("Добавление шаблона", ex);
                 }
             }
-            catch (Exception ex)
+        }
+
+
+        /// <summary>Imports the XML template into the document and runs only the tests it brought in.</summary>
+        private ClashRebuildResult RunXmlTemplate(Document document, DocumentClashTests clashData, string path)
+        {
+            if (!File.Exists(path))
             {
-                ShowCommandError("Импорт проверок", ex);
+                ReloadXmlTemplates();
+                throw new FileNotFoundException(
+                    $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}");
             }
-            finally
+
+            ClashTemplateImporter.ImportResult imported = ClashTemplateImporter.Import(document, path);
+            LogManager.Info(nameof(MainUserControl), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{path}', skipped {imported.Skipped.Count}.");
+            if (imported.Skipped.Count > 0)
             {
-                UploadClashTestCollectionView(document);
+                MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    $"Пропущено (дубль не удалён): {imported.Skipped.Count}{Environment.NewLine}{Environment.NewLine}{FormatFileListPreview(imported.Skipped, 20)}",
+                    "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+
+            if (imported.TestNames.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"В шаблоне «{Path.GetFileNameWithoutExtension(path)}» нет проверок для запуска (импортировано наборов: {imported.Sets}).");
+            }
+
+            return ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames);
         }
 
 
