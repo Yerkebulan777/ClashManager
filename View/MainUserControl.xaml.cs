@@ -47,6 +47,7 @@ namespace ClashManager
         {
             InitializeComponent();
             DataContext = this;
+            ReloadXmlTemplates();
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
         }
@@ -162,6 +163,30 @@ namespace ClashManager
             {
                 templateTestOptions = value;
                 OnPropertyChanged(nameof(TemplateTestOptions));
+            }
+        }
+
+
+        private List<KeyValuePair<string, string>> xmlTemplateFiles = new List<KeyValuePair<string, string>>();
+        public List<KeyValuePair<string, string>> XmlTemplateFiles
+        {
+            get => xmlTemplateFiles;
+            set
+            {
+                xmlTemplateFiles = value;
+                OnPropertyChanged(nameof(XmlTemplateFiles));
+            }
+        }
+
+
+        private string selectedXmlTemplate;
+        public string SelectedXmlTemplate
+        {
+            get => selectedXmlTemplate;
+            set
+            {
+                selectedXmlTemplate = value;
+                OnPropertyChanged(nameof(SelectedXmlTemplate));
             }
         }
 
@@ -773,6 +798,60 @@ namespace ClashManager
                 {
                     UploadClashTestCollectionView(activeDocument);
                 }
+            }
+        }
+
+
+        private void ReloadXmlTemplates()
+        {
+            string previous = SelectedXmlTemplate;
+            XmlTemplateFiles = ClashTemplateImporter.GetTemplateFiles()
+                .Select(path => new KeyValuePair<string, string>(path, Path.GetFileNameWithoutExtension(path)))
+                .ToList();
+            SelectedXmlTemplate = XmlTemplateFiles.Any(file => file.Key == previous)
+                ? previous
+                : XmlTemplateFiles.FirstOrDefault().Key;
+        }
+
+
+        private void XmlTemplates_DropDownOpened(object sender, EventArgs args)
+        {
+            ReloadXmlTemplates();
+        }
+
+
+        private void ImportTemplate_Click(object sender, RoutedEventArgs args)
+        {
+            Document document = activeDocument;
+            string path = SelectedXmlTemplate;
+            if (document == null || isUpdatingClashes || isLoadingModels || isSearching || isExporting)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}",
+                    "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ReloadXmlTemplates();
+                return;
+            }
+
+            try
+            {
+                var (sets, tests) = ClashTemplateImporter.Import(document, path);
+                ExportStatusText = $"Импортировано из «{Path.GetFileName(path)}»: наборов {sets}, проверок {tests}.";
+                ExportStatusToolTip = path;
+                LogManager.Info(nameof(MainUserControl), $"Imported {sets} set(s) and {tests} test(s) from '{path}'.");
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Импорт проверок", ex);
+            }
+            finally
+            {
+                UploadClashTestCollectionView(document);
             }
         }
 

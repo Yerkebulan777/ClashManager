@@ -1,0 +1,1982 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+
+<exchange xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://download.autodesk.com/us/navisworks/schemas/nw-exchange-12.0.xsd" units="ft" filename="0671_01_01_S3_OV01_01_M3.nwc" filepath="C:\Users\serikpayeva_a\Downloads">
+  <batchtest name="ClashDetectiveSettings_Средняя_критичность_Navisworks_28062022" internal_name="ClashDetectiveSettings_Средняя_критичность_Navisworks_28062022" units="ft">
+    <clashtests>
+      <clashtest name="АР Перегородки/АР Отделка" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="1" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="1" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Отделка (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="АР Перегородки/АР Полы" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="1" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="АР Полы/АР Отделка" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Отделка (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="АР Стены/АР Отделка" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Отделка (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="АР Стены/АР Перегородки" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="АР Стены/АР Полы" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Вертикальные конструкции/АР Отделка" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Вертикальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Отделка (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Вертикальные конструкции/АР Перегородки" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Вертикальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Вертикальные конструкции/АР Полы" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Вертикальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Вертикальные конструкции/АР Стены" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Вертикальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Горизонтальные конструкции/АР Стены" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Горизонтальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="Ж Горизонтальные конструкции/АР Отделка" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Горизонтальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Отделка (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Горизонтальные конструкции/АР Полы" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Горизонтальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Горизонтальные конструкции/АР Перегородки" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Горизонтальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Фундаменты/АР Перегородки" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Фундаменты (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Фундаменты/АР Полы" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Фундаменты (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+      <clashtest name="КЖ Фундаменты/АР Стены" test_type="hard" status="new" tolerance="0.3280839895" merge_composites="0">
+        <linkage mode="none"/>
+        <left>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/КЖ Фундаменты (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </left>
+        <right>
+          <clashselection selfintersect="0" primtypes="1">
+            <locator>lcop_selection_set_tree/АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)</locator>
+          </clashselection>
+        </right>
+        <rules/>
+      </clashtest>
+    </clashtests>
+    <selectionsets>
+      <selectionset name="АР Стены" guid="e0c45627-2268-4d61-a142-d1500ee09728">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">утепл</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">утепл</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Отделка" guid="03dac878-ab4c-4763-9bd9-39b16901ed04">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Перегородки" guid="685cced8-5dcc-4468-8477-28295a12b8cc">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Полы" guid="6147c486-2ab5-4592-aaf4-707c2ce7e4ea">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Перекрытия</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">пол</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Перекрытия</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">пол</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Фасад" guid="558b59cc-662d-479d-9e0d-050649d72214">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">FC</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="КЖ Вертикальные конструкции" guid="2c47ea49-8f16-411e-857c-53956bcece1b">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Несущие колонны</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">гидроизол</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="КЖ Горизонтальные конструкции" guid="dde2a0f1-ce58-409b-b974-f10e79b45936">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Перекрытия</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">подготовк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Каркас несущий</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">плита</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Каркас несущий</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">лест</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="КЖ Фундаменты" guid="bd2228a9-8b6b-4fab-9e60-c2e20780f37c">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Фундамент несущей конструкции</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">подготовк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">приямок</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Type">Тип в приложении Revit</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1010109">Группа модели</name>
+              </property>
+              <value>
+                <data type="wstring">Сваи</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фундамент</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">приямок</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">подготовк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Type">Тип в приложении Revit</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1010109">Группа модели</name>
+              </property>
+              <value>
+                <data type="wstring">Сваи</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Воздуховоды" guid="e8f83777-112c-484e-8c25-b51862ef0005">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="contains" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">воздух</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Трубы" guid="6d4b7030-397f-4d1a-a7f3-c707fa850964">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="equals" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Соединительные детали трубопроводов</data>
+              </value>
+            </condition>
+            <condition test="greater_equal" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1140284">Максимальный размер</name>
+              </property>
+              <value>
+                <data type="linear">0.328084</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Трубы</data>
+              </value>
+            </condition>
+            <condition test="greater_equal" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1140212">Внутренний диаметр</name>
+              </property>
+              <value>
+                <data type="linear">0.328084</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Гибкие трубы</data>
+              </value>
+            </condition>
+            <condition test="greater_equal" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1140212">Внутренний диаметр</name>
+              </property>
+              <value>
+                <data type="linear">0.328084</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Оборудование и Арматура трубопроводов" guid="68da5ac7-076c-4717-b5d6-312327f6fdf5">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="equals" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Сантехнические приборы</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Арматура трубопроводов</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Оборудование</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="26">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">OV</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Оборудование</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="26">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">VK</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Электрика" guid="82e19406-253d-402a-a80b-ee85ee0cb6c3">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">EOM</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">EM</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">SS</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">PS</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">EL</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Стены (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="0e9f715b-783c-41e2-8a44-376301e0f613">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">утепл</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">утепл</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Отделка (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="e339e845-1ef7-4b6e-9a60-5a1325ed76fb">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">отделк</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Перегородки (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="be9de4c8-7513-44f2-9674-b89d55dc9a18">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">перегородк</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Полы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="190c329d-a4a3-4a7c-ac03-d372ad710b7d">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Перекрытия</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">пол</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Перекрытия</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">пол</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="АР Фасад (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="81c8c5aa-c5fc-470f-be2a-74c4e09b22bd">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AR</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">AS</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">FC</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фасад</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="КЖ Вертикальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="d57d3914-a4f5-4176-8c38-0838c4fdf041">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Несущие колонны</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Стены</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">гидроизол</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="КЖ Горизонтальные конструкции (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="66bf2c73-9f35-45c5-9b0c-19b931d0d805">
+        <findspec mode="all" disjoint="0">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Перекрытия</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">подготовк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Каркас несущий</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">плита</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Каркас несущий</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">лест</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="КЖ Фундаменты (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="f3a387d0-e6ac-45db-92ec-a3f7a17960b5">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Фундамент несущей конструкции</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">подготовк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">приямок</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Type">Тип в приложении Revit</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1010109">Группа модели</name>
+              </property>
+              <value>
+                <data type="wstring">Сваи</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">KJ</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="10">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">фундамент</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">приямок</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementName">Имя</name>
+              </property>
+              <value>
+                <data type="wstring">подготовк</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="42">
+              <category>
+                <name internal="LcRevitData_Type">Тип в приложении Revit</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1010109">Группа модели</name>
+              </property>
+              <value>
+                <data type="wstring">Сваи</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Воздуховоды (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="20840d4d-d664-43b7-9ab7-28bb85f45842">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="contains" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">воздух</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Трубы (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="0c14687e-9194-4655-bae2-320939891227">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="equals" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Соединительные детали трубопроводов</data>
+              </value>
+            </condition>
+            <condition test="greater_equal" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1140284">Максимальный размер</name>
+              </property>
+              <value>
+                <data type="linear">0.328084</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Трубы</data>
+              </value>
+            </condition>
+            <condition test="greater_equal" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1140212">Внутренний диаметр</name>
+              </property>
+              <value>
+                <data type="linear">0.328084</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Гибкие трубы</data>
+              </value>
+            </condition>
+            <condition test="greater_equal" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="lcldrevit_parameter_-1140212">Внутренний диаметр</name>
+              </property>
+              <value>
+                <data type="linear">0.328084</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Оборудование и Арматура трубопроводов (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="2d621ea6-7a2c-490e-9c6b-ada834f6e615">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="equals" flags="26">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Сантехнические приборы</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Арматура трубопроводов</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Оборудование</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="26">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">OV</data>
+              </value>
+            </condition>
+            <condition test="equals" flags="90">
+              <category>
+                <name internal="LcRevitData_Element">Объект</name>
+              </category>
+              <property>
+                <name internal="LcRevitPropertyElementCategory">Категория</name>
+              </property>
+              <value>
+                <data type="wstring">Оборудование</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="26">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">VK</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+      <selectionset name="MEP Электрика (ClashDetectiveSettings_Средняя_критичность_Navisworks_10022022.xml)" guid="7cf1cf44-2901-4ce3-921f-3db4f6119d4d">
+        <findspec mode="all" disjoint="1">
+          <conditions>
+            <condition test="contains" flags="10">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">EOM</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">EM</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">SS</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">PS</data>
+              </value>
+            </condition>
+            <condition test="contains" flags="74">
+              <property>
+                <name internal="LcOaNodeSourceFile">Файл источника</name>
+              </property>
+              <value>
+                <data type="wstring">EL</data>
+              </value>
+            </condition>
+          </conditions>
+          <locator>/</locator>
+        </findspec>
+      </selectionset>
+    </selectionsets>
+  </batchtest>
+</exchange>

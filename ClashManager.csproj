@@ -18,6 +18,7 @@
     <Reference Include="Autodesk.Navisworks.Clash" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll" Private="false" />
     <PackageReference Include="ClosedXML" Version="0.104.1" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+    <None Include="Templates\*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="VerifyNavisworks2026Sdk" BeforeTargets="ResolveReferences">
@@ -31,12 +32,16 @@
     <ItemGroup>
       <BundleOutputFiles Include="$(TargetDir)*.dll;$(TargetDir)*.pdb"
                          Exclude="$(TargetDir)Autodesk.Navisworks.*.dll" />
+      <TemplateFiles Include="$(MSBuildProjectDirectory)\Templates\*.xml" />
     </ItemGroup>
     <Copy SourceFiles="$(MSBuildProjectDirectory)\PackageContents.xml"
           DestinationFiles="$(NavisworksBundleDir)\PackageContents.xml"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(BundleOutputFiles)"
           DestinationFolder="$(NavisworksBundleDir)\Contents\v23"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(TemplateFiles)"
+          DestinationFolder="$(NavisworksBundleDir)\Contents\v23\Templates"
           SkipUnchangedFiles="true" />
   </Target>
 </Project>
