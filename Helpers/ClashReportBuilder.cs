@@ -18,17 +18,7 @@ namespace ClashManager.Helpers
             (PropertyCategoryNames.MicrostationElementId, DataPropertyNames.MicrostationElementIdValue, "Element ID")
         };
 
-        public static ClashReportData Build(Document doc)
-        {
-            return Build(doc, true);
-        }
-
-        public static ClashReportData BuildSummary(Document doc)
-        {
-            return Build(doc, false);
-        }
-
-        private static ClashReportData Build(Document doc, bool includeEntries)
+        public static ClashReportData Build(Document doc, bool includeEntries = true)
         {
             if (doc == null)
             {
@@ -45,11 +35,7 @@ namespace ClashManager.Helpers
             Units docUnits = doc.Units;
             string unitsLabel = GetUnitsLabel(docUnits);
             double toMm = UnitConversion.ScaleFactor(docUnits, Units.Millimeters);
-            GridSystem gridSystem = includeEntries ? doc.Grids?.ActiveSystem : null;
-            if (gridSystem != null && gridSystem.IsDisposed)
-            {
-                gridSystem = null;
-            }
+            GridSystem gridSystem = doc.Grids?.ActiveSystem;
 
             List<ClashReportTest> tests = new List<ClashReportTest>();
             DocumentClashTests clashData = doc.GetClash()?.TestsData;
@@ -76,7 +62,7 @@ namespace ClashManager.Helpers
 
         private static ClashReportTest BuildTest(ClashTest test, double toMm, GridSystem gridSystem, bool includeEntries)
         {
-            List<ClashReportEntry> entries = includeEntries ? new List<ClashReportEntry>() : null;
+            List<ClashReportEntry> entries = new List<ClashReportEntry>();
             int[] counts = new int[5];
 
             if (test.Children != null)
@@ -90,7 +76,7 @@ namespace ClashManager.Helpers
 
                     if (child is ClashResultGroup group)
                     {
-                        List<ClashReportResult> groupResults = includeEntries ? new List<ClashReportResult>() : null;
+                        List<ClashReportResult> groupResults = new List<ClashReportResult>();
                         foreach (ClashResult subResult in ClashDetectHelpers.EnumerateClashResults(group))
                         {
                             if (subResult == null || subResult.IsDisposed)
@@ -98,15 +84,10 @@ namespace ClashManager.Helpers
                                 continue;
                             }
 
+                            counts[(int)MapStatus(subResult.Status)]++;
                             if (includeEntries)
                             {
-                                ClashReportResult built = BuildResult(subResult, group.DisplayName, gridSystem);
-                                groupResults.Add(built);
-                                counts[(int)built.Status]++;
-                            }
-                            else
-                            {
-                                counts[(int)MapStatus(subResult.Status)]++;
+                                groupResults.Add(BuildResult(subResult, group.DisplayName, gridSystem));
                             }
                         }
 
@@ -157,15 +138,10 @@ namespace ClashManager.Helpers
                     }
                     else if (child is ClashResult result)
                     {
+                        counts[(int)MapStatus(result.Status)]++;
                         if (includeEntries)
                         {
-                            ClashReportResult built = BuildResult(result, null, gridSystem);
-                            entries.Add(built);
-                            counts[(int)built.Status]++;
-                        }
-                        else
-                        {
-                            counts[(int)MapStatus(result.Status)]++;
+                            entries.Add(BuildResult(result, null, gridSystem));
                         }
                     }
                 }
@@ -179,9 +155,9 @@ namespace ClashManager.Helpers
                 test.Status.ToString().ToLowerInvariant(),
                 test.Tolerance,
                 test.Tolerance * toMm,
-                includeEntries && test.MergeComposites,
-                includeEntries && test.SelectionA != null && test.SelectionA.SelfIntersect,
-                includeEntries && test.SelectionB != null && test.SelectionB.SelfIntersect,
+                test.MergeComposites,
+                test.SelectionA != null && test.SelectionA.SelfIntersect,
+                test.SelectionB != null && test.SelectionB.SelfIntersect,
                 test.LastRun,
                 counts.Sum(),
                 counts[(int)ClashItemStatus.New],
@@ -189,7 +165,7 @@ namespace ClashManager.Helpers
                 counts[(int)ClashItemStatus.Reviewed],
                 counts[(int)ClashItemStatus.Approved],
                 counts[(int)ClashItemStatus.Resolved],
-                entries ?? (IReadOnlyList<ClashReportEntry>)Array.Empty<ClashReportEntry>());
+                entries);
         }
 
         private static ClashReportResult BuildResult(ClashResult result, string parentGroupName, GridSystem gridSystem)

@@ -35,8 +35,7 @@ namespace ClashManager.Helpers
             }
 
             ClashReportFileWriter.EnsureDirectory(filePath);
-            using (FileStream stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+            using (StreamWriter writer = new StreamWriter(filePath, false, Utf8NoBom))
             {
                 Transform(report, null, writer);
             }
@@ -84,8 +83,7 @@ namespace ClashManager.Helpers
                     new[] { test });
 
                 string outputPath = Path.Combine(targetDirectory, safeStem + DefaultExtension);
-                using (FileStream stream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+                using (StreamWriter writer = new StreamWriter(outputPath, false, Utf8NoBom))
                 {
                     Transform(singleTestReport, logoHref, writer);
                 }
@@ -117,11 +115,6 @@ namespace ClashManager.Helpers
 
         private static void Transform(ClashReportData report, string logoHref, TextWriter writer)
         {
-            if (report == null)
-            {
-                throw new ArgumentNullException(nameof(report));
-            }
-
             XDocument document = XmlClashReportExporter.BuildTabularHtmlDocument(report, logoHref);
             using (XmlReader reader = document.CreateReader())
             {

@@ -251,7 +251,7 @@ namespace ClashManager.Helpers
                     return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
                 }
 
-                ClashReportData report = ClashReportBuilder.BuildSummary(doc);
+                ClashReportData report = ClashReportBuilder.Build(doc, includeEntries: false);
                 return ExportAllToTargets(
                     report,
                     directoryPath,
