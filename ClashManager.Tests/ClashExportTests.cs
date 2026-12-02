@@ -969,6 +969,7 @@ namespace ClashManager.Tests
                 out string baseFileName,
                 out string htmlDirectoryPath,
                 out string xmlDirectoryPath,
+                out string imagesDirectoryPath,
                 out string error);
 
             Assert.True(resolved);
@@ -976,6 +977,7 @@ namespace ClashManager.Tests
             Assert.Equal(expectedBaseName, baseFileName);
             Assert.Equal(expectedHtmlDirectory, htmlDirectoryPath);
             Assert.Equal(expectedXmlDirectory, xmlDirectoryPath);
+            Assert.Equal(Path.Combine(expectedDirectory, "Model Images"), imagesDirectoryPath);
             Assert.Null(error);
         }
 
@@ -1034,6 +1036,31 @@ namespace ClashManager.Tests
             Assert.True(File.Exists(xlsxPath));
             Assert.False(Directory.Exists(Path.Combine(_tempDir, "NoTestsDoc HTML Reports")));
             Assert.False(Directory.Exists(Path.Combine(_tempDir, "NoTestsDoc XML Reports")));
+        }
+
+        [Fact]
+        public void ExportAllNextToDocument_SkipsTestsWithoutClashesForHtmlXmlAndExportsExcelFirst()
+        {
+            ClashReportTest emptyTest = new ClashReportTest(
+                "Empty", "По пересечению", "hard", "ОК", "complete", 0.05, 50.0, false, false, false, null,
+                0, 0, 0, 0, 0, 0, Array.Empty<ClashReportEntry>());
+            ClashReportData report = new ClashReportData(
+                "MixedDoc", "MixedDoc.nwf", "m", new DateTime(2026, 12, 1, 12, 0, 0),
+                new[] { emptyTest, CreateMinimalTest("WithClash") });
+
+            ClashReportBatchExportResult result = ExportHelpers.ExportAllNextToDocument(report, Path.Combine(_tempDir, "MixedDoc.nwf"));
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(Path.Combine(_tempDir, "MixedDoc Total ClashData.xlsx"), result.SavedFiles[0]);
+            Assert.Equal(3, result.SavedFiles.Count);
+            Assert.True(File.Exists(Path.Combine(_tempDir, "MixedDoc HTML Reports", "WithClash.html")));
+            Assert.True(File.Exists(Path.Combine(_tempDir, "MixedDoc XML Reports", "WithClash.xml")));
+            Assert.False(File.Exists(Path.Combine(_tempDir, "MixedDoc HTML Reports", "Empty.html")));
+            Assert.False(File.Exists(Path.Combine(_tempDir, "MixedDoc XML Reports", "Empty.xml")));
+            using (XLWorkbook wb = new XLWorkbook(result.SavedFiles[0]))
+            {
+                Assert.Contains(wb.Worksheet("Коллизии").Column(1).CellsUsed(), cell => cell.GetString() == "Empty");
+            }
         }
 
         [Fact]

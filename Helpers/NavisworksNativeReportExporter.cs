@@ -7,6 +7,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ClashManager.Helpers
 {
@@ -17,47 +19,46 @@ namespace ClashManager.Helpers
     {
         private delegate void NameGetter(int index, out string name);
 
-        private static readonly string[] AllSeparateDriverInternalNames = { "Clash_ReportDriver_AllSeparate" };
+        private static readonly string[] CurrentTestDriverInternalNames = { "Clash_ReportDriver_CurrentTest" };
         private static readonly string[] TabularHtmlFormatterInternalNames =
         {
-            "lcodpclash_report_html_tabular",
             "Clash_ReportFormat_HTMLTabular",
+            "lcodpclash_report_html_tabular",
             "lcclash_report_html_tabular"
         };
+        private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
         private static readonly string[] XmlFormatterInternalNames =
         {
-            "lcclash_report_xml",
             "Clash_ReportFormat_XML",
+            "lcclash_report_xml",
             "lcodpclash_report_xml",
             "xml"
         };
 
         private sealed class HeadlessClashGuiProxy : LcClClashGUIProxy
         {
-            private readonly string _targetDirectory;
-            private readonly string _defaultExtension;
+            private readonly string _workDirectory;
+            private readonly string _extension;
             private readonly List<string> _errors = new List<string>();
 
-            public HeadlessClashGuiProxy(string targetDirectory, string defaultExtension)
+            public HeadlessClashGuiProxy(string workDirectory, string extension)
             {
-                _targetDirectory = targetDirectory;
-                _defaultExtension = defaultExtension;
+                _workDirectory = workDirectory;
+                _extension = extension;
             }
 
             public IReadOnlyList<string> Errors => _errors;
 
             public override bool PromptForFolder(string title, string startFolder, out string out_folder)
             {
-                out_folder = _targetDirectory;
+                out_folder = _workDirectory;
                 return true;
             }
 
             public override bool PromptForFilename(string extension, string suggestedName, string filter, out string out_filename)
             {
-                string ext = string.IsNullOrWhiteSpace(extension)
-                    ? _defaultExtension
-                    : (extension.StartsWith(".", StringComparison.Ordinal) ? extension : "." + extension);
-                out_filename = Path.Combine(_targetDirectory, ClashReportFileWriter.SanitizeFileName(suggestedName, null, "ClashReport") + ext);
+                // Short ASCII name in %TEMP%: the native writer never sees long, network or non-ASCII target paths.
+                out_filename = Path.Combine(_workDirectory, "report" + _extension);
                 return true;
             }
 
@@ -70,61 +71,32 @@ namespace ClashManager.Helpers
             }
         }
 
-        internal static IReadOnlyList<string> ExportSeparateTabularHtml(
+        /// <summary>
+        /// Writes one tabular HTML and one XML report per test via the "Current test" driver.
+        /// Each report is rendered into its own %TEMP% folder and then moved to the target; images go to
+        /// the shared imagesDirectory\&lt;test&gt; folder that both formats link to.
+        /// A failing test never stops the others: its error is added to <paramref name="errors"/>.
+        /// </summary>
+        internal static void ExportSeparateHtmlAndXml(
             Document doc,
-            string targetDirectory,
-            IReadOnlyList<ClashReportTest> tests)
-        {
-            return ExportSeparateCore(
-                doc,
-                targetDirectory,
-                tests,
-                ".html",
-                TabularHtmlFormatterInternalNames,
-                name => name.IndexOf("html", StringComparison.OrdinalIgnoreCase) >= 0
-                    && (name.IndexOf("tabular", StringComparison.OrdinalIgnoreCase) >= 0
-                        || name.IndexOf("таблич", StringComparison.OrdinalIgnoreCase) >= 0),
-                "В Navisworks не найден форматтер «HTML (Табличное представление)».",
-                enableAllReportFields: false);
-        }
-
-        internal static IReadOnlyList<string> ExportSeparateXml(
-            Document doc,
-            string targetDirectory,
-            IReadOnlyList<ClashReportTest> tests)
-        {
-            return ExportSeparateCore(
-                doc,
-                targetDirectory,
-                tests,
-                ".xml",
-                XmlFormatterInternalNames,
-                name => string.Equals(name.Trim(), "XML", StringComparison.OrdinalIgnoreCase),
-                "В Navisworks не найден форматтер «XML».",
-                enableAllReportFields: true);
-        }
-
-        private static IReadOnlyList<string> ExportSeparateCore(
-            Document doc,
-            string targetDirectory,
+            string htmlDirectory,
+            string xmlDirectory,
+            string imagesDirectory,
             IReadOnlyList<ClashReportTest> tests,
-            string fileExtension,
-            string[] formatterInternalNames,
-            Func<string, bool> formatterDisplayFallback,
-            string formatterNotFoundMessage,
-            bool enableAllReportFields)
+            List<string> savedFiles,
+            List<string> errors)
         {
             if (doc == null || doc.IsDisposed)
             {
                 throw new ArgumentException("Нет активного документа Navisworks.", nameof(doc));
             }
 
-            if (string.IsNullOrWhiteSpace(targetDirectory))
+            DocumentClashTests clashData = doc.GetClash()?.TestsData;
+            if (clashData == null)
             {
-                throw new ArgumentException("Папка для отчётов не задана.", nameof(targetDirectory));
+                return;
             }
 
-            doc.GetClash();
             if (!LcClClashReport.IsInitialised())
             {
                 LcClClashReport.Initialise();
@@ -135,42 +107,55 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException("Navisworks не готов к экспорту отчёта о коллизиях.");
             }
 
-            Directory.CreateDirectory(targetDirectory);
+            if (!ClashCurrentIssue.IsInitialised())
+            {
+                ClashCurrentIssue.Initialise();
+            }
 
-            Dictionary<string, (DateTime LastWriteTimeUtc, long Length)> beforeSnapshots = CaptureFileSnapshots(targetDirectory, "*" + fileExtension);
+            Dictionary<string, ClashTest> clashTestsByName = new Dictionary<string, ClashTest>(StringComparer.Ordinal);
+            foreach (ClashTest clashTest in clashData.Tests.OfType<ClashTest>())
+            {
+                string name = clashTest?.DisplayName ?? string.Empty;
+                if (clashTest != null && !clashTest.IsDisposed && !clashTestsByName.ContainsKey(name))
+                {
+                    clashTestsByName.Add(name, clashTest);
+                }
+            }
+
+            int driverIndex = FindNamedIndex(
+                LcClClashReport.NumReportDrivers(),
+                LcClClashReport.GetReportDriverInternalName,
+                LcClClashReport.GetReportDriverName,
+                CurrentTestDriverInternalNames,
+                name => name.IndexOf("current", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("текущ", StringComparison.OrdinalIgnoreCase) >= 0,
+                "В Navisworks не найден режим отчёта «Текущий тест».",
+                out string driverDescription);
+            int htmlFormatterIndex = FindFormatter(
+                TabularHtmlFormatterInternalNames,
+                name => name.IndexOf("html", StringComparison.OrdinalIgnoreCase) >= 0
+                    && (name.IndexOf("tabular", StringComparison.OrdinalIgnoreCase) >= 0
+                        || name.IndexOf("таблич", StringComparison.OrdinalIgnoreCase) >= 0),
+                "В Navisworks не найден форматтер «HTML (Табличное представление)».",
+                out string htmlFormatterDescription);
+            int xmlFormatterIndex = FindFormatter(
+                XmlFormatterInternalNames,
+                name => string.Equals(name.Trim(), "XML", StringComparison.OrdinalIgnoreCase),
+                "В Navisworks не найден форматтер «XML».",
+                out string xmlFormatterDescription);
 
             int originalDriver = LcClClashReport.GetCurrentReportDriver();
             int originalFormatter = LcClClashReport.GetCurrentReportFormatter();
             bool originalFilterMode = LcClClashReport.GetCurrentFilterMode();
             int originalGroupMode = LcClClashReport.GetCurrentGroupMode();
+            ClashTest originalCurrentTest = ClashCurrentIssue.CurrentTest;
             List<bool> originalStatusFlags = null;
             List<bool> originalReportFields = null;
 
             try
             {
-                int driverIndex = FindNamedIndex(
-                    LcClClashReport.NumReportDrivers(),
-                    LcClClashReport.GetReportDriverInternalName,
-                    LcClClashReport.GetReportDriverName,
-                    AllSeparateDriverInternalNames,
-                    name => name.IndexOf("separate", StringComparison.OrdinalIgnoreCase) >= 0
-                        || name.IndexOf("разд", StringComparison.OrdinalIgnoreCase) >= 0,
-                    "В Navisworks не найден режим отчёта «Все тесты (раздельно)».",
-                    out string driverDescription);
                 LcClClashReport.SetCurrentReportDriver(driverIndex);
-
-                int formatterIndex = FindNamedIndex(
-                    LcClClashReport.NumReportFormatters(),
-                    LcClClashReport.GetReportFormatterInternalName,
-                    LcClClashReport.GetReportFormatterName,
-                    formatterInternalNames,
-                    formatterDisplayFallback,
-                    formatterNotFoundMessage,
-                    out string formatterDescription);
-                LcClClashReport.SetCurrentReportFormatter(formatterIndex);
-
                 LcClClashReport.SetCurrentFilterMode(false);
-
                 int? everythingGroupModeIndex = FindEverythingGroupModeIndex();
                 if (everythingGroupModeIndex.HasValue)
                 {
@@ -183,30 +168,27 @@ namespace ClashManager.Helpers
                     flag => flag.GetEnabled(),
                     (flag, enabled) => flag.SetEnabled(enabled));
 
-                if (enableAllReportFields)
-                {
-                    originalReportFields = CaptureAndEnableAll(
-                        LcClClashReport.NumReportFields(),
-                        LcClClashReport.GetReportField,
-                        field => field.GetEnabled(),
-                        (field, enabled) => field.SetEnabled(enabled));
-                }
-
                 LogManager.Info(
                     nameof(NavisworksNativeReportExporter),
-                    $"Writing native Navisworks {fileExtension} reports to '{targetDirectory}' (driver: {driverDescription}, formatter: {formatterDescription}, allFields: {enableAllReportFields}).");
+                    $"Writing {tests.Count} native clash report(s) per format via %TEMP% (driver: {driverDescription}, html: {htmlFormatterDescription}, xml: {xmlFormatterDescription}).");
 
-                using (HeadlessClashGuiProxy guiProxy = new HeadlessClashGuiProxy(targetDirectory, fileExtension))
+                // HTML keeps the user's report fields; XML is written afterwards with every field enabled.
+                // Images are re-rendered for every exported test, so stale ones (removed or now-empty tests) go first.
+                if (Directory.Exists(imagesDirectory))
                 {
-                    bool written = LcClClashReport.WriteReport(doc.State, guiProxy, null, string.Empty);
-                    if (!written || guiProxy.Errors.Count > 0)
-                    {
-                        string details = guiProxy.Errors.Count > 0
-                            ? string.Join("; ", guiProxy.Errors)
-                            : $"Navisworks вернул false при записи {fileExtension}-отчёта.";
-                        throw new InvalidOperationException(details);
-                    }
+                    Directory.Delete(imagesDirectory, true);
                 }
+
+                LcClClashReport.SetCurrentReportFormatter(htmlFormatterIndex);
+                ExportPass(doc, ClashExportFormat.Html, htmlDirectory, imagesDirectory, tests, clashTestsByName, savedFiles, errors);
+
+                originalReportFields = CaptureAndEnableAll(
+                    LcClClashReport.NumReportFields(),
+                    LcClClashReport.GetReportField,
+                    field => field.GetEnabled(),
+                    (field, enabled) => field.SetEnabled(enabled));
+                LcClClashReport.SetCurrentReportFormatter(xmlFormatterIndex);
+                ExportPass(doc, ClashExportFormat.Xml, xmlDirectory, imagesDirectory, tests, clashTestsByName, savedFiles, errors);
             }
             finally
             {
@@ -236,18 +218,180 @@ namespace ClashManager.Helpers
                 TryRestore(() => LcClClashReport.SetCurrentFilterMode(originalFilterMode), "filter mode");
                 TryRestore(() => LcClClashReport.SetCurrentReportFormatter(originalFormatter), "formatter");
                 TryRestore(() => LcClClashReport.SetCurrentReportDriver(originalDriver), "driver");
+                TryRestore(
+                    () =>
+                    {
+                        if (originalCurrentTest != null && !originalCurrentTest.IsDisposed)
+                        {
+                            ClashCurrentIssue.CurrentTest = originalCurrentTest;
+                        }
+                        else
+                        {
+                            ClashCurrentIssue.ClearCurrentTest();
+                        }
+                    },
+                    "current test");
             }
+        }
 
-            IReadOnlyList<string> savedFiles = CollectGeneratedFiles(targetDirectory, fileExtension, beforeSnapshots, tests);
-            if (tests != null && tests.Count > 0 && savedFiles.Count == 0)
+        private static int FindFormatter(string[] internalNames, Func<string, bool> displayFallback, string notFoundMessage, out string description)
+        {
+            return FindNamedIndex(
+                LcClClashReport.NumReportFormatters(),
+                LcClClashReport.GetReportFormatterInternalName,
+                LcClClashReport.GetReportFormatterName,
+                internalNames,
+                displayFallback,
+                notFoundMessage,
+                out description);
+        }
+
+        private static void ExportPass(
+            Document doc,
+            ClashExportFormat format,
+            string targetDirectory,
+            string imagesDirectory,
+            IReadOnlyList<ClashReportTest> tests,
+            IReadOnlyDictionary<string, ClashTest> clashTestsByName,
+            List<string> savedFiles,
+            List<string> errors)
+        {
+            string extension = "." + format.ToString().ToLowerInvariant();
+            HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ClashReportTest test in tests)
             {
-                throw new InvalidOperationException($"Navisworks не создал ни одного {fileExtension}-отчёта в папке '{targetDirectory}'.");
+                // Same sanitize sequence in both passes, so the HTML and XML of a test share one image folder.
+                string stem = ClashReportFileWriter.SanitizeFileName(test.Name, usedNames);
+                try
+                {
+                    if (!clashTestsByName.TryGetValue(test.Name, out ClashTest clashTest))
+                    {
+                        throw new InvalidOperationException("тест не найден в документе.");
+                    }
+
+                    ClashCurrentIssue.CurrentTest = clashTest;
+                    string savedFile = ExportSingleReport(doc, extension, targetDirectory, imagesDirectory, stem);
+                    savedFiles.Add(savedFile);
+                    LogManager.Info(nameof(NavisworksNativeReportExporter), $"Exported {format} clash report to '{savedFile}'.");
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Error(nameof(NavisworksNativeReportExporter), $"Failed to export {format} clash report for test '{test.Name}'.", ex);
+                    errors.Add($"{format} «{test.Name}»: {ex.Message}");
+                }
+            }
+        }
+
+        private static string ExportSingleReport(Document doc, string extension, string targetDirectory, string imagesDirectory, string stem)
+        {
+            string workDirectory = Path.Combine(Path.GetTempPath(), "ClashManager", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(workDirectory);
+            try
+            {
+                using (HeadlessClashGuiProxy guiProxy = new HeadlessClashGuiProxy(workDirectory, extension))
+                {
+                    bool written = LcClClashReport.WriteReport(doc.State, guiProxy, null, string.Empty);
+                    if (!written || guiProxy.Errors.Count > 0)
+                    {
+                        throw new InvalidOperationException(guiProxy.Errors.Count > 0
+                            ? string.Join("; ", guiProxy.Errors)
+                            : $"Navisworks вернул false при записи {extension}-отчёта.");
+                    }
+                }
+
+                List<string> files = Directory.EnumerateFiles(workDirectory, "*", SearchOption.AllDirectories).ToList();
+                string reportFile = files.FirstOrDefault(path =>
+                        string.Equals(Path.GetDirectoryName(path), workDirectory, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"Navisworks не создал {extension}-отчёт.");
+                files.Remove(reportFile);
+
+                string targetFile = Path.Combine(targetDirectory, stem + extension);
+                if (files.Count == 0)
+                {
+                    MoveOverwrite(reportFile, targetFile);
+                }
+                else
+                {
+                    // Report dirs and the images dir are siblings, so links are "../<Images>/<test>/<file>".
+                    string linkPrefix = "../" + Path.GetFileName(imagesDirectory) + "/" + stem + "/";
+                    WriteRelinkedReport(reportFile, targetFile, workDirectory, files, Path.Combine(imagesDirectory, stem), linkPrefix);
+                }
+
+                return targetFile;
+            }
+            finally
+            {
+                TryRestore(() => Directory.Delete(workDirectory, true), "report temp folder");
+            }
+        }
+
+        /// <summary>
+        /// Moves rendered images into the shared per-test folder and writes the report to
+        /// <paramref name="targetFile"/> with every quoted reference to them (relative or absolute,
+        /// either slash style) rewritten in one pass, keeping the report's original encoding.
+        /// </summary>
+        private static void WriteRelinkedReport(string reportFile, string targetFile, string workDirectory, IReadOnlyList<string> assets, string testImagesDirectory, string linkPrefix)
+        {
+            Dictionary<string, string> links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Directory.CreateDirectory(testImagesDirectory);
+            foreach (string asset in assets)
+            {
+                string fileName = Path.GetFileName(asset);
+                string target = Path.Combine(testImagesDirectory, fileName);
+                File.Delete(target);
+                File.Move(asset, target);
+
+                string relative = asset.Substring(workDirectory.Length).TrimStart('\\', '/');
+                foreach (string oldLink in new[] { asset, relative })
+                {
+                    links[oldLink] = linkPrefix + fileName;
+                    links[oldLink.Replace('\\', '/')] = linkPrefix + fileName;
+                }
             }
 
-            LogManager.Info(
-                nameof(NavisworksNativeReportExporter),
-                $"Generated {savedFiles.Count} native {fileExtension} clash report file(s) in '{targetDirectory}'.");
-            return savedFiles;
+            byte[] bytes = File.ReadAllBytes(reportFile);
+            Encoding encoding = DetectEncoding(bytes, out int preambleLength);
+            string text = encoding.GetString(bytes, preambleLength, bytes.Length - preambleLength);
+            text = QuotedValuePattern.Replace(
+                text,
+                match => links.TryGetValue(match.Groups["v"].Value, out string newLink)
+                    ? match.Groups["q"].Value + newLink + match.Groups["q"].Value
+                    : match.Value);
+
+            ClashReportFileWriter.EnsureDirectory(targetFile);
+            File.WriteAllText(targetFile, text, encoding);
+        }
+
+        private static Encoding DetectEncoding(byte[] bytes, out int preambleLength)
+        {
+            foreach (Encoding withBom in new Encoding[] { new UTF8Encoding(true), new UnicodeEncoding(false, true), new UnicodeEncoding(true, true) })
+            {
+                byte[] preamble = withBom.GetPreamble();
+                if (bytes.Length >= preamble.Length && bytes.Take(preamble.Length).SequenceEqual(preamble))
+                {
+                    preambleLength = preamble.Length;
+                    return withBom;
+                }
+            }
+
+            preambleLength = 0;
+            try
+            {
+                new UTF8Encoding(false, true).GetCharCount(bytes);
+                return new UTF8Encoding(false);
+            }
+            catch (DecoderFallbackException)
+            {
+                return Encoding.Default;
+            }
+        }
+
+        private static void MoveOverwrite(string source, string target)
+        {
+            ClashReportFileWriter.EnsureDirectory(target);
+            File.Delete(target);
+            File.Move(source, target);
         }
 
         private static int FindNamedIndex(
@@ -357,60 +501,6 @@ namespace ClashManager.Helpers
             {
                 LogManager.Debug(nameof(NavisworksNativeReportExporter), $"Failed to restore {label}: {ex.Message}");
             }
-        }
-
-        private static Dictionary<string, (DateTime LastWriteTimeUtc, long Length)> CaptureFileSnapshots(string targetDirectory, string searchPattern)
-        {
-            Dictionary<string, (DateTime LastWriteTimeUtc, long Length)> snapshots =
-                new Dictionary<string, (DateTime LastWriteTimeUtc, long Length)>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (string filePath in Directory.EnumerateFiles(targetDirectory, searchPattern, SearchOption.TopDirectoryOnly))
-            {
-                FileInfo info = new FileInfo(filePath);
-                snapshots[filePath] = (info.LastWriteTimeUtc, info.Length);
-            }
-
-            return snapshots;
-        }
-
-        private static IReadOnlyList<string> CollectGeneratedFiles(
-            string targetDirectory,
-            string fileExtension,
-            IReadOnlyDictionary<string, (DateTime LastWriteTimeUtc, long Length)> beforeSnapshots,
-            IReadOnlyList<ClashReportTest> tests)
-        {
-            List<string> updatedFiles = Directory
-                .EnumerateFiles(targetDirectory, "*" + fileExtension, SearchOption.TopDirectoryOnly)
-                .Where(path =>
-                {
-                    FileInfo info = new FileInfo(path);
-                    return !beforeSnapshots.TryGetValue(path, out (DateTime LastWriteTimeUtc, long Length) previous)
-                        || info.LastWriteTimeUtc > previous.LastWriteTimeUtc
-                        || info.Length != previous.Length;
-                })
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            if (updatedFiles.Count > 0 || tests == null || tests.Count == 0)
-            {
-                return updatedFiles;
-            }
-
-            HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            List<string> expectedExisting = new List<string>();
-            foreach (ClashReportTest test in tests)
-            {
-                string safeStem = ClashReportFileWriter.SanitizeFileName(test?.Name, usedNames);
-                string candidate = Path.Combine(targetDirectory, safeStem + fileExtension);
-                if (File.Exists(candidate))
-                {
-                    expectedExisting.Add(candidate);
-                }
-            }
-
-            return expectedExisting
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .ToList();
         }
     }
 }
