@@ -1,8 +1,7 @@
-﻿using ClashManager.Logging;
+using ClashManager.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Windows.Forms;
 using System.Xml.Serialization;
 
 
@@ -10,6 +9,7 @@ namespace ClashManager.Helpers
 {
     public static class XmlHelper
     {
+        // Throws when the file is unreadable; the caller decides how to report it.
         public static List<T> DeserializeFromFile<T>(string filePath)
         {
             if (!File.Exists(filePath))
@@ -17,22 +17,15 @@ namespace ClashManager.Helpers
                 return new List<T>();
             }
 
-            try
+            XmlSerializer serializer = new XmlSerializer(typeof(List<T>));
+            using (StreamReader reader = File.OpenText(filePath))
             {
-                XmlSerializer serializer = new XmlSerializer(typeof(List<T>));
-                using (StreamReader reader = File.OpenText(filePath))
-                {
-                    return (List<T>)serializer.Deserialize(reader);
-                }
-            }
-            catch (Exception ex)
-            {
-                _ = MessageBox.Show(ex.ToString());
-                return new List<T>();
+                return (List<T>)serializer.Deserialize(reader);
             }
         }
 
 
+        // Throws when the file cannot be written; the caller decides how to report it.
         internal static void SaveToFile<T>(List<T> models, string filePath)
         {
             string directoryPath = Path.GetDirectoryName(filePath);
@@ -58,11 +51,6 @@ namespace ClashManager.Helpers
                 {
                     File.Move(temporaryPath, filePath);
                 }
-            }
-            catch (Exception ex)
-            {
-                LogManager.Error(nameof(XmlHelper), $"Failed to serialize XML to '{filePath}'.", ex);
-                _ = MessageBox.Show(ex.ToString());
             }
             finally
             {

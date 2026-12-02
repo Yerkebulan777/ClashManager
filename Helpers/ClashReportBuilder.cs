@@ -460,18 +460,12 @@ namespace ClashManager.Helpers
         {
             switch (testType)
             {
-                case ClashTestType.Hard:
-                    return "hard";
-                case ClashTestType.HardConservative:
-                    return "hard_conservative";
-                case ClashTestType.Clearance:
-                    return "clearance";
-                case ClashTestType.Duplicate:
-                    return "duplicate";
-                case ClashTestType.Custom:
-                    return "custom";
-                default:
-                    return testType.ToString().ToLowerInvariant();
+                case ClashTestType.HardConservative: return ClashExchangeXml.GetTestTypeCode(ExchangeTestType.HardConservative);
+                case ClashTestType.Clearance: return ClashExchangeXml.GetTestTypeCode(ExchangeTestType.Clearance);
+                case ClashTestType.Duplicate: return ClashExchangeXml.GetTestTypeCode(ExchangeTestType.Duplicate);
+                case ClashTestType.Custom: return ClashExchangeXml.GetTestTypeCode(ExchangeTestType.Custom);
+                // Hard and anything unknown export as a plain hard test.
+                default: return ClashExchangeXml.GetTestTypeCode(ExchangeTestType.Hard);
             }
         }
 
@@ -494,33 +488,23 @@ namespace ClashManager.Helpers
 
         private static string GetUnitsLabel(Units units)
         {
+            ExchangeUnits exchangeUnits;
             switch (units)
             {
-                case Units.Meters:
-                    return "m";
-                case Units.Centimeters:
-                    return "cm";
-                case Units.Millimeters:
-                    return "mm";
-                case Units.Feet:
-                    return "ft";
-                case Units.Inches:
-                    return "in";
-                case Units.Yards:
-                    return "yd";
-                case Units.Kilometers:
-                    return "km";
-                case Units.Miles:
-                    return "mi";
-                case Units.Micrometers:
-                    return "um";
-                case Units.Mils:
-                    return "mil";
-                case Units.Microinches:
-                    return "uin";
-                default:
-                    return "m";
+                case Units.Centimeters: exchangeUnits = ExchangeUnits.Centimeters; break;
+                case Units.Millimeters: exchangeUnits = ExchangeUnits.Millimeters; break;
+                case Units.Feet: exchangeUnits = ExchangeUnits.Feet; break;
+                case Units.Inches: exchangeUnits = ExchangeUnits.Inches; break;
+                case Units.Yards: exchangeUnits = ExchangeUnits.Yards; break;
+                case Units.Kilometers: exchangeUnits = ExchangeUnits.Kilometers; break;
+                case Units.Miles: exchangeUnits = ExchangeUnits.Miles; break;
+                case Units.Micrometers: exchangeUnits = ExchangeUnits.Micrometers; break;
+                case Units.Mils: exchangeUnits = ExchangeUnits.Mils; break;
+                case Units.Microinches: exchangeUnits = ExchangeUnits.Microinches; break;
+                default: exchangeUnits = ExchangeUnits.Meters; break;
             }
+
+            return ClashExchangeXml.GetUnitsCode(exchangeUnits);
         }
     }
 }

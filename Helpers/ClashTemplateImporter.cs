@@ -16,14 +16,10 @@ namespace ClashManager.Helpers
     /// <summary>
     /// Imports search sets and clash tests from a Navisworks exchange XML
     /// (the same format as Clash Detective "Import Clash Tests" / Sets "Import Search Sets").
+    /// The file vocabulary lives in <see cref="ClashExchangeXml" />; this class only builds document objects from it.
     /// </summary>
     internal static class ClashTemplateImporter
     {
-        private const string SetTreePrefix = "lcop_selection_set_tree/";
-        // Properties without a category (e.g. LcOaNodeSourceFile) live in the "Item" category.
-        private const string DefaultCategoryName = "LcOaNode";
-
-
         // User-editable folder next to Logs; seeded from the bundle's Templates on first use, never overwritten.
         public static string TemplatesDirectory => Path.Combine(LogManager.AppDataDirectory, "Templates");
 
@@ -59,71 +55,28 @@ namespace ClashManager.Helpers
 
         /// <summary>Reads search-tab rows from the &lt;selectionset&gt; conditions of an exchange XML.</summary>
         // shortcut: only plain value comparisons on the Revit element category become rows; negated and grouped conditions are skipped.
-        public static List<ConditionModel> ReadSearchConditions(Document document, string xmlPath, List<string> skipped)
+        public static List<ConditionModel> ReadSearchConditions(Units documentUnits, string xmlPath, List<string> skipped)
         {
-            List<ConditionModel> rows = new List<ConditionModel>();
             XElement root = XDocument.Load(xmlPath).Root ?? throw new InvalidOperationException("Пустой XML-файл.");
-            double fileToDocument = UnitConversion.ScaleFactor(ParseUnits((string)root.Attribute("units")), document.Units);
-            foreach (XElement set in root.Descendants("selectionset"))
-            {
-                string setName = (string)set.Attribute("name") ?? "?";
-                List<ConditionModel> setRows = new List<ConditionModel>();
-                try
+            double fileToDocument = UnitConversion.ScaleFactor(ParseUnits((string)root.Attribute("units")), documentUnits);
+
+            List<ExchangeSearchRow> exchangeRows = new List<ExchangeSearchRow>();
+            ClashExchangeXml.ReadGridRows(
+                root.Descendants("selectionset"),
+                fileToDocument,
+                NavisSearchHelper.ElementCategoryName,
+                IsGrouped,
+                exchangeRows,
+                skipped);
+
+            return exchangeRows
+                .Select(row => new ConditionModel
                 {
-                    foreach (XElement condition in set.Element("findspec")?.Element("conditions")?.Elements("condition") ?? Enumerable.Empty<XElement>())
-                    {
-                        string category = (string)condition.Element("category")?.Element("name")?.Attribute("internal");
-                        string property = (string)condition.Element("property")?.Element("name")?.Attribute("internal");
-                        XElement data = condition.Element("value")?.Element("data");
-                        SearchConditionOptions flags = (SearchConditionOptions)int.Parse((string)condition.Attribute("flags") ?? "0", CultureInfo.InvariantCulture);
-                        bool grouped = flags.HasFlag(SearchConditionOptions.NegateCondition) || flags.HasFlag(SearchConditionOptions.StartGroup);
-                        if (category != NavisSearchHelper.ElementCategoryName || property == null || data == null || grouped)
-                        {
-                            throw new InvalidOperationException($"условие «{property ?? "?"}» не поддерживается вкладкой поиска");
-                        }
-
-                        setRows.Add(new ConditionModel
-                        {
-                            SelectedDataPropertyName = property,
-                            SearchConditionComparison = ParseComparison((string)condition.Attribute("test"), setName),
-                            ConditionValue = FormatGridValue(data, fileToDocument, setName)
-                        });
-                    }
-
-                    rows.AddRange(setRows);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException || ex is FormatException || ex is OverflowException)
-                {
-                    // A set is loaded whole or not at all, so a skipped condition never changes what the rest would match.
-                    skipped.Add($"набор «{setName}»: {ex.Message}");
-                }
-            }
-
-            return rows;
-        }
-
-
-        // The search grid parses values with the current culture, so write numbers and booleans the way it reads them.
-        private static string FormatGridValue(XElement data, double fileToDocument, string setName)
-        {
-            switch ((string)data.Attribute("type"))
-            {
-                case "linear": return (ParseDouble(data.Value) * fileToDocument).ToString("R", CultureInfo.CurrentCulture);
-                case "float":
-                case "double": return ParseDouble(data.Value).ToString("R", CultureInfo.CurrentCulture);
-                case "bool": return ParseBool(data.Value).ToString();
-                case "int32": return int.Parse(data.Value, CultureInfo.InvariantCulture).ToString(CultureInfo.CurrentCulture);
-                case "wstring": return data.Value;
-                default: throw new InvalidOperationException($"Набор «{setName}»: неподдерживаемый тип значения «{(string)data.Attribute("type")}».");
-            }
-        }
-
-
-        private static bool ParseBool(string text)
-        {
-            if (text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
-            if (text == "0" || text.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
-            throw new FormatException($"неверное логическое значение «{text}»");
+                    SelectedDataPropertyName = row.Property,
+                    SearchConditionComparison = ToSearchComparison(row.Comparison),
+                    ConditionValue = row.GridValue
+                })
+                .ToList();
         }
 
 
@@ -225,7 +178,7 @@ namespace ClashManager.Helpers
                     search.PruneBelowMatch = (string)findSpec.Attribute("disjoint") == "1";
                     foreach (XElement condition in findSpec.Element("conditions")?.Elements("condition") ?? Enumerable.Empty<XElement>())
                     {
-                        search.SearchConditions.Add(ParseCondition(condition, fileToDocument, name));
+                        search.SearchConditions.Add(ParseCondition(ClashExchangeXml.ReadCondition(condition), fileToDocument, name));
                     }
                 }
 
@@ -282,13 +235,13 @@ namespace ClashManager.Helpers
 
         private static SavedItem ResolveSetLocator(Document document, string locator)
         {
-            if (!locator.StartsWith(SetTreePrefix, StringComparison.Ordinal))
+            if (!locator.StartsWith(ClashExchangeXml.SelectionSetTreePrefix, StringComparison.Ordinal))
             {
                 return null;
             }
 
             SavedItem current = document.SelectionSets.RootItem;
-            foreach (string segment in locator.Substring(SetTreePrefix.Length).Split('/'))
+            foreach (string segment in locator.Substring(ClashExchangeXml.SelectionSetTreePrefix.Length).Split('/'))
             {
                 current = (current as GroupItem)?.Children.FirstOrDefault(child => child.DisplayName == segment);
                 if (current == null)
@@ -301,27 +254,30 @@ namespace ClashManager.Helpers
         }
 
 
-        private static SearchCondition ParseCondition(XElement element, double fileToDocument, string setName)
+        private static SearchCondition ParseCondition(ExchangeCondition source, double fileToDocument, string setName)
         {
-            string categoryName = (string)element.Element("category")?.Element("name")?.Attribute("internal") ?? DefaultCategoryName;
-            string propertyName = (string)element.Element("property")?.Element("name")?.Attribute("internal")
+            string propertyName = source.Property
                 ?? throw new InvalidOperationException($"Набор «{setName}»: условие без свойства.");
-            string test = (string)element.Attribute("test");
-            SearchConditionOptions flags = (SearchConditionOptions)int.Parse((string)element.Attribute("flags") ?? "0", CultureInfo.InvariantCulture);
 
-            SearchCondition condition = SearchCondition.HasPropertyByName(categoryName, propertyName);
-            if (test == "no_prop")
+            SearchCondition condition = SearchCondition.HasPropertyByName(source.Category, propertyName);
+            if (source.Test == "no_prop")
             {
                 condition = condition.Negate();
             }
-            else if (test != "prop")
+            else if (source.Test != "prop")
             {
-                XElement data = element.Element("value")?.Element("data")
-                    ?? throw new InvalidOperationException($"Набор «{setName}»: условие «{test}» без значения.");
-                condition = condition.CompareWith(ParseComparison(test, setName), ParseValue(data, fileToDocument, setName));
+                if (source.ValueText == null)
+                {
+                    throw new InvalidOperationException($"Набор «{setName}»: условие «{source.Test}» без значения.");
+                }
+
+                condition = condition.CompareWith(
+                    ToSearchComparison(ClashExchangeXml.ParseComparison(source.Test, setName)),
+                    ParseValue(source, fileToDocument, setName));
             }
 
             // Flags are SearchConditionOptions; names are matched by internal name, so only value/logic options need applying.
+            SearchConditionOptions flags = (SearchConditionOptions)source.Flags;
             if (flags.HasFlag(SearchConditionOptions.IgnoreDisplayStringValueCase)) condition = condition.IgnoreStringValueCase();
             if (flags.HasFlag(SearchConditionOptions.IgnoreDisplayStringValueAccents)) condition = condition.IgnoreStringValueAccents();
             if (flags.HasFlag(SearchConditionOptions.IgnoreDisplayStringCharWidths)) condition = condition.IgnoreStringValueCharWidths();
@@ -331,29 +287,29 @@ namespace ClashManager.Helpers
         }
 
 
-        private static SearchConditionComparison ParseComparison(string test, string setName)
+        private static SearchConditionComparison ToSearchComparison(ExchangeComparison comparison)
         {
-            switch (test)
+            switch (comparison)
             {
-                case "equals": return SearchConditionComparison.Equal;
-                case "not_equals": return SearchConditionComparison.NotEqual;
-                case "contains": return SearchConditionComparison.DisplayStringContains;
-                case "wildcard": return SearchConditionComparison.DisplayStringWildcard;
-                case "less_than": return SearchConditionComparison.NumericLessThan;
-                case "less_equal": return SearchConditionComparison.NumericLessThanOrEqual;
-                case "greater_equal": return SearchConditionComparison.NumericGreaterThanOrEqual;
-                case "greater_than": return SearchConditionComparison.NumericGreaterThan;
-                case "within_day": return SearchConditionComparison.DateTimeWithinDay;
-                case "within_week": return SearchConditionComparison.DateTimeWithinWeek;
-                default: throw new InvalidOperationException($"Набор «{setName}»: неподдерживаемое сравнение «{test}».");
+                case ExchangeComparison.Equal: return SearchConditionComparison.Equal;
+                case ExchangeComparison.NotEqual: return SearchConditionComparison.NotEqual;
+                case ExchangeComparison.DisplayStringContains: return SearchConditionComparison.DisplayStringContains;
+                case ExchangeComparison.DisplayStringWildcard: return SearchConditionComparison.DisplayStringWildcard;
+                case ExchangeComparison.NumericLessThan: return SearchConditionComparison.NumericLessThan;
+                case ExchangeComparison.NumericLessThanOrEqual: return SearchConditionComparison.NumericLessThanOrEqual;
+                case ExchangeComparison.NumericGreaterThanOrEqual: return SearchConditionComparison.NumericGreaterThanOrEqual;
+                case ExchangeComparison.NumericGreaterThan: return SearchConditionComparison.NumericGreaterThan;
+                case ExchangeComparison.DateTimeWithinDay: return SearchConditionComparison.DateTimeWithinDay;
+                case ExchangeComparison.DateTimeWithinWeek: return SearchConditionComparison.DateTimeWithinWeek;
+                default: throw new ArgumentOutOfRangeException(nameof(comparison), comparison, null);
             }
         }
 
 
-        private static VariantData ParseValue(XElement data, double fileToDocument, string setName)
+        private static VariantData ParseValue(ExchangeCondition source, double fileToDocument, string setName)
         {
-            string text = data.Value;
-            switch ((string)data.Attribute("type"))
+            string text = source.ValueText;
+            switch (source.ValueType)
             {
                 case "wstring": return VariantData.FromDisplayString(text);
                 case "linear": return VariantData.FromDoubleLength(ParseDouble(text) * fileToDocument);
@@ -361,18 +317,18 @@ namespace ClashManager.Helpers
                 case "double": return VariantData.FromDouble(ParseDouble(text));
                 case "int32": return VariantData.FromInt32(int.Parse(text, CultureInfo.InvariantCulture));
                 case "bool": return VariantData.FromBoolean(text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase));
-                default: throw new InvalidOperationException($"Набор «{setName}»: неподдерживаемый тип значения «{(string)data.Attribute("type")}».");
+                default: throw new InvalidOperationException($"Набор «{setName}»: неподдерживаемый тип значения «{source.ValueType}».");
             }
         }
 
 
         private static ClashTestType ParseTestType(string value)
         {
-            switch (value)
+            switch (ClashExchangeXml.ParseTestType(value))
             {
-                case "hard_conservative": return ClashTestType.HardConservative;
-                case "clearance": return ClashTestType.Clearance;
-                case "duplicate": return ClashTestType.Duplicate;
+                case ExchangeTestType.HardConservative: return ClashTestType.HardConservative;
+                case ExchangeTestType.Clearance: return ClashTestType.Clearance;
+                case ExchangeTestType.Duplicate: return ClashTestType.Duplicate;
                 default: return ClashTestType.Hard;
             }
         }
@@ -380,16 +336,32 @@ namespace ClashManager.Helpers
 
         private static Units ParseUnits(string value)
         {
-            switch (value)
+            if (!ClashExchangeXml.TryParseUnits(value, out ExchangeUnits units))
             {
-                case "m": return Units.Meters;
-                case "cm": return Units.Centimeters;
-                case "mm": return Units.Millimeters;
-                case "in": return Units.Inches;
-                case "ft":
-                case null: return Units.Feet;
-                default: throw new InvalidOperationException($"Неподдерживаемые единицы файла «{value}».");
+                throw new InvalidOperationException($"Неподдерживаемые единицы файла «{value}».");
             }
+
+            switch (units)
+            {
+                case ExchangeUnits.Centimeters: return Units.Centimeters;
+                case ExchangeUnits.Millimeters: return Units.Millimeters;
+                case ExchangeUnits.Inches: return Units.Inches;
+                case ExchangeUnits.Feet: return Units.Feet;
+                case ExchangeUnits.Yards: return Units.Yards;
+                case ExchangeUnits.Kilometers: return Units.Kilometers;
+                case ExchangeUnits.Miles: return Units.Miles;
+                case ExchangeUnits.Micrometers: return Units.Micrometers;
+                case ExchangeUnits.Mils: return Units.Mils;
+                case ExchangeUnits.Microinches: return Units.Microinches;
+                default: return Units.Meters;
+            }
+        }
+
+
+        private static bool IsGrouped(int flags)
+        {
+            SearchConditionOptions options = (SearchConditionOptions)flags;
+            return options.HasFlag(SearchConditionOptions.NegateCondition) || options.HasFlag(SearchConditionOptions.StartGroup);
         }
 
 

@@ -3,6 +3,7 @@ using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Helpers;
 using ClashManager.Logging;
 using ClashManager.Models;
+using ClashManager.ViewModels;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -27,10 +28,7 @@ namespace ClashManager.View
     {
         private Document activeDocument { get; set; }
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
-        private volatile bool isLoadingModels;
-        private bool isUpdatingClashes;
-        private bool isSearching;
-        private bool isExporting;
+        private readonly OperationGate operations = new OperationGate();
         private bool isReportExported;
         private bool searchPropertiesDirty = true;
         private bool conditionsLoaded;
@@ -144,7 +142,10 @@ namespace ClashManager.View
         }
 
 
-        public bool CanExportReport => ClashTests.Count > 0 && !isExporting && !isUpdatingClashes && !isReportExported;
+        public bool CanExportReport => ClashTests.Count > 0
+            && !operations.IsActive(PaneOperation.Exporting)
+            && !operations.IsActive(PaneOperation.UpdatingClashes)
+            && !isReportExported;
 
 
         private void SetReportExported(bool value)
@@ -350,14 +351,14 @@ namespace ClashManager.View
 
         private void ModelCollectionChanged(object sender, EventArgs e)
         {
-            if (isLoadingModels)
+            if (operations.IsActive(PaneOperation.LoadingModels))
             {
                 return;
             }
 
             Dispatcher.Invoke(() =>
             {
-                if (!isLoadingModels)
+                if (!operations.IsActive(PaneOperation.LoadingModels))
                 {
                     UploadPluginAllStateData();
                 }
@@ -449,13 +450,20 @@ namespace ClashManager.View
                 return;
             }
 
-            foreach (ConditionModel model in XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath)
-                .Where(model => model.IsValidCondition()))
-            {
-                Conditions.Add(model);
-            }
-
             conditionsLoaded = true;
+            try
+            {
+                foreach (ConditionModel model in XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath)
+                    .Where(model => model.IsValidCondition()))
+                {
+                    Conditions.Add(model);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Unreadable saved conditions are reported once and never block the search tab.
+                ShowCommandError("Сохранённые условия", ex);
+            }
         }
 
 
@@ -478,7 +486,7 @@ namespace ClashManager.View
         private void StartSearchPropertiesLoad()
         {
             EnsureConditionsLoaded();
-            if (!searchPropertiesDirty || isLoadingModels || isUpdatingClashes || isSearching || isExporting)
+            if (!searchPropertiesDirty || operations.IsBusy)
             {
                 return;
             }
@@ -512,7 +520,7 @@ namespace ClashManager.View
                 return;
             }
 
-            if (isLoadingModels || isUpdatingClashes || isSearching || isExporting || SearchTab?.IsSelected != true)
+            if (operations.IsBusy || SearchTab?.IsSelected != true)
             {
                 PauseSearchPropertiesLoad();
                 return;
@@ -616,7 +624,7 @@ namespace ClashManager.View
 
         private void Run_Click(object sender, RoutedEventArgs args)
         {
-            if (isLoadingModels || isUpdatingClashes || isSearching || isExporting)
+            if (operations.IsBusy)
             {
                 return;
             }
@@ -651,7 +659,11 @@ namespace ClashManager.View
             List<string> fileNames = new List<string>();
             bool failed = false;
             CancelSearchPropertiesLoad();
-            isLoadingModels = true;
+            if (!operations.TryEnter(PaneOperation.LoadingModels))
+            {
+                return;
+            }
+
             try
             {
                 fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath);
@@ -663,7 +675,7 @@ namespace ClashManager.View
             }
             finally
             {
-                isLoadingModels = false;
+                operations.Exit();
                 if (failed || fileNames.Count > 0 || document.Models.Count != initialModelCount)
                 {
                     UploadPluginAllStateData();
@@ -685,7 +697,14 @@ namespace ClashManager.View
 
             if (ReferenceEquals(document, activeDocument) && !document.IsClear)
             {
-                ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, fileNames);
+                try
+                {
+                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, fileNames);
+                }
+                catch (Exception ex)
+                {
+                    ShowCommandError("Сохранение NWF", ex);
+                }
             }
         }
 
@@ -694,7 +713,7 @@ namespace ClashManager.View
         {
             Document document = activeDocument;
             DocumentClashTests clashData = document?.GetClash()?.TestsData;
-            if (clashData == null || isUpdatingClashes || isLoadingModels || isSearching || isExporting)
+            if (clashData == null || operations.IsBusy)
             {
                 return;
             }
@@ -704,7 +723,11 @@ namespace ClashManager.View
             string xmlTemplatePath = SelectedXmlTemplate;
 
             PauseSearchPropertiesLoad();
-            isUpdatingClashes = true;
+            if (!operations.TryEnter(PaneOperation.UpdatingClashes))
+            {
+                return;
+            }
+
             OnPropertyChanged(nameof(CanExportReport));
             try
             {
@@ -726,10 +749,8 @@ namespace ClashManager.View
                 else if (result.WasCanceled)
                 {
                     LogManager.Info(nameof(MainUserControl), $"Clash update was canceled by user ({result.ExecutedCount}/{result.PendingRunCount}).");
-                    ExportStatusText = result.PendingRunCount > 0
-                        ? $"Проверка отменена: выполнено {result.ExecutedCount} из {result.PendingRunCount} ({result.Elapsed.TotalSeconds:F1} с)."
-                        : $"Проверка отменена пользователем ({result.Elapsed.TotalSeconds:F1} с).";
-                    ExportStatusToolTip = BuildClashUpdateStatusToolTip(result);
+                    ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
+                    ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
                 }
                 else if (result.AllUpToDate)
                 {
@@ -742,14 +763,8 @@ namespace ClashManager.View
                 }
                 else
                 {
-                    string renamedPart = result.RenamedCount > 0
-                        ? $", переименовано: {result.RenamedCount}"
-                        : string.Empty;
-                    string nonOverlappingPart = result.SkippedNonOverlappingTests > 0
-                        ? $", без пересечения: {result.SkippedNonOverlappingTests}"
-                        : string.Empty;
-                    ExportStatusText = $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{renamedPart}{nonOverlappingPart}.";
-                    ExportStatusToolTip = BuildClashUpdateStatusToolTip(result);
+                    ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
+                    ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
                 }
             }
             catch (Exception ex)
@@ -758,7 +773,7 @@ namespace ClashManager.View
             }
             finally
             {
-                isUpdatingClashes = false;
+                operations.Exit();
                 OnPropertyChanged(nameof(CanExportReport));
                 if (activeDocument != null && !activeDocument.IsDisposed)
                 {
@@ -847,7 +862,7 @@ namespace ClashManager.View
             if (imported.Skipped.Count > 0)
             {
                 MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    $"Пропущено (дубль не удалён): {imported.Skipped.Count}{Environment.NewLine}{Environment.NewLine}{FormatFileListPreview(imported.Skipped, 20)}",
+                    $"Пропущено (дубль не удалён): {imported.Skipped.Count}{Environment.NewLine}{Environment.NewLine}{ClashStatusFormatter.FileListPreview(imported.Skipped, 20)}",
                     "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
@@ -861,51 +876,19 @@ namespace ClashManager.View
         }
 
 
-        private static string BuildClashUpdateStatusToolTip(ClashRebuildResult result)
-        {
-            return string.Join(Environment.NewLine, new[]
-            {
-                $"Выполнено проверок: {result.ExecutedCount} из {result.PendingRunCount}",
-                $"Добавлено: {result.AddedCount}",
-                $"Обновлено: {result.UpdatedCount}",
-                $"Переименовано: {result.RenamedCount}",
-                $"Перезапущено: {result.RerunCount}",
-                $"Пропущено актуальных: {result.SkippedUpToDateCount}",
-                $"Исключено непересекающихся проверок: {result.SkippedNonOverlappingTests}",
-                $"Отсечено непересекающихся пар моделей: {result.PrunedTargetPairs}",
-                $"Удалено устаревших: {result.RemovedCount}",
-                $"Время: {result.Elapsed.TotalSeconds:F2} с"
-            });
-        }
-
-
-        private static string FormatFileListPreview(IReadOnlyList<string> paths, int maxItems)
-        {
-            if (paths == null || paths.Count == 0)
-            {
-                return string.Empty;
-            }
-
-            if (paths.Count <= maxItems)
-            {
-                return string.Join(Environment.NewLine, paths);
-            }
-
-            return string.Join(Environment.NewLine, paths.Take(maxItems))
-                + Environment.NewLine
-                + $"... и ещё {paths.Count - maxItems}";
-        }
-
-
         private void Export_Click(object sender, RoutedEventArgs args)
         {
             Document document = activeDocument;
-            if (document == null || !CanExportReport || isLoadingModels || isUpdatingClashes || isSearching)
+            if (document == null || !CanExportReport || operations.IsBusy)
             {
                 return;
             }
 
-            isExporting = true;
+            if (!operations.TryEnter(PaneOperation.Exporting))
+            {
+                return;
+            }
+
             OnPropertyChanged(nameof(CanExportReport));
             System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
             try
@@ -925,29 +908,24 @@ namespace ClashManager.View
                 if (result.IsSuccess)
                 {
                     SetReportExported(true);
-                    ExportStatusText = $"Отчёты сохранены ({result.SavedFiles.Count}) в {timestamp}: {result.TargetDirectory}";
-                    ExportStatusToolTip = FormatFileListPreview(result.SavedFiles, 20);
+                    ExportStatusText = ClashStatusFormatter.ExportSuccessText(result, timestamp);
+                    ExportStatusToolTip = ClashStatusFormatter.FileListPreview(result.SavedFiles, 20);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
                 }
                 else if (result.SavedFiles.Count > 0)
                 {
-                    string errorList = string.Join(Environment.NewLine, result.Errors);
-                    string savedPreview = FormatFileListPreview(result.SavedFiles, 10);
-
-                    ExportStatusText = $"Отчёты сохранены частично (файлов: {result.SavedFiles.Count}, ошибок: {result.Errors.Count}) в {timestamp}: {result.TargetDirectory}";
-                    ExportStatusToolTip = $"Ошибки:{Environment.NewLine}{errorList}{Environment.NewLine}{Environment.NewLine}Сохранено файлов ({result.SavedFiles.Count}):{Environment.NewLine}{savedPreview}";
+                    ExportStatusText = ClashStatusFormatter.ExportPartialText(result, timestamp);
+                    ExportStatusToolTip = ClashStatusFormatter.ExportPartialToolTip(result);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}' with {result.Errors.Count} error(s).");
 
-                    string message = $"Часть отчётов не удалось сохранить.{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorList}{Environment.NewLine}{Environment.NewLine}Сохранено файлов ({result.SavedFiles.Count}):{Environment.NewLine}{savedPreview}";
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, message, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, ClashStatusFormatter.ExportPartialMessage(result),
+                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 else
                 {
                     ClearExportStatus();
-                    string errorDetails = result.Errors.Count > 0
-                        ? string.Join(Environment.NewLine, result.Errors)
-                        : "Не удалось экспортировать отчёты.";
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, errorDetails, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, ClashStatusFormatter.ExportFailureMessage(result),
+                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             catch (Exception ex)
@@ -957,7 +935,7 @@ namespace ClashManager.View
             }
             finally
             {
-                isExporting = false;
+                operations.Exit();
                 OnPropertyChanged(nameof(CanExportReport));
             }
         }
@@ -1019,12 +997,16 @@ namespace ClashManager.View
 
         private void Search_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument == null || Conditions.Count == 0 || isSearching || isLoadingModels || isUpdatingClashes || isExporting)
+            if (activeDocument == null || Conditions.Count == 0 || operations.IsBusy)
             {
                 return;
             }
 
-            isSearching = true;
+            if (!operations.TryEnter(PaneOperation.Searching))
+            {
+                return;
+            }
+
             try
             {
                 CompleteSearchPropertiesSync();
@@ -1040,7 +1022,7 @@ namespace ClashManager.View
             }
             finally
             {
-                isSearching = false;
+                operations.Exit();
             }
         }
 
@@ -1065,7 +1047,7 @@ namespace ClashManager.View
                 try
                 {
                     List<string> skipped = new List<string>();
-                    List<ConditionModel> rows = ClashTemplateImporter.ReadSearchConditions(activeDocument, dialog.FileName, skipped);
+                    List<ConditionModel> rows = ClashTemplateImporter.ReadSearchConditions(activeDocument.Units, dialog.FileName, skipped);
                     HashSet<string> available = new HashSet<string>(PropertyDataCollection.Select(property => property.Name));
                     skipped.AddRange(rows.Where(row => !available.Contains(row.SelectedDataPropertyName))
                         .Select(row => $"свойство «{row.SelectedDataPropertyName}» недоступно в текущей модели"));
@@ -1095,7 +1077,14 @@ namespace ClashManager.View
         {
             if (PropertyDataCollection.Count > 0)
             {
-                XmlHelper.SaveToFile(Conditions.ToList(), conditionDataPath);
+                try
+                {
+                    XmlHelper.SaveToFile(Conditions.ToList(), conditionDataPath);
+                }
+                catch (Exception ex)
+                {
+                    ShowCommandError("Сохранение условий", ex);
+                }
             }
         }
 

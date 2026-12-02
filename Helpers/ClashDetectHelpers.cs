@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Windows.Forms;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
 using Model = Autodesk.Navisworks.Api.Model;
 using NavisApplication = Autodesk.Navisworks.Api.Application;
@@ -35,10 +34,6 @@ namespace ClashManager.Helpers
 
     internal static class ClashDetectHelpers
     {
-        private const double CriticalToleranceMm = 50;
-        private const double StandardToleranceMm = 100;
-
-
         public static List<string> GetNavisModels(Document document, string projectPath)
         {
             List<string> fileNames = new List<string>();
@@ -253,24 +248,22 @@ namespace ClashManager.Helpers
                 document.StartDisableUndo();
                 try
                 {
-                    List<PlannedTestSpec> activeSpecs = BuildActiveSpecsAndObsoleteIds(
+                    ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
                         clashData,
                         planGroups,
                         modelLabels,
                         millimetersToDocument,
-                        out Dictionary<string, ClashTest> existingByKey,
-                        out HashSet<Guid> obsoleteIds,
-                        result);
-                    totalPlanned = activeSpecs.Count;
+                        baseTemplate,
+                        skipComplete);
+                    totalPlanned = plan.Operations.Count;
+                    result.SkippedNonOverlappingTests = plan.SkippedNonOverlappingTests;
+                    result.PrunedTargetPairs = plan.PrunedTargetPairs;
 
-                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = SyncPlannedTests(
+                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = ApplyClashTestSyncPlan(
                         document,
                         clashData,
-                        activeSpecs,
-                        existingByKey,
-                        obsoleteIds,
+                        plan,
                         baseTemplate,
-                        skipComplete,
                         progress,
                         result,
                         out wasCanceled);
@@ -411,7 +404,7 @@ namespace ClashManager.Helpers
                     model => modelBounds[model],
                     (source, targetDiscipline) =>
                     {
-                        double tolerance = GetPlannedTolerance(
+                        double tolerance = ClashSyncRules.GetPlannedTolerance(
                             source.ProjectDiscipline,
                             targetDiscipline,
                             millimetersToDocument);
@@ -432,113 +425,69 @@ namespace ClashManager.Helpers
         }
 
 
-        private static List<PlannedTestSpec> BuildActiveSpecsAndObsoleteIds(
+        private static ClashSyncPlan<ClashTest, PlannedTestSpec> PlanClashTestSync(
             DocumentClashTests clashData,
             List<PlannedModelGroup<ItemFileModel>> planGroups,
             Dictionary<ItemFileModel, string> modelLabels,
             double millimetersToDocument,
-            out Dictionary<string, ClashTest> existingByKey,
-            out HashSet<Guid> obsoleteIds,
-            ClashRebuildResult result)
+            ClashTest baseTemplate,
+            bool skipComplete)
         {
-            SavedItemCollection existingTests = clashData.Tests;
-            existingByKey = new Dictionary<string, ClashTest>(StringComparer.Ordinal);
-            Dictionary<string, bool> existingIsLegacy = new Dictionary<string, bool>(StringComparer.Ordinal);
-            obsoleteIds = new HashSet<Guid>();
-
-            for (int i = 0; i < existingTests.Count; i++)
-            {
-                if (!(existingTests[i] is ClashTest existing)
-                    || !ClashTestOptimizationHelper.TryExtractManagedTestKey(existing.DisplayName, out string existingKey, out bool isLegacy))
-                {
-                    continue;
-                }
-
-                if (!existingByKey.TryGetValue(existingKey, out ClashTest currentExisting))
-                {
-                    existingByKey.Add(existingKey, existing);
-                    existingIsLegacy[existingKey] = isLegacy;
-                }
-                else if (existingIsLegacy[existingKey] && !isLegacy)
-                {
-                    obsoleteIds.Add(currentExisting.Guid);
-
-                    existingByKey[existingKey] = existing;
-                    existingIsLegacy[existingKey] = false;
-                }
-                else
-                {
-                    obsoleteIds.Add(existing.Guid);
-                }
-            }
-
-            List<PlannedTestSpec> activeSpecs = new List<PlannedTestSpec>(planGroups.Count);
-            HashSet<string> activeKeys = new HashSet<string>(StringComparer.Ordinal);
-
+            List<PlannedClashGroup<PlannedTestSpec>> groups = new List<PlannedClashGroup<PlannedTestSpec>>(planGroups.Count);
             for (int i = 0; i < planGroups.Count; i++)
             {
                 PlannedModelGroup<ItemFileModel> group = planGroups[i];
                 string key = $"{modelLabels[group.Source]} vs {group.TargetDiscipline}";
-
-                IReadOnlyList<ItemFileModel> selectedTargets;
-                if (group.HasOverlappingTargets)
-                {
-                    selectedTargets = group.Targets;
-                    result.PrunedTargetPairs += group.PrunedTargetCount;
-                }
-                else if (existingByKey.TryGetValue(key, out ClashTest existingTest)
-                    && CountClashResults(existingTest) > 0)
-                {
-                    selectedTargets = group.AllTargets;
-                }
-                else
-                {
-                    result.SkippedNonOverlappingTests++;
-                    result.PrunedTargetPairs += group.PrunedTargetCount;
-                    continue;
-                }
-
-                double tolerance = GetPlannedTolerance(
-                    group.Source.ProjectDiscipline,
-                    group.TargetDiscipline,
-                    millimetersToDocument);
-
-                List<ModelItem> selectionBItems = new List<ModelItem>(selectedTargets.Count);
-                for (int t = 0; t < selectedTargets.Count; t++)
-                {
-                    selectionBItems.Add(selectedTargets[t].GetModelItem());
-                }
-
-                activeKeys.Add(key);
-                activeSpecs.Add(new PlannedTestSpec
+                groups.Add(new PlannedClashGroup<PlannedTestSpec>
                 {
                     Key = key,
-                    SelectionAItem = group.Source.GetModelItem(),
-                    SelectionBItems = selectionBItems,
-                    Tolerance = tolerance
+                    HasOverlappingTargets = group.HasOverlappingTargets,
+                    PrunedTargetCount = group.PrunedTargetCount,
+                    OverlappingSpec = CreatePlannedSpec(key, group, group.Targets, millimetersToDocument),
+                    AllTargetsSpec = CreatePlannedSpec(key, group, group.AllTargets, millimetersToDocument)
                 });
             }
 
-            foreach (KeyValuePair<string, ClashTest> pair in existingByKey)
-            {
-                if (!activeKeys.Contains(pair.Key))
-                {
-                    obsoleteIds.Add(pair.Value.Guid);
-                }
-            }
-
-            return activeSpecs;
+            ClashSyncPlanner<ClashTest, PlannedTestSpec> planner = new ClashSyncPlanner<ClashTest, PlannedTestSpec>(
+                clashData.Tests.OfType<ClashTest>().ToList(),
+                test => test.DisplayName,
+                test => CountClashResults(test) > 0,
+                test => test.Status == ClashTestStatus.Complete,
+                (test, spec) => MatchesPlannedSettings(test, baseTemplate, spec));
+            return planner.Plan(groups, skipComplete);
         }
 
 
-        private static List<(Guid Guid, string DisplayName, int Weight)> SyncPlannedTests(
+        private static PlannedTestSpec CreatePlannedSpec(
+            string key,
+            PlannedModelGroup<ItemFileModel> group,
+            IReadOnlyList<ItemFileModel> targets,
+            double millimetersToDocument)
+        {
+            List<ModelItem> selectionBItems = new List<ModelItem>(targets.Count);
+            for (int t = 0; t < targets.Count; t++)
+            {
+                selectionBItems.Add(targets[t].GetModelItem());
+            }
+
+            return new PlannedTestSpec
+            {
+                Key = key,
+                SelectionAItem = group.Source.GetModelItem(),
+                SelectionBItems = selectionBItems,
+                Tolerance = ClashSyncRules.GetPlannedTolerance(
+                    group.Source.ProjectDiscipline,
+                    group.TargetDiscipline,
+                    millimetersToDocument)
+            };
+        }
+
+
+        private static List<(Guid Guid, string DisplayName, int Weight)> ApplyClashTestSyncPlan(
             Document document,
             DocumentClashTests clashData,
-            List<PlannedTestSpec> activeSpecs,
-            Dictionary<string, ClashTest> existingByKey,
-            HashSet<Guid> obsoleteIds,
+            ClashSyncPlan<ClashTest, PlannedTestSpec> plan,
             ClashTest baseTemplate,
-            bool skipComplete,
             Progress progress,
             ClashRebuildResult result,
             out bool wasCanceled)
@@ -560,7 +509,8 @@ namespace ClashManager.Helpers
                 {
                     try
                     {
-                        for (int s = 0; s < activeSpecs.Count; s++)
+                        int operationCount = plan.Operations.Count;
+                        for (int s = 0; s < operationCount; s++)
                         {
                             if (progress.IsCanceled)
                             {
@@ -568,36 +518,9 @@ namespace ClashManager.Helpers
                                 break;
                             }
 
-                            PlannedTestSpec spec = activeSpecs[s];
-                            if (existingByKey.TryGetValue(spec.Key, out ClashTest existingTest))
-                            {
-                                if (!string.Equals(existingTest.DisplayName, spec.DisplayName, StringComparison.Ordinal))
-                                {
-                                    clashData.TestsEditDisplayName(existingTest, spec.DisplayName);
-                                    existingTest = ResolveClashTest(clashData, existingTest.Guid) ?? existingTest;
-                                    result.RenamedCount++;
-                                }
-
-                                if (!MatchesPlannedSettings(existingTest, baseTemplate, spec))
-                                {
-                                    using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
-                                    {
-                                        ClashTest updated = UpdateExistingTest(clashData, existingTest, nativeCopy);
-                                        testsToRun.Add((updated.Guid, spec.DisplayName, spec.Weight));
-                                        result.UpdatedCount++;
-                                    }
-                                }
-                                else if (skipComplete && existingTest.Status == ClashTestStatus.Complete)
-                                {
-                                    result.SkippedUpToDateCount++;
-                                }
-                                else
-                                {
-                                    testsToRun.Add((existingTest.Guid, spec.DisplayName, spec.Weight));
-                                    result.RerunCount++;
-                                }
-                            }
-                            else
+                            ClashSyncOperation<ClashTest, PlannedTestSpec> operation = plan.Operations[s];
+                            PlannedTestSpec spec = operation.Spec;
+                            if (operation.Action == ClashSyncAction.Add)
                             {
                                 using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
                                 {
@@ -609,10 +532,39 @@ namespace ClashManager.Helpers
                                     result.AddedCount++;
                                 }
                             }
-
-                            if ((s & 7) == 7 || s == activeSpecs.Count - 1)
+                            else
                             {
-                                if (!progress.Update((double)(s + 1) / activeSpecs.Count))
+                                ClashTest existingTest = operation.ExistingTest;
+                                if (operation.NeedsRename)
+                                {
+                                    clashData.TestsEditDisplayName(existingTest, spec.DisplayName);
+                                    existingTest = ResolveClashTest(clashData, existingTest.Guid) ?? existingTest;
+                                    result.RenamedCount++;
+                                }
+
+                                if (operation.Action == ClashSyncAction.Update)
+                                {
+                                    using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
+                                    {
+                                        ClashTest updated = UpdateExistingTest(clashData, existingTest, nativeCopy);
+                                        testsToRun.Add((updated.Guid, spec.DisplayName, spec.Weight));
+                                        result.UpdatedCount++;
+                                    }
+                                }
+                                else if (operation.Action == ClashSyncAction.SkipUpToDate)
+                                {
+                                    result.SkippedUpToDateCount++;
+                                }
+                                else
+                                {
+                                    testsToRun.Add((existingTest.Guid, spec.DisplayName, spec.Weight));
+                                    result.RerunCount++;
+                                }
+                            }
+
+                            if ((s & 7) == 7 || s == operationCount - 1)
+                            {
+                                if (!progress.Update((double)(s + 1) / operationCount))
                                 {
                                     wasCanceled = true;
                                     break;
@@ -620,8 +572,9 @@ namespace ClashManager.Helpers
                             }
                         }
 
-                        if (!wasCanceled && obsoleteIds.Count > 0)
+                        if (!wasCanceled && plan.ObsoleteTests.Count > 0)
                         {
+                            HashSet<Guid> obsoleteIds = new HashSet<Guid>(plan.ObsoleteTests.Select(test => test.Guid));
                             SavedItemCollection currentTests = clashData.Tests;
                             for (int i = currentTests.Count - 1; i >= 0; i--)
                             {
@@ -836,19 +789,6 @@ namespace ClashManager.Helpers
                 default:
                     return ClashSpatialTestKind.Custom;
             }
-        }
-
-
-        private static double GetPlannedTolerance(
-            Discipline sourceDiscipline,
-            Discipline targetDiscipline,
-            double millimetersToDocument)
-        {
-            double toleranceMm = sourceDiscipline == Discipline.Architecture
-                && targetDiscipline == Discipline.Architecture
-                ? StandardToleranceMm
-                : CriticalToleranceMm;
-            return toleranceMm * millimetersToDocument;
         }
 
 
@@ -1100,29 +1040,20 @@ namespace ClashManager.Helpers
                 return;
             }
 
-            string saveFileName = $"{FileNameHelper.GetCommonName(fileNames)}_00_M3.nwf";
+            string saveFileName = FileNameHelper.GetAssemblyFileName(fileNames);
             string saveDirectory = Path.Combine(projectRoot, "X_BIM");
             string targetFilePath = Path.Combine(saveDirectory, saveFileName);
 
-            IWin32Window owner = NavisApplication.Gui.MainWindow;
-            try
-            {
-                Directory.CreateDirectory(saveDirectory);
+            Directory.CreateDirectory(saveDirectory);
 
-                Document activeDocument = NavisApplication.ActiveDocument;
-                if (activeDocument == null)
-                {
-                    throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
-                }
-
-                activeDocument.SaveFile(targetFilePath);
-                LogManager.Info(nameof(ClashDetectHelpers), $"Saved Navisworks assembly to '{targetFilePath}'.");
-            }
-            catch (Exception ex)
+            Document activeDocument = NavisApplication.ActiveDocument;
+            if (activeDocument == null)
             {
-                LogManager.Error(nameof(ClashDetectHelpers), $"Failed to save Navisworks file '{targetFilePath}'.", ex);
-                _ = MessageBox.Show(owner, $"Error: {ex.Message}\n{ex.InnerException}");
+                throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
             }
+
+            activeDocument.SaveFile(targetFilePath);
+            LogManager.Info(nameof(ClashDetectHelpers), $"Saved Navisworks assembly to '{targetFilePath}'.");
         }
     }
 }
