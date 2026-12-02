@@ -800,8 +800,7 @@ namespace ClashManager
 
                 try
                 {
-                    System.Xml.Linq.XElement root = System.Xml.Linq.XDocument.Load(dialog.FileName).Root;
-                    if (root == null || !root.Descendants().Any(e => e.Name.LocalName == "clashtest"))
+                    if (!ClashTemplateImporter.HasClashTests(dialog.FileName))
                     {
                         throw new InvalidOperationException("В файле нет проверок коллизий (clashtest).");
                     }
@@ -1048,6 +1047,44 @@ namespace ClashManager
         {
             LogManager.Error(nameof(MainUserControl), $"Command failed: {caption}", error);
             MessageBox.Show(NavisApplication.Gui.MainWindow, error.Message, caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+
+        private void LoadConditionsXml_Click(object sender, RoutedEventArgs args)
+        {
+            using (OpenFileDialog dialog = new OpenFileDialog { Filter = "XML (*.xml)|*.xml", Title = "Наборы поиска (selectionset)" })
+            {
+                if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+                {
+                    return;
+                }
+
+                try
+                {
+                    List<string> skipped = new List<string>();
+                    List<ConditionModel> rows = ClashTemplateImporter.ReadSearchConditions(activeDocument, dialog.FileName, skipped);
+                    HashSet<string> available = new HashSet<string>(PropertyDataCollection.Select(property => property.Name));
+                    skipped.AddRange(rows.Where(row => !available.Contains(row.SelectedDataPropertyName))
+                        .Select(row => $"свойство «{row.SelectedDataPropertyName}» недоступно в текущей модели"));
+                    rows.RemoveAll(row => !available.Contains(row.SelectedDataPropertyName));
+                    if (rows.Count == 0)
+                    {
+                        throw new InvalidOperationException("Нет подходящих условий поиска (selectionset)."
+                            + (skipped.Count > 0 ? "\n" + string.Join("\n", skipped) : string.Empty));
+                    }
+
+                    rows.ForEach(Conditions.Add);
+                    if (skipped.Count > 0)
+                    {
+                        MessageBox.Show(NavisApplication.Gui.MainWindow, "Пропущено:\n" + string.Join("\n", skipped),
+                            "Загрузка условий", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ShowCommandError("Загрузка условий", ex);
+                }
+            }
         }
 
 

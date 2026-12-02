@@ -1,6 +1,7 @@
 using Autodesk.Navisworks.Api;
 using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Logging;
+using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -34,8 +35,95 @@ namespace ClashManager.Helpers
         {
             SeedMissingTemplates();
             return Directory.Exists(TemplatesDirectory)
-                ? Directory.GetFiles(TemplatesDirectory, "*.xml").OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase).ToList()
+                ? Directory.GetFiles(TemplatesDirectory, "*.xml").Where(HasClashTests)
+                    .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase).ToList()
                 : new List<string>();
+        }
+
+
+        // Files with only search sets (or broken XML) belong to the search tab, not to the clash template list.
+        public static bool HasClashTests(string path)
+        {
+            try
+            {
+                // Same rule as Import: tests are looked up below the root element.
+                return XDocument.Load(path).Root?.Descendants("clashtest").Any() == true;
+            }
+            catch (Exception ex) when (ex is System.Xml.XmlException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                LogManager.Warn(nameof(ClashTemplateImporter), $"Template '{path}' is not readable: {ex.Message}");
+                return false;
+            }
+        }
+
+
+        /// <summary>Reads search-tab rows from the &lt;selectionset&gt; conditions of an exchange XML.</summary>
+        // shortcut: only plain value comparisons on the Revit element category become rows; negated and grouped conditions are skipped.
+        public static List<ConditionModel> ReadSearchConditions(Document document, string xmlPath, List<string> skipped)
+        {
+            List<ConditionModel> rows = new List<ConditionModel>();
+            XElement root = XDocument.Load(xmlPath).Root ?? throw new InvalidOperationException("Пустой XML-файл.");
+            double fileToDocument = UnitConversion.ScaleFactor(ParseUnits((string)root.Attribute("units")), document.Units);
+            foreach (XElement set in root.Descendants("selectionset"))
+            {
+                string setName = (string)set.Attribute("name") ?? "?";
+                List<ConditionModel> setRows = new List<ConditionModel>();
+                try
+                {
+                    foreach (XElement condition in set.Element("findspec")?.Element("conditions")?.Elements("condition") ?? Enumerable.Empty<XElement>())
+                    {
+                        string category = (string)condition.Element("category")?.Element("name")?.Attribute("internal");
+                        string property = (string)condition.Element("property")?.Element("name")?.Attribute("internal");
+                        XElement data = condition.Element("value")?.Element("data");
+                        SearchConditionOptions flags = (SearchConditionOptions)int.Parse((string)condition.Attribute("flags") ?? "0", CultureInfo.InvariantCulture);
+                        bool grouped = flags.HasFlag(SearchConditionOptions.NegateCondition) || flags.HasFlag(SearchConditionOptions.StartGroup);
+                        if (category != NavisSearchHelper.ElementCategoryName || property == null || data == null || grouped)
+                        {
+                            throw new InvalidOperationException($"условие «{property ?? "?"}» не поддерживается вкладкой поиска");
+                        }
+
+                        setRows.Add(new ConditionModel
+                        {
+                            SelectedDataPropertyName = property,
+                            SearchConditionComparison = ParseComparison((string)condition.Attribute("test"), setName),
+                            ConditionValue = FormatGridValue(data, fileToDocument, setName)
+                        });
+                    }
+
+                    rows.AddRange(setRows);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is FormatException || ex is OverflowException)
+                {
+                    // A set is loaded whole or not at all, so a skipped condition never changes what the rest would match.
+                    skipped.Add($"набор «{setName}»: {ex.Message}");
+                }
+            }
+
+            return rows;
+        }
+
+
+        // The search grid parses values with the current culture, so write numbers and booleans the way it reads them.
+        private static string FormatGridValue(XElement data, double fileToDocument, string setName)
+        {
+            switch ((string)data.Attribute("type"))
+            {
+                case "linear": return (ParseDouble(data.Value) * fileToDocument).ToString("R", CultureInfo.CurrentCulture);
+                case "float":
+                case "double": return ParseDouble(data.Value).ToString("R", CultureInfo.CurrentCulture);
+                case "bool": return ParseBool(data.Value).ToString();
+                case "int32": return int.Parse(data.Value, CultureInfo.InvariantCulture).ToString(CultureInfo.CurrentCulture);
+                case "wstring": return data.Value;
+                default: throw new InvalidOperationException($"Набор «{setName}»: неподдерживаемый тип значения «{(string)data.Attribute("type")}».");
+            }
+        }
+
+
+        private static bool ParseBool(string text)
+        {
+            if (text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
+            if (text == "0" || text.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
+            throw new FormatException($"неверное логическое значение «{text}»");
         }
 
 

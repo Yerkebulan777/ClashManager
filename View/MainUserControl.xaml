@@ -210,6 +210,10 @@
                         <Button Content="Сохранить"
                                 Style="{StaticResource RequiresPropertiesButtonStyle}"
                                 Click="SaveConditionBtn_Click" />
+                        <Button Content="XML…"
+                                ToolTip="Загрузить условия из наборов (selectionset) XML-файла Navisworks"
+                                Style="{StaticResource RequiresPropertiesButtonStyle}"
+                                Click="LoadConditionsXml_Click" />
                         <Button Content="Найти"
                                 ToolTip="Найти элементы, скрыть их и создать набор выбора"
                                 IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"

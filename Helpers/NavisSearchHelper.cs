@@ -12,7 +12,7 @@ namespace ClashManager.Helpers
 {
     internal static class NavisSearchHelper
     {
-        private const string ElementCategoryName = "LcRevitData_Element";
+        internal const string ElementCategoryName = "LcRevitData_Element";
         private const int MaxDistinctMatchedSamplesPerContainer = 8;
         private const int MaxHomogeneousSamplesPerContainer = 2;
         private const int MaxMatchedInspectedPerContainer = 32;
