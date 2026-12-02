@@ -13,6 +13,7 @@ namespace ClashManager.Helpers
     public sealed class XmlClashReportExporter : IClashReportExporter
     {
         private static readonly XNamespace XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
         public ClashExportFormat Format => ClashExportFormat.Xml;
         public string Filter => "XML-отчёт Navisworks (*.xml)|*.xml";
@@ -30,7 +31,7 @@ namespace ClashManager.Helpers
 
             XmlWriterSettings settings = new XmlWriterSettings
             {
-                Encoding = new UTF8Encoding(false),
+                Encoding = Utf8NoBom,
                 Indent = true,
                 IndentChars = "  "
             };

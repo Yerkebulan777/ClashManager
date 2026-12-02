@@ -91,10 +91,14 @@ namespace ClashManager.Helpers
                 worksheet.Cell(row, 8).Value = test.ApprovedCount;
                 worksheet.Cell(row, 9).Value = test.ResolvedCount;
 
-                IXLRange dataRange = worksheet.Range(row, 2, row, headers.Length);
+                row++;
+            }
+
+            if (row > 2)
+            {
+                IXLRange dataRange = worksheet.Range(2, 2, row - 1, headers.Length);
                 dataRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
                 dataRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
-                row++;
             }
         }
 

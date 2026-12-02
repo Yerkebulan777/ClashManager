@@ -14,6 +14,7 @@ namespace ClashManager.Helpers
     public sealed class HtmlClashReportExporter : IClashReportExporter
     {
         private const string TabularStylesheetName = "clash_report_html_tabular.xsl";
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
         private static readonly Lazy<XslCompiledTransform> TabularTransform = new Lazy<XslCompiledTransform>(() =>
         {
@@ -33,9 +34,12 @@ namespace ClashManager.Helpers
                 throw new ArgumentNullException(nameof(report));
             }
 
-            string html = BuildHtml(report);
             ClashReportFileWriter.EnsureDirectory(filePath);
-            File.WriteAllText(filePath, html, new UTF8Encoding(false));
+            using (FileStream stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+            {
+                Transform(report, null, writer);
+            }
         }
 
         public IReadOnlyList<string> ExportSeparate(ClashReportData report, string targetDirectory)
@@ -55,7 +59,6 @@ namespace ClashManager.Helpers
             List<string> savedFiles = new List<string>(report.Tests.Count);
             HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string logoSourcePath = ResolveNavisworksLogoPath();
-            Encoding utf8NoBom = new UTF8Encoding(false);
 
             foreach (ClashReportTest test in report.Tests)
             {
@@ -80,9 +83,13 @@ namespace ClashManager.Helpers
                     report.GeneratedAt,
                     new[] { test });
 
-                string html = BuildHtml(singleTestReport, logoHref);
                 string outputPath = Path.Combine(targetDirectory, safeStem + DefaultExtension);
-                File.WriteAllText(outputPath, html, utf8NoBom);
+                using (FileStream stream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+                {
+                    Transform(singleTestReport, logoHref, writer);
+                }
+
                 savedFiles.Add(outputPath);
             }
 
@@ -101,12 +108,24 @@ namespace ClashManager.Helpers
                 throw new ArgumentNullException(nameof(report));
             }
 
-            XDocument document = XmlClashReportExporter.BuildTabularHtmlDocument(report, logoHref);
-            using (XmlReader reader = document.CreateReader())
             using (StringWriter writer = new StringWriter(CultureInfo.InvariantCulture))
             {
-                TabularTransform.Value.Transform(reader, null, writer);
+                Transform(report, logoHref, writer);
                 return writer.ToString();
+            }
+        }
+
+        private static void Transform(ClashReportData report, string logoHref, TextWriter writer)
+        {
+            if (report == null)
+            {
+                throw new ArgumentNullException(nameof(report));
+            }
+
+            XDocument document = XmlClashReportExporter.BuildTabularHtmlDocument(report, logoHref);
+            using (XmlReader reader = document.CreateReader())
+            {
+                TabularTransform.Value.Transform(reader, null, writer);
             }
         }
 

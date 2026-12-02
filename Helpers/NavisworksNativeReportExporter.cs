@@ -27,6 +27,17 @@ namespace ClashManager.Helpers
             "lcclash_report_html_tabular"
         };
         private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
+        private static readonly Encoding Utf8WithBom = new UTF8Encoding(true);
+        private static readonly Encoding UnicodeLittleEndianWithBom = new UnicodeEncoding(false, true);
+        private static readonly Encoding UnicodeBigEndianWithBom = new UnicodeEncoding(true, true);
+        private static readonly (Encoding Encoding, byte[] Preamble)[] EncodingsWithPreamble =
+        {
+            (Utf8WithBom, Utf8WithBom.GetPreamble()),
+            (UnicodeLittleEndianWithBom, UnicodeLittleEndianWithBom.GetPreamble()),
+            (UnicodeBigEndianWithBom, UnicodeBigEndianWithBom.GetPreamble())
+        };
+        private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(false);
+        private static readonly Encoding Utf8WithoutBomStrict = new UTF8Encoding(false, true);
         private static readonly string[] XmlFormatterInternalNames =
         {
             "Clash_ReportFormat_XML",
@@ -256,7 +267,20 @@ namespace ClashManager.Helpers
             List<string> savedFiles,
             List<string> errors)
         {
-            string extension = "." + format.ToString().ToLowerInvariant();
+            string extension;
+            switch (format)
+            {
+                case ClashExportFormat.Html:
+                    extension = ".html";
+                    break;
+                case ClashExportFormat.Xml:
+                    extension = ".xml";
+                    break;
+                default:
+                    extension = "." + format.ToString().ToLowerInvariant();
+                    break;
+            }
+
             HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (ClashReportTest test in tests)
             {
@@ -365,21 +389,35 @@ namespace ClashManager.Helpers
 
         private static Encoding DetectEncoding(byte[] bytes, out int preambleLength)
         {
-            foreach (Encoding withBom in new Encoding[] { new UTF8Encoding(true), new UnicodeEncoding(false, true), new UnicodeEncoding(true, true) })
+            foreach ((Encoding encoding, byte[] preamble) in EncodingsWithPreamble)
             {
-                byte[] preamble = withBom.GetPreamble();
-                if (bytes.Length >= preamble.Length && bytes.Take(preamble.Length).SequenceEqual(preamble))
+                if (bytes.Length < preamble.Length)
+                {
+                    continue;
+                }
+
+                bool matches = true;
+                for (int i = 0; i < preamble.Length; i++)
+                {
+                    if (bytes[i] != preamble[i])
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+
+                if (matches)
                 {
                     preambleLength = preamble.Length;
-                    return withBom;
+                    return encoding;
                 }
             }
 
             preambleLength = 0;
             try
             {
-                _ = new UTF8Encoding(false, true).GetCharCount(bytes);
-                return new UTF8Encoding(false);
+                _ = Utf8WithoutBomStrict.GetCharCount(bytes);
+                return Utf8WithoutBom;
             }
             catch (DecoderFallbackException)
             {
