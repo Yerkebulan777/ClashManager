@@ -115,8 +115,8 @@ namespace ClashManager.Helpers
             Dictionary<string, ClashTest> clashTestsByName = new Dictionary<string, ClashTest>(StringComparer.Ordinal);
             foreach (ClashTest clashTest in clashData.Tests.OfType<ClashTest>())
             {
-                string name = clashTest?.DisplayName ?? string.Empty;
-                if (clashTest != null && !clashTest.IsDisposed && !clashTestsByName.ContainsKey(name))
+                string name = clashTest.DisplayName ?? string.Empty;
+                if (!clashTest.IsDisposed && !clashTestsByName.ContainsKey(name))
                 {
                     clashTestsByName.Add(name, clashTest);
                 }
@@ -378,7 +378,7 @@ namespace ClashManager.Helpers
             preambleLength = 0;
             try
             {
-                new UTF8Encoding(false, true).GetCharCount(bytes);
+                _ = new UTF8Encoding(false, true).GetCharCount(bytes);
                 return new UTF8Encoding(false);
             }
             catch (DecoderFallbackException)

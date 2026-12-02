@@ -218,7 +218,7 @@ namespace ClashManager.Helpers
                 throw new ArgumentNullException(nameof(report));
             }
 
-            if (!TryResolveDocumentReportTarget(documentFilePath, out string directoryPath, out string baseFileName, out string htmlDirectoryPath, out string xmlDirectoryPath, out string imagesDirectoryPath, out string error))
+            if (!TryResolveDocumentReportTarget(documentFilePath, out string directoryPath, out string baseFileName, out string htmlDirectoryPath, out string xmlDirectoryPath, out _, out string error))
             {
                 return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
             }

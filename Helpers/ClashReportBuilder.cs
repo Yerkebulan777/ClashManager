@@ -47,7 +47,7 @@ namespace ClashManager.Helpers
             {
                 foreach (ClashTest test in clashData.Tests.OfType<ClashTest>())
                 {
-                    if (test == null || test.IsDisposed)
+                    if (test.IsDisposed)
                     {
                         continue;
                     }
@@ -121,11 +121,11 @@ namespace ClashManager.Helpers
                             ResolveGridLocation(gridSystem, group.Center, groupCenter),
                             group.Description,
                             group.Priority,
-                            group.CreatedTimeVaries ? (DateTime?)null : group.CreatedTime,
+                            group.CreatedTimeVaries ? null : group.CreatedTime,
                             group.AssignedToVaries ? string.Empty : GetAssigneeName(group.AssignedTo),
-                            group.ApprovedTimeVaries ? (DateTime?)null : group.ApprovedTime,
+                            group.ApprovedTimeVaries ? null : group.ApprovedTime,
                             group.ApprovedByVaries ? string.Empty : GetAssigneeName(group.ApprovedBy),
-                            group.ResolvedTimeVaries ? (DateTime?)null : group.ResolvedTime,
+                            group.ResolvedTimeVaries ? null : group.ResolvedTime,
                             group.ResolvedByVaries ? string.Empty : GetAssigneeName(group.ResolvedBy),
                             groupCenter,
                             groupResults,

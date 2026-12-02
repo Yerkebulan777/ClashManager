@@ -173,7 +173,7 @@ namespace ClashManager.Helpers
                 new XAttribute(XNamespace.Xmlns + "xsi", XsiNamespace),
                 new XAttribute("units", units),
                 new XAttribute("filename", fileNameOnly),
-                new XAttribute("filepath", documentFileName),
+                new XAttribute("filepath", documentFileName ?? string.Empty),
                 batchTestElement);
 
             return new XDocument(new XDeclaration("1.0", "utf-8", null), exchangeElement);

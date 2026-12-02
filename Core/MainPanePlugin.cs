@@ -1,5 +1,6 @@
 ﻿using Autodesk.Navisworks.Api.Plugins;
 using ClashManager.Logging;
+using ClashManager.View;
 using System.Windows.Forms;
 using System.Windows.Forms.Integration;
 

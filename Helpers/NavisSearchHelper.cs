@@ -111,8 +111,8 @@ namespace ClashManager.Helpers
             public ObservableCollection<DataProperty> BuildResult()
             {
                 return new ObservableCollection<DataProperty>(properties.Values
-                    .OrderBy(property => property.DisplayName)
-                    .ThenBy(property => property.Name));
+                    .OrderBy(property => property.DisplayName, StringComparer.CurrentCulture)
+                    .ThenBy(property => property.Name, StringComparer.CurrentCulture));
             }
 
             public void Dispose()

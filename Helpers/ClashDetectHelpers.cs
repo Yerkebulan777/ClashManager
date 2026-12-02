@@ -183,9 +183,8 @@ namespace ClashManager.Helpers
                 return new List<ClashTestModel>();
             }
 
-            double toMillimeters = UnitConversion.ScaleFactor(document.Units, Units.Millimeters);
             return clashData.Tests.OfType<ClashTest>()
-                .Select(test => new ClashTestModel(test, toMillimeters))
+                .Select(test => new ClashTestModel(test))
                 .ToList();
         }
 
@@ -249,7 +248,7 @@ namespace ClashManager.Helpers
                 }
 
                 ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true };
-                int totalPlanned = 0;
+                int totalPlanned;
 
                 document.StartDisableUndo();
                 try
@@ -1007,7 +1006,7 @@ namespace ClashManager.Helpers
             }
 
             HashSet<ModelItem> expectedSet = new HashSet<ModelItem>(expectedItems);
-            return expectedSet.Count == explicitItems.Count && expectedSet.SetEquals(explicitItems.Cast<ModelItem>());
+            return expectedSet.Count == explicitItems.Count && expectedSet.SetEquals(explicitItems);
         }
 
 

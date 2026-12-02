@@ -164,12 +164,15 @@ namespace ClashManager.Helpers
                     item => document.SelectionSets.Remove(item),
                     (index, item) => document.SelectionSets.InsertCopy(index, item),
                     null);
-                ImportAll(testElements, "Проверка", xmlPath, skipped,
-                    (element, name) => BuildClashTest(document, element, name, fileToDocument),
-                    () => clashData.Tests,
-                    item => clashData.TestsRemove((ClashTest)item),
-                    (index, item) => clashData.TestsInsertCopy(index, (ClashTest)item),
-                    result.TestNames);
+                if (clashData != null)
+                {
+                    ImportAll(testElements, "Проверка", xmlPath, skipped,
+                        (element, name) => BuildClashTest(document, element, name, fileToDocument),
+                        () => clashData.Tests,
+                        item => clashData.TestsRemove((ClashTest)item),
+                        (index, item) => clashData.TestsInsertCopy(index, (ClashTest)item),
+                        result.TestNames);
+                }
                 transaction.Commit();
             }
 

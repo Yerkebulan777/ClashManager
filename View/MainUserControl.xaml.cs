@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -18,12 +19,11 @@ using System.Windows.Threading;
 using ComboBox = System.Windows.Controls.ComboBox;
 using MessageBox = System.Windows.Forms.MessageBox;
 using NavisApplication = Autodesk.Navisworks.Api.Application;
-using UserControl = System.Windows.Controls.UserControl;
 
 
-namespace ClashManager
+namespace ClashManager.View
 {
-    public partial class MainUserControl : UserControl, INotifyPropertyChanged
+    public partial class MainUserControl : INotifyPropertyChanged
     {
         private Document activeDocument { get; set; }
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
@@ -93,11 +93,12 @@ namespace ClashManager
                     using (modelItemlViewData.DeferRefresh())
                     {
                         modelItemlViewData.SortDescriptions.Clear();
-                        modelItemlViewData.GroupDescriptions.Clear();
+                        var groupDescriptions = modelItemlViewData.GroupDescriptions;
+                        groupDescriptions?.Clear();
+                        groupDescriptions?.Add(new PropertyGroupDescription(nameof(ItemFileModel.ProjectDiscipline)));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.ProjectDiscipline), ListSortDirection.Ascending));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.SortedName), ListSortDirection.Ascending));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.DigitName), ListSortDirection.Ascending));
-                        modelItemlViewData.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ItemFileModel.ProjectDiscipline)));
                     }
                 }
 
@@ -379,7 +380,7 @@ namespace ClashManager
         {
             List<ClashTestModel> tests = document != null && !document.IsClear
                 ? ClashDetectHelpers.GetClashTestModelCollection(document)
-                    .OrderBy(test => test.DisplayName)
+                    .OrderBy(test => test.DisplayName, StringComparer.CurrentCulture)
                     .ToList()
                 : new List<ClashTestModel>();
 
@@ -576,12 +577,10 @@ namespace ClashManager
         private bool TrySelectProjectFolder(out string selectedPath)
         {
             selectedPath = null;
-            using (FolderBrowserDialog dialog = new FolderBrowserDialog
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
             {
-                Description = ProjectStructureHelper.SelectProjectFolderDescription,
-                ShowNewFolderButton = false
-            })
-            {
+                dialog.Description = ProjectStructureHelper.SelectProjectFolderDescription;
+                dialog.ShowNewFolderButton = false;
                 if (!string.IsNullOrEmpty(projectPath) && Directory.Exists(projectPath))
                 {
                     dialog.SelectedPath = projectPath;
@@ -791,8 +790,10 @@ namespace ClashManager
 
         private void AddTemplate_Click(object sender, RoutedEventArgs args)
         {
-            using (OpenFileDialog dialog = new OpenFileDialog { Filter = "XML-шаблон (*.xml)|*.xml", Title = "Добавить шаблон проверок" })
+            using (OpenFileDialog dialog = new OpenFileDialog())
             {
+                dialog.Filter = "XML-шаблон (*.xml)|*.xml";
+                dialog.Title = "Добавить шаблон проверок";
                 if (dialog.ShowDialog(NavisApplication.Gui.MainWindow) != DialogResult.OK)
                 {
                     return;
@@ -920,7 +921,7 @@ namespace ClashManager
                     Mouse.OverrideCursor = previousCursor;
                 }
 
-                string timestamp = DateTime.Now.ToString("HH:mm:ss");
+                string timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
                 if (result.IsSuccess)
                 {
                     SetReportExported(true);
@@ -1052,9 +1053,11 @@ namespace ClashManager
 
         private void LoadConditionsXml_Click(object sender, RoutedEventArgs args)
         {
-            using (OpenFileDialog dialog = new OpenFileDialog { Filter = "XML (*.xml)|*.xml", Title = "Наборы поиска (selectionset)" })
+            using (OpenFileDialog dialog = new OpenFileDialog())
             {
-                if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+                dialog.Filter = "XML (*.xml)|*.xml";
+                dialog.Title = "Наборы поиска (selectionset)";
+                if (dialog.ShowDialog() != DialogResult.OK)
                 {
                     return;
                 }
