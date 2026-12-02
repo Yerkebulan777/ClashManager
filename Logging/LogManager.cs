@@ -11,10 +11,11 @@ namespace ClashManager.Logging
         private const int RetentionDays = 3;
         private const string DateFormat = "yyyy-MM-dd HH:mm:ss";
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
-        private static readonly string LogsDirectory = Path.Combine(
+        // Per-user ClashManager folder (Logs, Templates).
+        public static readonly string AppDataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "ClashManager",
-            "Logs");
+            "ClashManager");
+        private static readonly string LogsDirectory = Path.Combine(AppDataDirectory, "Logs");
         private static readonly object Sync = new object();
         private static StreamWriter _writer;
 

@@ -1,5 +1,6 @@
 using Autodesk.Navisworks.Api;
 using Autodesk.Navisworks.Api.Clash;
+using ClashManager.Logging;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -22,19 +23,23 @@ namespace ClashManager.Helpers
         private const string DefaultCategoryName = "LcOaNode";
 
 
-        public static string TemplatesDirectory =>
+        // User-editable folder next to Logs; seeded from the bundle's Templates on first use, never overwritten.
+        public static string TemplatesDirectory => Path.Combine(LogManager.AppDataDirectory, "Templates");
+
+        private static string BundledTemplatesDirectory =>
             Path.Combine(Path.GetDirectoryName(typeof(ClashTemplateImporter).Assembly.Location) ?? string.Empty, "Templates");
 
 
         public static List<string> GetTemplateFiles()
         {
+            SeedMissingTemplates();
             return Directory.Exists(TemplatesDirectory)
                 ? Directory.GetFiles(TemplatesDirectory, "*.xml").OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase).ToList()
                 : new List<string>();
         }
 
 
-        public static (int Sets, int Tests) Import(Document document, string xmlPath)
+        public static (int Sets, int Tests, List<string> Skipped) Import(Document document, string xmlPath)
         {
             XElement exchange = XDocument.Load(xmlPath).Root
                 ?? throw new InvalidOperationException("Пустой XML-файл.");
@@ -53,28 +58,63 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException("Clash Detective недоступен для текущего документа.");
             }
 
+            List<string> skipped = new List<string>();
+            int importedSets;
+            int importedTests;
             using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
             {
-                foreach (XElement element in setElements)
-                {
-                    ImportSelectionSet(document, element, fileToDocument);
-                }
-
-                foreach (XElement element in testElements)
-                {
-                    ImportClashTest(document, clashData, element, fileToDocument);
-                }
-
+                importedSets = ImportAll(setElements, "Набор", xmlPath, skipped,
+                    (element, name) => BuildSelectionSet(element, name, fileToDocument),
+                    () => document.SelectionSets.Value,
+                    item => document.SelectionSets.Remove(item),
+                    (index, item) => document.SelectionSets.InsertCopy(index, item));
+                importedTests = ImportAll(testElements, "Проверка", xmlPath, skipped,
+                    (element, name) => BuildClashTest(document, element, name, fileToDocument),
+                    () => clashData.Tests,
+                    item => clashData.TestsRemove((ClashTest)item),
+                    (index, item) => clashData.TestsInsertCopy(index, (ClashTest)item));
                 transaction.Commit();
             }
 
-            return (setElements.Count, testElements.Count);
+            return (importedSets, importedTests, skipped);
         }
 
 
-        private static void ImportSelectionSet(Document document, XElement element, double fileToDocument)
+        /// <summary>
+        /// For each element: build the replacement first (a bad template throws before anything is deleted),
+        /// remove same-named root items, then insert at the old position. Skips and logs the item if a duplicate survives.
+        /// </summary>
+        private static int ImportAll(
+            List<XElement> elements, string label, string xmlPath, List<string> skipped,
+            Func<XElement, string, SavedItem> build, Func<SavedItemCollection> getRootItems,
+            Action<SavedItem> remove, Action<int, SavedItem> insert)
         {
-            string name = RequiredAttribute(element, "name");
+            int imported = 0;
+            foreach (XElement element in elements)
+            {
+                string name = RequiredAttribute(element, "name");
+                using (SavedItem replacement = build(element, name))
+                {
+                    int index = RemoveSameNamed(getRootItems, name, remove);
+                    if (index < 0)
+                    {
+                        string message = $"{label} «{name}»: не удалось удалить существующий дубль";
+                        skipped.Add(message);
+                        LogManager.Warn(nameof(ClashTemplateImporter), $"Skipped on import from '{xmlPath}': {message}");
+                        continue;
+                    }
+
+                    insert(index, replacement);
+                    imported++;
+                }
+            }
+
+            return imported;
+        }
+
+
+        private static SavedItem BuildSelectionSet(XElement element, string name, double fileToDocument)
+        {
             XElement findSpec = element.Element("findspec");
             using (Search search = new Search())
             {
@@ -89,27 +129,15 @@ namespace ClashManager.Helpers
                 }
 
                 // shortcut: explicit-item sets (<selection>) import as empty sets, add item paths if such templates appear.
-                using (SelectionSet set = new SelectionSet(search) { DisplayName = name })
-                {
-                    SavedItemCollection rootItems = document.SelectionSets.Value;
-                    int index = FindReplaceIndex(rootItems, name);
-                    if (index >= 0)
-                    {
-                        document.SelectionSets.ReplaceWithCopy(index, set);
-                    }
-                    else
-                    {
-                        document.SelectionSets.AddCopy(set);
-                    }
-                }
+                return new SelectionSet(search) { DisplayName = name };
             }
         }
 
 
-        private static void ImportClashTest(Document document, DocumentClashTests clashData, XElement element, double fileToDocument)
+        private static SavedItem BuildClashTest(Document document, XElement element, string name, double fileToDocument)
         {
-            string name = RequiredAttribute(element, "name");
-            using (ClashTest test = new ClashTest())
+            ClashTest test = new ClashTest();
+            try
             {
                 test.DisplayName = name;
                 test.TestType = ParseTestType((string)element.Attribute("test_type"));
@@ -117,17 +145,12 @@ namespace ClashManager.Helpers
                 test.MergeComposites = (string)element.Attribute("merge_composites") == "1";
                 FillSelection(document, test.SelectionA, element.Element("left"), name);
                 FillSelection(document, test.SelectionB, element.Element("right"), name);
-
-                SavedItemCollection rootTests = clashData.Tests;
-                int index = FindReplaceIndex(rootTests, name);
-                if (index >= 0 && rootTests[index] is ClashTest existing)
-                {
-                    clashData.TestsEditTestFromCopy(existing, test);
-                }
-                else
-                {
-                    clashData.TestsAddCopy(test);
-                }
+                return test;
+            }
+            catch
+            {
+                test.Dispose();
+                throw;
             }
         }
 
@@ -284,20 +307,68 @@ namespace ClashManager.Helpers
         }
 
 
-        /// <summary>Index of a root item to replace on re-import, or -1 to append a new one.</summary>
-        private static int FindReplaceIndex(SavedItemCollection rootItems, string name)
+        /// <summary>
+        /// Removes every same-named set/test from the root. Returns the insert position (the first duplicate's
+        /// index, or the end if none), or -1 if a duplicate is still there so the caller skips the item.
+        /// </summary>
+        // shortcut: if only some of several duplicates are removed, the removed ones are not restored; add undo if that is ever seen.
+        private static int RemoveSameNamed(Func<SavedItemCollection> getRootItems, string name, Action<SavedItem> remove)
         {
-            // Re-import replaces same-named items instead of duplicating them; folders are never replaced.
-            // ClashTest derives from GroupItem, so match the concrete types rather than excluding GroupItem.
-            for (int i = 0; i < rootItems.Count; i++)
+            SavedItemCollection rootItems = getRootItems();
+            List<SavedItem> duplicates = rootItems.Where(item => IsSameNamed(item, name)).ToList();
+            if (duplicates.Count == 0)
             {
-                if (rootItems[i].DisplayName == name && (rootItems[i] is SelectionSet || rootItems[i] is ClashTest))
+                return rootItems.Count;
+            }
+
+            int index = rootItems.IndexOf(duplicates[0]);
+            foreach (SavedItem duplicate in duplicates)
+            {
+                try
                 {
-                    return i;
+                    remove(duplicate);
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Error(nameof(ClashTemplateImporter), $"Failed to remove duplicate '{name}'.", ex);
                 }
             }
 
-            return -1;
+            // Re-read the collection: removal may silently do nothing (e.g. a locked item).
+            return getRootItems().Any(item => IsSameNamed(item, name)) ? -1 : index;
+        }
+
+
+        private static void SeedMissingTemplates()
+        {
+            try
+            {
+                if (!Directory.Exists(BundledTemplatesDirectory))
+                {
+                    return;
+                }
+
+                Directory.CreateDirectory(TemplatesDirectory);
+                foreach (string source in Directory.GetFiles(BundledTemplatesDirectory, "*.xml"))
+                {
+                    string target = Path.Combine(TemplatesDirectory, Path.GetFileName(source));
+                    if (!File.Exists(target))
+                    {
+                        File.Copy(source, target);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error(nameof(ClashTemplateImporter), $"Failed to seed templates into '{TemplatesDirectory}'.", ex);
+            }
+        }
+
+
+        // ClashTest derives from GroupItem, so match the concrete types; same-named folders are left alone.
+        private static bool IsSameNamed(SavedItem item, string name)
+        {
+            return item.DisplayName == name && (item is SelectionSet || item is ClashTest);
         }
     }
 }

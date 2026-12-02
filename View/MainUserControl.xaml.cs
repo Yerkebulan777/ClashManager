@@ -840,10 +840,20 @@ namespace ClashManager
 
             try
             {
-                var (sets, tests) = ClashTemplateImporter.Import(document, path);
+                var (sets, tests, skipped) = ClashTemplateImporter.Import(document, path);
                 ExportStatusText = $"Импортировано из «{Path.GetFileName(path)}»: наборов {sets}, проверок {tests}.";
                 ExportStatusToolTip = path;
-                LogManager.Info(nameof(MainUserControl), $"Imported {sets} set(s) and {tests} test(s) from '{path}'.");
+                LogManager.Info(nameof(MainUserControl), $"Imported {sets} set(s) and {tests} test(s) from '{path}', skipped {skipped.Count}.");
+
+                if (skipped.Count > 0)
+                {
+                    string skippedList = FormatFileListPreview(skipped, 20);
+                    ExportStatusText = ExportStatusText.TrimEnd('.') + $", пропущено {skipped.Count}.";
+                    ExportStatusToolTip = path + Environment.NewLine + skippedList;
+                    MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        $"Импорт завершён. Пропущено (дубль не удалён): {skipped.Count}{Environment.NewLine}{Environment.NewLine}{skippedList}",
+                        "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -888,7 +898,7 @@ namespace ClashManager
 
             return string.Join(Environment.NewLine, paths.Take(maxItems))
                 + Environment.NewLine
-                + $"... и ещё {paths.Count - maxItems} файл(ов)";
+                + $"... и ещё {paths.Count - maxItems}";
         }
 
 

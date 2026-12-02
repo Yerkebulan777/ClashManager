@@ -18,6 +18,7 @@
     <Reference Include="Autodesk.Navisworks.Clash" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll" Private="false" />
     <PackageReference Include="ClosedXML" Version="0.104.1" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+    <!-- Default templates ship with the plugin; at runtime missing ones are copied to Documents\ClashManager\Templates. -->
     <None Include="Templates\*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

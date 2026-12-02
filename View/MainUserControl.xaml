@@ -157,7 +157,7 @@
                                     ToolTip="Импортировать наборы поиска и проверки из XML (как «Импорт проверок» в Clash Detective). Одноимённые наборы и проверки заменяются."
                                     Click="ImportTemplate_Click" />
                             <ComboBox AutomationProperties.Name="XML-шаблон проверок"
-                                      ToolTip="Файлы из папки Templates рядом с плагином; список обновляется при открытии"
+                                      ToolTip="Файлы из папки Документы\ClashManager\Templates; список обновляется при открытии"
                                       ItemsSource="{Binding XmlTemplateFiles}"
                                       SelectedValuePath="Key"
                                       SelectedValue="{Binding SelectedXmlTemplate, Mode=TwoWay}"
