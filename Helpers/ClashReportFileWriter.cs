@@ -1,4 +1,3 @@
-using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,14 +5,6 @@ using System.Text;
 
 namespace ClashManager.Helpers
 {
-    public interface IClashReportExporter
-    {
-        ClashExportFormat Format { get; }
-        string Filter { get; }
-        string DefaultExtension { get; }
-        void Export(ClashReportData report, string filePath);
-    }
-
     internal static class ClashReportFileWriter
     {
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -60,11 +51,6 @@ namespace ClashManager.Helpers
             if (ReservedDeviceNames.Contains(deviceCandidate))
             {
                 sanitized = "_" + sanitized;
-            }
-
-            if (usedNames == null)
-            {
-                return sanitized;
             }
 
             string uniqueName = sanitized;

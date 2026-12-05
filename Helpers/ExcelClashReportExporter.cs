@@ -1,42 +1,42 @@
 using ClosedXML.Excel;
 using ClashManager.Models;
 using System;
+using System.Collections.Generic;
 
 namespace ClashManager.Helpers
 {
-    public sealed class ExcelClashReportExporter : IClashReportExporter
+    // The fast, always-complete summary of the clash tests.
+    public sealed class ExcelClashReportExporter
     {
-        public ClashExportFormat Format => ClashExportFormat.Excel;
-        public string Filter => "Excel Workbook (*.xlsx)|*.xlsx";
-        public string DefaultExtension => ".xlsx";
+        public const string DefaultExtension = ".xlsx";
 
-        public void Export(ClashReportData report, string filePath)
+        public void Export(IReadOnlyList<ClashReportTest> tests, string filePath)
         {
-            if (report == null)
+            if (tests == null)
             {
-                throw new ArgumentNullException(nameof(report));
+                throw new ArgumentNullException(nameof(tests));
             }
 
             ClashReportFileWriter.EnsureDirectory(filePath);
-            using (XLWorkbook workbook = BuildWorkbook(report))
+            using (XLWorkbook workbook = BuildWorkbook(tests))
             {
                 workbook.SaveAs(filePath);
             }
         }
 
-        public static XLWorkbook BuildWorkbook(ClashReportData report)
+        public static XLWorkbook BuildWorkbook(IReadOnlyList<ClashReportTest> tests)
         {
-            if (report == null)
+            if (tests == null)
             {
-                throw new ArgumentNullException(nameof(report));
+                throw new ArgumentNullException(nameof(tests));
             }
 
             XLWorkbook workbook = new XLWorkbook();
-            BuildSummarySheet(workbook, report);
+            BuildSummarySheet(workbook, tests);
             return workbook;
         }
 
-        private static void BuildSummarySheet(XLWorkbook workbook, ClashReportData report)
+        private static void BuildSummarySheet(XLWorkbook workbook, IReadOnlyList<ClashReportTest> tests)
         {
             string[] headers = new[]
             {
@@ -74,10 +74,10 @@ namespace ClashManager.Helpers
             worksheet.Column(9).Width = 12;
 
             int row = 2;
-            foreach (ClashReportTest test in report.Tests)
+            foreach (ClashReportTest test in tests)
             {
                 worksheet.Cell(row, 1).Value = test.Name;
-                worksheet.Cell(row, 2).Value = IsFinite(test.ToleranceMm) ? test.ToleranceMm : 0d;
+                worksheet.Cell(row, 2).Value = double.IsNaN(test.ToleranceMm) || double.IsInfinity(test.ToleranceMm) ? 0d : test.ToleranceMm;
                 worksheet.Cell(row, 3).Value = test.TotalCount;
                 if (test.LastRun is DateTime lastRun)
                 {
@@ -100,11 +100,6 @@ namespace ClashManager.Helpers
                 dataRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
                 dataRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
             }
-        }
-
-        private static bool IsFinite(double value)
-        {
-            return !double.IsNaN(value) && !double.IsInfinity(value);
         }
     }
 }

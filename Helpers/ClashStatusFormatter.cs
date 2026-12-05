@@ -118,10 +118,7 @@ namespace ClashManager.Helpers
 
         public static string ExportPartialMessage(ClashReportBatchExportResult result)
         {
-            return $"Часть отчётов не удалось сохранить.{Environment.NewLine}{Environment.NewLine}Ошибки:"
-                + $"{Environment.NewLine}{string.Join(Environment.NewLine, result.Errors)}"
-                + $"{Environment.NewLine}{Environment.NewLine}Сохранено файлов ({result.SavedFiles.Count}):"
-                + $"{Environment.NewLine}{FileListPreview(result.SavedFiles, 10)}";
+            return $"Часть отчётов не удалось сохранить.{Environment.NewLine}{Environment.NewLine}{ExportPartialToolTip(result)}";
         }
 
 

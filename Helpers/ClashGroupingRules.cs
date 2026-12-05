@@ -368,7 +368,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static string FirstNonEmpty(params string[] values)
+        internal static string FirstNonEmpty(params string[] values)
         {
             foreach (string value in values)
             {

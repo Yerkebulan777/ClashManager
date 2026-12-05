@@ -986,49 +986,18 @@ namespace ClashManager.View
 
         private void Group_Click(object sender, RoutedEventArgs args)
         {
-            Document document = activeDocument;
-            DocumentClashTests clashData = document?.GetClash()?.TestsData;
-            List<ClashTest> tests = GetSelectedClashTests(clashData);
-            if (tests.Count == 0 || operations.IsBusy)
-            {
-                return;
-            }
-
-            GroupingMode first = GroupByMode;
-            GroupingMode second = ThenByMode;
-            HashSet<string> testNames = new HashSet<string>(tests.Select(test => test.DisplayName), StringComparer.Ordinal);
-            if (!operations.TryEnter(PaneOperation.GroupingClashes))
-            {
-                return;
-            }
-
-            OnPropertyChanged(nameof(CanExportReport));
-            try
-            {
-                ClashGroupingResult result = ClashGroupingHelpers.Group(document, clashData, tests, first, second, itemViewModelList);
-                if (result.TestCount > 0)
-                {
-                    // The groups are a part of the reports.
-                    SetReportExported(false);
-                }
-
-                ExportStatusText = ClashStatusFormatter.GroupingText(result);
-                ExportStatusToolTip = ClashStatusFormatter.GroupingToolTip(result);
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError("Группировка коллизий", ex);
-            }
-            finally
-            {
-                operations.Exit();
-                OnPropertyChanged(nameof(CanExportReport));
-                RefreshClashTests(testNames);
-            }
+            RunGrouping(isUngroup: false);
         }
 
 
         private void Ungroup_Click(object sender, RoutedEventArgs args)
+        {
+            RunGrouping(isUngroup: true);
+        }
+
+
+        // Groups, or ungroups, the results of the selected tests.
+        private void RunGrouping(bool isUngroup)
         {
             Document document = activeDocument;
             DocumentClashTests clashData = document?.GetClash()?.TestsData;
@@ -1047,7 +1016,9 @@ namespace ClashManager.View
             OnPropertyChanged(nameof(CanExportReport));
             try
             {
-                ClashGroupingResult result = ClashGroupingHelpers.Ungroup(document, clashData, tests);
+                ClashGroupingResult result = isUngroup
+                    ? ClashGroupingHelpers.Ungroup(document, clashData, tests)
+                    : ClashGroupingHelpers.Group(document, clashData, tests, GroupByMode, ThenByMode, itemViewModelList);
                 if (result.TestCount > 0)
                 {
                     // The groups are a part of the reports.
@@ -1059,7 +1030,7 @@ namespace ClashManager.View
             }
             catch (Exception ex)
             {
-                ShowCommandError("Разгруппировка коллизий", ex);
+                ShowCommandError(isUngroup ? "Разгруппировка коллизий" : "Группировка коллизий", ex);
             }
             finally
             {

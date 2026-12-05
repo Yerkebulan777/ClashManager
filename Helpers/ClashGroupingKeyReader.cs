@@ -290,8 +290,8 @@ namespace ClashManager.Helpers
                 SourceFile = sourceFile,
                 Id = FindIdentity(start),
                 NodeKey = "node" + ordinal,
-                Name = FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
-                Category = FirstNonEmpty(
+                Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
+                Category = ClashGroupingRules.FirstNonEmpty(
                     FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
                     element.ClassDisplayName),
                 System = FindSystem(element),
@@ -338,7 +338,7 @@ namespace ClashManager.Helpers
 
                 if (node.HasModel && node.Model != null)
                 {
-                    return FirstNonEmpty(node.Model.SourceFileName, node.Model.FileName, node.DisplayName);
+                    return ClashGroupingRules.FirstNonEmpty(node.Model.SourceFileName, node.Model.FileName, node.DisplayName);
                 }
             }
 
@@ -520,20 +520,6 @@ namespace ClashManager.Helpers
             }
 
             return DisciplineKind.Unknown;
-        }
-
-
-        private static string FirstNonEmpty(params string[] values)
-        {
-            foreach (string value in values)
-            {
-                if (!string.IsNullOrEmpty(value))
-                {
-                    return value;
-                }
-            }
-
-            return null;
         }
 
 
