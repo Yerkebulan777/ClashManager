@@ -792,7 +792,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static ClashTest ResolveClashTest(DocumentClashTests clashData, Guid testId)
+        internal static ClashTest ResolveClashTest(DocumentClashTests clashData, Guid testId)
         {
             if (clashData == null || testId == Guid.Empty)
             {

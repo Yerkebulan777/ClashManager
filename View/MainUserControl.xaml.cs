@@ -145,6 +145,7 @@ namespace ClashManager.View
         public bool CanExportReport => ClashTests.Count > 0
             && !operations.IsActive(PaneOperation.Exporting)
             && !operations.IsActive(PaneOperation.UpdatingClashes)
+            && !operations.IsActive(PaneOperation.GroupingClashes)
             && !isReportExported;
 
 
@@ -231,6 +232,37 @@ namespace ClashManager.View
                 }
             }
         }
+
+
+        // The modes of the two levels of grouping with their names, as the combo boxes list them.
+        public List<KeyValuePair<GroupingMode, string>> GroupByModes { get; } = ClashGroupingRules.GroupByModes;
+        public List<KeyValuePair<GroupingMode, string>> ThenByModes { get; } = ClashGroupingRules.ThenByModes;
+
+        private GroupingMode groupByMode = GroupingMode.Storey;
+        public GroupingMode GroupByMode
+        {
+            get => groupByMode;
+            set
+            {
+                groupByMode = value;
+                OnPropertyChanged(nameof(GroupByMode));
+            }
+        }
+
+
+        private GroupingMode thenByMode = GroupingMode.None;
+        public GroupingMode ThenByMode
+        {
+            get => thenByMode;
+            set
+            {
+                thenByMode = value;
+                OnPropertyChanged(nameof(ThenByMode));
+            }
+        }
+
+
+        public bool CanGroupClashes => ClashTestListBox?.SelectedItems.Count > 0;
 
 
         public ObservableCollection<ConditionModel> Conditions { get; } = new ObservableCollection<ConditionModel>();
@@ -937,6 +969,137 @@ namespace ClashManager.View
             {
                 operations.Exit();
                 OnPropertyChanged(nameof(CanExportReport));
+            }
+        }
+
+
+        #endregion
+
+
+        #region ClashGrouping
+
+        private void ClashTests_SelectionChanged(object sender, SelectionChangedEventArgs args)
+        {
+            OnPropertyChanged(nameof(CanGroupClashes));
+        }
+
+
+        private void Group_Click(object sender, RoutedEventArgs args)
+        {
+            Document document = activeDocument;
+            DocumentClashTests clashData = document?.GetClash()?.TestsData;
+            List<ClashTest> tests = GetSelectedClashTests(clashData);
+            if (tests.Count == 0 || operations.IsBusy)
+            {
+                return;
+            }
+
+            GroupingMode first = GroupByMode;
+            GroupingMode second = ThenByMode;
+            HashSet<string> testNames = new HashSet<string>(tests.Select(test => test.DisplayName), StringComparer.Ordinal);
+            if (!operations.TryEnter(PaneOperation.GroupingClashes))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(CanExportReport));
+            try
+            {
+                ClashGroupingResult result = ClashGroupingHelpers.Group(document, clashData, tests, first, second, itemViewModelList);
+                if (result.TestCount > 0)
+                {
+                    // The groups are a part of the reports.
+                    SetReportExported(false);
+                }
+
+                ExportStatusText = ClashStatusFormatter.GroupingText(result);
+                ExportStatusToolTip = ClashStatusFormatter.GroupingToolTip(result);
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Группировка коллизий", ex);
+            }
+            finally
+            {
+                operations.Exit();
+                OnPropertyChanged(nameof(CanExportReport));
+                RefreshClashTests(testNames);
+            }
+        }
+
+
+        private void Ungroup_Click(object sender, RoutedEventArgs args)
+        {
+            Document document = activeDocument;
+            DocumentClashTests clashData = document?.GetClash()?.TestsData;
+            List<ClashTest> tests = GetSelectedClashTests(clashData);
+            if (tests.Count == 0 || operations.IsBusy)
+            {
+                return;
+            }
+
+            HashSet<string> testNames = new HashSet<string>(tests.Select(test => test.DisplayName), StringComparer.Ordinal);
+            if (!operations.TryEnter(PaneOperation.GroupingClashes))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(CanExportReport));
+            try
+            {
+                ClashGroupingResult result = ClashGroupingHelpers.Ungroup(document, clashData, tests);
+                if (result.TestCount > 0)
+                {
+                    // The groups are a part of the reports.
+                    SetReportExported(false);
+                }
+
+                ExportStatusText = ClashStatusFormatter.GroupingText(result);
+                ExportStatusToolTip = ClashStatusFormatter.GroupingToolTip(result);
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Разгруппировка коллизий", ex);
+            }
+            finally
+            {
+                operations.Exit();
+                OnPropertyChanged(nameof(CanExportReport));
+                RefreshClashTests(testNames);
+            }
+        }
+
+
+        // The selected tests as they are in the document now: the list only keeps the state they had when it was built.
+        private List<ClashTest> GetSelectedClashTests(DocumentClashTests clashData)
+        {
+            if (clashData == null || ClashTestListBox == null)
+            {
+                return new List<ClashTest>();
+            }
+
+            return ClashTestListBox.SelectedItems.OfType<ClashTestModel>()
+                .Select(model => ClashDetectHelpers.ResolveClashTest(clashData, model.TestId))
+                .Where(test => test != null)
+                .ToList();
+        }
+
+
+        // Rebuilds the list of tests from the document and selects the given tests again.
+        private void RefreshClashTests(HashSet<string> testNames)
+        {
+            if (activeDocument == null || activeDocument.IsDisposed)
+            {
+                return;
+            }
+
+            UploadClashTestCollectionView(activeDocument);
+            foreach (ClashTestModel test in ClashTests)
+            {
+                if (testNames.Contains(test.DisplayName))
+                {
+                    ClashTestListBox.SelectedItems.Add(test);
+                }
             }
         }
 

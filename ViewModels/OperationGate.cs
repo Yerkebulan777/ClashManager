@@ -7,6 +7,7 @@ namespace ClashManager.ViewModels
         None,
         LoadingModels,
         UpdatingClashes,
+        GroupingClashes,
         Searching,
         Exporting
     }

@@ -21,7 +21,8 @@ namespace ClashManager.Helpers
             @"[\p{L}]+$",
             RegexOptions.Compiled);
 
-        private static readonly Dictionary<string, Discipline> DisciplinesBySection = new Dictionary<string, Discipline>(StringComparer.OrdinalIgnoreCase)
+        // Also the source of the discipline codes the clash grouping reads from a model path.
+        internal static readonly Dictionary<string, Discipline> DisciplinesBySection = new Dictionary<string, Discipline>(StringComparer.OrdinalIgnoreCase)
         {
             ["AR"] = Discipline.Architecture,
             ["AS"] = Discipline.Architecture,

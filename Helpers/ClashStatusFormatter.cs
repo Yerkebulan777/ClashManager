@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClashManager.Models;
 
 namespace ClashManager.Helpers
 {
@@ -41,6 +42,57 @@ namespace ClashManager.Helpers
                 $"Удалено устаревших: {result.RemovedCount}",
                 $"Время: {result.Elapsed.TotalSeconds:F2} с"
             });
+        }
+
+
+        public static string GroupingText(ClashGroupingResult result)
+        {
+            if (result.IsUngroup)
+            {
+                if (result.WasCanceled)
+                {
+                    return $"Разгруппировка отменена: обработано проверок {result.TestCount}.";
+                }
+
+                return result.TestCount == 0
+                    ? "В выбранных проверках нет групп."
+                    : $"Разгруппировка: {result.ResultCount} результатов в {result.TestCount} проверках.";
+            }
+
+            string title = $"Группировка «{GroupingTitle(result)}»";
+            if (result.WasCanceled)
+            {
+                return $"{title} отменена: обработано проверок {result.TestCount}, результатов {result.ResultCount}.";
+            }
+
+            if (result.TestCount == 0)
+            {
+                return $"{title}: группы не образовались.";
+            }
+
+            string loosePart = result.LooseCount > 0 ? $", {result.LooseCount} вне групп" : string.Empty;
+            return $"{title}: {result.ResultCount} результатов в {result.GroupCount} групп{loosePart}.";
+        }
+
+
+        public static string GroupingToolTip(ClashGroupingResult result)
+        {
+            return string.Join(Environment.NewLine, new[]
+            {
+                $"Проверок: {result.TestCount}",
+                $"Результатов: {result.ResultCount}",
+                $"Групп: {result.GroupCount}",
+                $"Вне групп: {result.LooseCount}",
+                $"Время: {result.Elapsed.TotalSeconds:F2} с"
+            });
+        }
+
+
+        // "Этаж", or "Этаж → Пересечение осей"
+        private static string GroupingTitle(ClashGroupingResult result)
+        {
+            string title = ClashGroupingRules.ModeLabel(result.First);
+            return result.Second == GroupingMode.None ? title : title + " → " + ClashGroupingRules.ModeLabel(result.Second);
         }
 
 
