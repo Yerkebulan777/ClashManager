@@ -145,7 +145,6 @@ namespace ClashManager.View
         public bool CanExportReport => ClashTests.Count > 0
             && !operations.IsActive(PaneOperation.Exporting)
             && !operations.IsActive(PaneOperation.UpdatingClashes)
-            && !operations.IsActive(PaneOperation.GroupingClashes)
             && !isReportExported;
 
 
@@ -204,21 +203,6 @@ namespace ClashManager.View
         }
 
 
-        private bool autoGroupResults = true;
-        public bool AutoGroupResults
-        {
-            get => autoGroupResults;
-            set
-            {
-                if (autoGroupResults != value)
-                {
-                    autoGroupResults = value;
-                    OnPropertyChanged(nameof(AutoGroupResults));
-                }
-            }
-        }
-
-
         private string exportStatusText = string.Empty;
         public string ExportStatusText
         {
@@ -247,37 +231,6 @@ namespace ClashManager.View
                 }
             }
         }
-
-
-        // The modes of the two levels of grouping with their names, as the combo boxes list them.
-        public List<KeyValuePair<GroupingMode, string>> GroupByModes { get; } = ClashGroupingRules.GroupByModes;
-        public List<KeyValuePair<GroupingMode, string>> ThenByModes { get; } = ClashGroupingRules.ThenByModes;
-
-        private GroupingMode groupByMode = GroupingMode.ElementA;
-        public GroupingMode GroupByMode
-        {
-            get => groupByMode;
-            set
-            {
-                groupByMode = value;
-                OnPropertyChanged(nameof(GroupByMode));
-            }
-        }
-
-
-        private GroupingMode thenByMode = GroupingMode.None;
-        public GroupingMode ThenByMode
-        {
-            get => thenByMode;
-            set
-            {
-                thenByMode = value;
-                OnPropertyChanged(nameof(ThenByMode));
-            }
-        }
-
-
-        public bool CanGroupClashes => ClashTestListBox?.SelectedItems.Count > 0;
 
 
         public ObservableCollection<ConditionModel> Conditions { get; } = new ObservableCollection<ConditionModel>();
@@ -767,9 +720,6 @@ namespace ClashManager.View
 
             bool forceRerun = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
             bool skipComplete = SkipCompleteTests && !forceRerun;
-            bool autoGroup = AutoGroupResults;
-            GroupingMode firstGrouping = GroupByMode;
-            GroupingMode secondGrouping = ThenByMode;
             string xmlTemplatePath = SelectedXmlTemplate;
 
             PauseSearchPropertiesLoad();
@@ -815,18 +765,21 @@ namespace ClashManager.View
                 {
                     ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
                     ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
-                    if (autoGroup && result.ExecutedCount > 0 && ReferenceEquals(activeDocument, document) && !document.IsDisposed)
+                    if (result.ExecutedCount > 0 && ReferenceEquals(activeDocument, document) && !document.IsDisposed)
                     {
                         List<ClashTest> executedTests = result.ExecutedTestIds
                             .Select(id => ClashDetectHelpers.ResolveClashTest(clashData, id))
                             .Where(test => test != null)
                             .ToList();
                         ClashGroupingResult grouping = ClashGroupingHelpers.Group(
-                            document, clashData, executedTests, firstGrouping, secondGrouping, itemViewModelList);
-                        string groupingText = ClashStatusFormatter.GroupingText(grouping);
-                        ExportStatusText += " " + groupingText;
-                        ExportStatusToolTip += Environment.NewLine + Environment.NewLine
-                            + groupingText + Environment.NewLine + ClashStatusFormatter.GroupingToolTip(grouping);
+                            document, clashData, executedTests, GroupingMode.ElementA, GroupingMode.None, itemViewModelList);
+                        if (grouping.WasCanceled)
+                        {
+                            string groupingText = ClashStatusFormatter.GroupingText(grouping);
+                            ExportStatusText += " " + groupingText;
+                            ExportStatusToolTip += Environment.NewLine + Environment.NewLine
+                                + groupingText + Environment.NewLine + ClashStatusFormatter.GroupingToolTip(grouping);
+                        }
                     }
                 }
             }
@@ -1003,107 +956,6 @@ namespace ClashManager.View
             }
         }
 
-
-        #endregion
-
-
-        #region ClashGrouping
-
-        private void ClashTests_SelectionChanged(object sender, SelectionChangedEventArgs args)
-        {
-            OnPropertyChanged(nameof(CanGroupClashes));
-        }
-
-
-        private void Group_Click(object sender, RoutedEventArgs args)
-        {
-            RunGrouping(isUngroup: false);
-        }
-
-
-        private void Ungroup_Click(object sender, RoutedEventArgs args)
-        {
-            RunGrouping(isUngroup: true);
-        }
-
-
-        // Groups, or ungroups, the results of the selected tests.
-        private void RunGrouping(bool isUngroup)
-        {
-            Document document = activeDocument;
-            DocumentClashTests clashData = document?.GetClash()?.TestsData;
-            List<ClashTest> tests = GetSelectedClashTests(clashData);
-            if (tests.Count == 0 || operations.IsBusy)
-            {
-                return;
-            }
-
-            HashSet<string> testNames = new HashSet<string>(tests.Select(test => test.DisplayName), StringComparer.Ordinal);
-            if (!operations.TryEnter(PaneOperation.GroupingClashes))
-            {
-                return;
-            }
-
-            OnPropertyChanged(nameof(CanExportReport));
-            try
-            {
-                ClashGroupingResult result = isUngroup
-                    ? ClashGroupingHelpers.Ungroup(document, clashData, tests)
-                    : ClashGroupingHelpers.Group(document, clashData, tests, GroupByMode, ThenByMode, itemViewModelList);
-                if (result.TestCount > 0)
-                {
-                    // The groups are a part of the reports.
-                    SetReportExported(false);
-                }
-
-                ExportStatusText = ClashStatusFormatter.GroupingText(result);
-                ExportStatusToolTip = ClashStatusFormatter.GroupingToolTip(result);
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError(isUngroup ? "Разгруппировка коллизий" : "Группировка коллизий", ex);
-            }
-            finally
-            {
-                operations.Exit();
-                OnPropertyChanged(nameof(CanExportReport));
-                RefreshClashTests(testNames);
-            }
-        }
-
-
-        // The selected tests as they are in the document now: the list only keeps the state they had when it was built.
-        private List<ClashTest> GetSelectedClashTests(DocumentClashTests clashData)
-        {
-            if (clashData == null || ClashTestListBox == null)
-            {
-                return new List<ClashTest>();
-            }
-
-            return ClashTestListBox.SelectedItems.OfType<ClashTestModel>()
-                .Select(model => ClashDetectHelpers.ResolveClashTest(clashData, model.TestId))
-                .Where(test => test != null)
-                .ToList();
-        }
-
-
-        // Rebuilds the list of tests from the document and selects the given tests again.
-        private void RefreshClashTests(HashSet<string> testNames)
-        {
-            if (activeDocument == null || activeDocument.IsDisposed)
-            {
-                return;
-            }
-
-            UploadClashTestCollectionView(activeDocument);
-            foreach (ClashTestModel test in ClashTests)
-            {
-                if (testNames.Contains(test.DisplayName))
-                {
-                    ClashTestListBox.SelectedItems.Add(test);
-                }
-            }
-        }
 
         #endregion
 

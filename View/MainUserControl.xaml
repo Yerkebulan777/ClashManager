@@ -141,11 +141,6 @@
                                       Content="Пропускать актуальные"
                                       ToolTip="Не перезапускать проверки со статусом Complete, если их состав и настройки не менялись"
                                       IsChecked="{Binding SkipCompleteTests, Mode=TwoWay}" />
-                            <CheckBox VerticalAlignment="Center"
-                                      Margin="8,0,0,6"
-                                      Content="Группировать автоматически"
-                                      ToolTip="После обновления сгруппировать результаты выполненных проверок по критериям ниже"
-                                      IsChecked="{Binding AutoGroupResults, Mode=TwoWay}" />
                         </WrapPanel>
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock DockPanel.Dock="Left"
@@ -167,38 +162,6 @@
                                       DisplayMemberPath="Value"
                                       DropDownOpened="XmlTemplates_DropDownOpened" />
                         </DockPanel>
-                        <WrapPanel>
-                            <TextBlock VerticalAlignment="Center"
-                                       Margin="0,0,6,6"
-                                       Text="Группировка:" />
-                            <ComboBox MinWidth="150"
-                                      Margin="0,0,6,6"
-                                      AutomationProperties.Name="Группировка по"
-                                      ToolTip="Группы результатов выбранной проверки. Группа с одним результатом не создаётся."
-                                      ItemsSource="{Binding GroupByModes}"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding GroupByMode, Mode=TwoWay}"
-                                      DisplayMemberPath="Value" />
-                            <TextBlock VerticalAlignment="Center"
-                                       Margin="0,0,6,6"
-                                       Text="затем:" />
-                            <ComboBox MinWidth="150"
-                                      Margin="0,0,6,6"
-                                      AutomationProperties.Name="Затем по"
-                                      ToolTip="Вторая группировка внутри групп. Clash Detective держит один уровень групп, поэтому она входит в имя группы через «_»."
-                                      ItemsSource="{Binding ThenByModes}"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding ThenByMode, Mode=TwoWay}"
-                                      DisplayMemberPath="Value" />
-                            <Button Content="Сгруппировать"
-                                    ToolTip="Группировать результаты выбранных проверок. Существующие группы пересобираются."
-                                    IsEnabled="{Binding CanGroupClashes}"
-                                    Click="Group_Click" />
-                            <Button Content="Разгруппировать"
-                                    ToolTip="Вынуть все результаты выбранных проверок из групп."
-                                    IsEnabled="{Binding CanGroupClashes}"
-                                    Click="Ungroup_Click" />
-                        </WrapPanel>
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Bottom"
                                Margin="0,6,0,0"
@@ -220,10 +183,8 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ListBox x:Name="ClashTestListBox"
-                             ItemsSource="{Binding ClashTests}"
+                    <ListBox ItemsSource="{Binding ClashTests}"
                              SelectionMode="Extended"
-                             SelectionChanged="ClashTests_SelectionChanged"
                              HorizontalContentAlignment="Stretch">
                         <ListBox.ItemTemplate>
                             <DataTemplate d:DataContext="{d:DesignInstance Type=models:ClashTestModel, IsDesignTimeCreatable=False}">

@@ -475,23 +475,17 @@ namespace ClashManager.Tests
         }
 
 
-        [Fact]
-        public void GroupByModes_ListEveryModeButNone_WithTheirRussianNames()
+        [Theory]
+        [InlineData(GroupingMode.None, "нет")]
+        [InlineData(GroupingMode.Storey, "Этаж")]
+        [InlineData(GroupingMode.Location, "Пересечение осей")]
+        [InlineData(GroupingMode.ClashElement, "Элемент АР/КЖ")]
+        [InlineData(GroupingMode.ElementCategory, "Категория АР/КЖ")]
+        [InlineData(GroupingMode.MepSystem, "Система ВК/ОВ")]
+        [InlineData(GroupingMode.ElementA, "Элемент A")]
+        public void ModeLabel_UsesRussianNames(GroupingMode mode, string expected)
         {
-            Assert.Equal(
-                new[] { GroupingMode.Storey, GroupingMode.Location, GroupingMode.ClashElement, GroupingMode.ElementCategory, GroupingMode.MepSystem, GroupingMode.ElementA },
-                ClashGroupingRules.GroupByModes.Select(mode => mode.Key));
-            Assert.Equal(
-                new[] { "Этаж", "Пересечение осей", "Элемент АР/КЖ", "Категория АР/КЖ", "Система ВК/ОВ", "Элемент A" },
-                ClashGroupingRules.GroupByModes.Select(mode => mode.Value));
-        }
-
-
-        [Fact]
-        public void ThenByModes_StartWithNone_AndGoOnLikeTheFirstMode()
-        {
-            Assert.Equal(new KeyValuePair<GroupingMode, string>(GroupingMode.None, "нет"), ClashGroupingRules.ThenByModes[0]);
-            Assert.Equal(ClashGroupingRules.GroupByModes.ToArray(), ClashGroupingRules.ThenByModes.Skip(1).ToArray());
+            Assert.Equal(expected, ClashGroupingRules.ModeLabel(mode));
         }
 
 

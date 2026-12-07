@@ -1,4 +1,4 @@
-﻿#-------------------------------------------------------------------------------#
+#-------------------------------------------------------------------------------#
 #        Discover additional configuration options in our documentation         #
 #               https://www.jetbrains.com/help/qodana/github.html               #
 #-------------------------------------------------------------------------------#
@@ -9,7 +9,7 @@ on:
   pull_request:
   push:
     branches:
-      - main
+      - master
 
 jobs:
   qodana:

@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 
 namespace ClashManager.Helpers
 {
@@ -92,10 +91,6 @@ namespace ClashManager.Helpers
         private const ulong SignBit = 0x8000000000000000UL;
 
         // The modes of both levels of grouping with their names, as the pane lists them.
-        public static readonly List<KeyValuePair<GroupingMode, string>> GroupByModes = CreateModeList(false);
-        public static readonly List<KeyValuePair<GroupingMode, string>> ThenByModes = CreateModeList(true);
-
-
         public static string ModeLabel(GroupingMode mode)
         {
             switch (mode)
@@ -308,18 +303,6 @@ namespace ClashManager.Helpers
             }
 
             return null;
-        }
-
-
-        private static List<KeyValuePair<GroupingMode, string>> CreateModeList(bool withNone)
-        {
-            IEnumerable<GroupingMode> modes = Enum.GetValues(typeof(GroupingMode)).Cast<GroupingMode>();
-            if (!withNone)
-            {
-                modes = modes.Where(mode => mode != GroupingMode.None);
-            }
-
-            return modes.Select(mode => new KeyValuePair<GroupingMode, string>(mode, ModeLabel(mode))).ToList();
         }
     }
 }
