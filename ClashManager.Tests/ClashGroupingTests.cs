@@ -483,6 +483,7 @@ namespace ClashManager.Tests
         [InlineData(GroupingMode.ElementCategory, "Категория АР/КЖ")]
         [InlineData(GroupingMode.MepSystem, "Система ВК/ОВ")]
         [InlineData(GroupingMode.ElementA, "Элемент A")]
+        [InlineData(GroupingMode.DisciplineA, "По разделу стороны A")]
         public void ModeLabel_UsesRussianNames(GroupingMode mode, string expected)
         {
             Assert.Equal(expected, ClashGroupingRules.ModeLabel(mode));
@@ -494,6 +495,7 @@ namespace ClashManager.Tests
         [InlineData(GroupingMode.Location, "Вне осей")]
         [InlineData(GroupingMode.ClashElement, null)]
         [InlineData(GroupingMode.ElementA, null)]
+        [InlineData(GroupingMode.DisciplineA, null)]
         [InlineData(GroupingMode.ElementCategory, null)]
         [InlineData(GroupingMode.MepSystem, null)]
         public void UnclassifiedLabel_OnlySpatialModesGroupResultsWithoutAKey(GroupingMode mode, string expected)
@@ -594,6 +596,52 @@ namespace ClashManager.Tests
             Assert.Equal(isArchitectureOrStructure ? "node1" : null, element.ArchitectureOrStructureElementKey()?.Id);
             Assert.Equal(isArchitectureOrStructure ? element.Category : null, element.CategoryKey()?.Label);
             Assert.Equal(isPlumbingOrHvac ? element.System : null, element.SystemKey()?.Label);
+        }
+
+
+        [Fact]
+        public void SystemKeys_KeepIdenticallyNamedSystemsFromDifferentSectionsApart()
+        {
+            ClashGroupingSide plumbing = new ClashGroupingSide
+            {
+                HasElement = true, ModelDiscipline = Discipline.PlumbingSystems, System = "Система 1"
+            };
+            ClashGroupingSide ventilation = new ClashGroupingSide
+            {
+                HasElement = true, ModelDiscipline = Discipline.HeatingVentilation, System = "Система 1"
+            };
+
+            Assert.NotEqual(plumbing.SystemKey().Id, ventilation.SystemKey().Id);
+        }
+
+
+        [Theory]
+        [InlineData("AR", "Система 1", false)]
+        [InlineData("KJ", "Система 1", false)]
+        [InlineData("VK", "Система 1", true)]
+        [InlineData("OV", "Система 1", true)]
+        [InlineData("OViK", "Система 1", true)]
+        [InlineData("VK", null, false)]
+        [InlineData("OV", " ", false)]
+        [InlineData("EOM", "Система 1", false)]
+        [InlineData("Unknown", "Система 1", false)]
+        public void DisciplineKey_UsesTheSectionFoundAtModelLoad(string section, string system, bool usesSystem)
+        {
+            string file = $@"C:\Project\01_PROJECT\{section}\model.nwc";
+            ClashGroupingSide side = new ClashGroupingSide
+            {
+                HasElement = true,
+                SourceFile = file,
+                Id = "42",
+                Name = "Элемент",
+                ModelDiscipline = ProjectStructureHelper.GetModelDiscipline(file),
+                System = system
+            };
+
+            ClashGroupingKey key = side.DisciplineKey();
+
+            Assert.Equal(usesSystem ? system : "Элемент (ID 42)", key.Label);
+            Assert.Equal(usesSystem ? "system|" + side.ModelDiscipline + "|" + system : file + "|42", key.Id);
         }
     }
 

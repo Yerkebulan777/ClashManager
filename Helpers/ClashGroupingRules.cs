@@ -59,11 +59,22 @@ namespace ClashManager.Helpers
 
         public ClashGroupingKey SystemKey()
         {
-            bool isPlumbingOrHvac = ModelDiscipline == Discipline.PlumbingSystems
-                || ModelDiscipline == Discipline.HeatingVentilation || ModelDiscipline == Discipline.HVACSystems;
-            return HasElement && isPlumbingOrHvac && !string.IsNullOrEmpty(System)
-                ? ClashGroupingKey.Create("system" + System, System, string.Empty)
+            return HasElement && UsesSystem(ModelDiscipline) && !string.IsNullOrWhiteSpace(System)
+                ? ClashGroupingKey.Create("system|" + ModelDiscipline + "|" + System, System, string.Empty)
                 : null;
+        }
+
+
+        public ClashGroupingKey DisciplineKey()
+        {
+            return SystemKey() ?? ElementKey();
+        }
+
+
+        public static bool UsesSystem(Discipline discipline)
+        {
+            return discipline == Discipline.PlumbingSystems || discipline == Discipline.HeatingVentilation
+                || discipline == Discipline.HVACSystems;
         }
 
 
@@ -105,6 +116,8 @@ namespace ClashManager.Helpers
                     return "Элемент АР/КЖ";
                 case GroupingMode.ElementA:
                     return "Элемент A";
+                case GroupingMode.DisciplineA:
+                    return "По разделу стороны A";
                 case GroupingMode.ElementCategory:
                     return "Категория АР/КЖ";
                 case GroupingMode.MepSystem:
@@ -126,6 +139,7 @@ namespace ClashManager.Helpers
                     return LocationUnclassified;
                 case GroupingMode.ClashElement:
                 case GroupingMode.ElementA:
+                case GroupingMode.DisciplineA:
                 case GroupingMode.ElementCategory:
                 case GroupingMode.MepSystem:
                     return null;

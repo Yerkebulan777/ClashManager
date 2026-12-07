@@ -56,6 +56,8 @@ namespace ClashManager.Helpers
         private const double FrameTolerance = 1e-6;
 
         private readonly Document document;
+        private readonly bool readDiscipline;
+        private readonly bool readSystem;
         private readonly Dictionary<ModelItem, Discipline> disciplinesByModel = new Dictionary<ModelItem, Discipline>();
         private readonly Dictionary<ModelItem, ClashGroupingSide> firstSides = new Dictionary<ModelItem, ClashGroupingSide>();
         private readonly Dictionary<ModelItem, int> elementOrdinals = new Dictionary<ModelItem, int>();
@@ -74,9 +76,15 @@ namespace ClashManager.Helpers
         private FrameState frameState = FrameState.NotChecked;
 
 
-        public ClashGroupingKeyReader(Document document, IEnumerable<ItemFileModel> models)
+        public ClashGroupingKeyReader(Document document, IEnumerable<ItemFileModel> models, GroupingMode first, GroupingMode second)
         {
             this.document = document;
+            readSystem = NeedsSystem(first) || NeedsSystem(second);
+            readDiscipline = NeedsDiscipline(first) || NeedsDiscipline(second);
+            if (!readDiscipline)
+            {
+                return;
+            }
 
             foreach (ItemFileModel model in models ?? Enumerable.Empty<ItemFileModel>())
             {
@@ -86,6 +94,18 @@ namespace ClashManager.Helpers
                     disciplinesByModel[item] = model.ProjectDiscipline;
                 }
             }
+        }
+
+
+        private static bool NeedsDiscipline(GroupingMode mode)
+        {
+            return mode == GroupingMode.ClashElement || mode == GroupingMode.ElementCategory || NeedsSystem(mode);
+        }
+
+
+        private static bool NeedsSystem(GroupingMode mode)
+        {
+            return mode == GroupingMode.MepSystem || mode == GroupingMode.DisciplineA;
         }
 
 
@@ -106,6 +126,9 @@ namespace ClashManager.Helpers
                     break;
                 case GroupingMode.ElementA:
                     keyOf = result => FirstSide(result).ElementKey();
+                    break;
+                case GroupingMode.DisciplineA:
+                    keyOf = result => FirstSide(result).DisciplineKey();
                     break;
                 case GroupingMode.ElementCategory:
                     keyOf = result => FirstSide(result).CategoryKey();
@@ -406,6 +429,7 @@ namespace ClashManager.Helpers
         {
             ModelItem composite;
             ModelItem element = FindElement(start, out composite);
+            Discipline discipline = readDiscipline ? FindModelDiscipline(start) : Discipline.Undefined;
             string sourceFile = FindSourceFile(start);
             string id = FindIdentity(start);
             string nodeKey = null;
@@ -430,8 +454,8 @@ namespace ClashManager.Helpers
                 Category = ClashGroupingRules.FirstNonEmpty(
                     FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
                     element.ClassDisplayName),
-                System = FindSystem(element),
-                ModelDiscipline = FindModelDiscipline(start)
+                System = readSystem && ClashGroupingSide.UsesSystem(discipline) ? FindSystem(element) : null,
+                ModelDiscipline = discipline
             };
         }
 

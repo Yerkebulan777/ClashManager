@@ -32,8 +32,9 @@ namespace ClashManager.Helpers
     // Groups the results of clash tests in the document.
     internal static class ClashGroupingHelpers
     {
-        // Keys are read in batches of this many results between the updates of the progress bar.
+        // Read keys and copy results in batches between progress updates.
         private const int ProgressBatchSize = 32;
+        private const double KeyReadingFraction = 0.5;
 
 
         public static ClashGroupingResult Group(
@@ -145,7 +146,7 @@ namespace ClashManager.Helpers
         }
 
 
-        // Returns false when the user canceled before the test was touched.
+        // Returns false when the user cancels before the grouped test is written.
         private static bool GroupTest(
             Document document,
             DocumentClashTests clashData,
@@ -161,153 +162,156 @@ namespace ClashManager.Helpers
                 .ToList();
             bool hasGroups = test.Children.Any(child => child is GroupItem);
 
-            // Copies of the results: the originals are disposed together with the test once it is replaced.
-            List<ClashResultGroup> groups = new List<ClashResultGroup>();
-            List<ClashResult> loose = new List<ClashResult>();
-            try
+            ProgressKeys keys = new ProgressKeys(progress, results.Count * (second == GroupingMode.None ? 1 : 2));
+            ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models, first, second);
+            ClashGroupingPlan<ClashResult> plan = first == GroupingMode.None
+                ? ClashGroupingPlanner.Plan(results, null, null)
+                : ClashGroupingPlanner.Plan(
+                    results,
+                    keys.Guard(reader.KeysFor(first, true)),
+                    second == GroupingMode.None ? null : keys.Guard(reader.KeysFor(second, false)));
+            bool canceled = keys.Canceled || progress.IsCanceled;
+            string storeys = reader.DescribeStoreyDecisions();
+            string modes = first == GroupingMode.None ? "ungroup" : $"{first} → {second}";
+            string log = $"Grouping plan '{test.DisplayName}' ({modes}): {results.Count} result(s), "
+                + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside";
+            if (plan.Groups.Count > 0)
             {
-                ProgressKeys keys = new ProgressKeys(progress, results.Count * (second == GroupingMode.None ? 1 : 2));
-                ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models);
-                ClashGroupingPlan<ClashResult> plan = first == GroupingMode.None
-                    ? ClashGroupingPlanner.Plan(results, null, null)
-                    : ClashGroupingPlanner.Plan(
-                        results,
-                        keys.Guard(reader.KeysFor(first, true)),
-                        second == GroupingMode.None ? null : keys.Guard(reader.KeysFor(second, false)));
-                bool canceled = keys.Canceled || progress.IsCanceled;
-                string storeys = reader.DescribeStoreyDecisions();
-                string modes = first == GroupingMode.None ? "ungroup" : $"{first} → {second}";
-                string log = $"Grouping plan '{test.DisplayName}' ({modes}): {results.Count} result(s), "
-                    + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside";
-                if (plan.Groups.Count > 0)
-                {
-                    log += " | group examples: " + string.Join(", ", plan.Groups.Take(3)
-                        .Select(group => $"{group.Label}={group.Items.Count}"));
-                }
+                log += " | group examples: " + string.Join(", ", plan.Groups.Take(3)
+                    .Select(group => $"{group.Label}={group.Items.Count}"));
+            }
 
-                if (storeys.Length > 0)
-                {
-                    log += $" | level lookups: {storeys}";
-                }
+            if (storeys.Length > 0)
+            {
+                log += $" | level lookups: {storeys}";
+            }
 
-                if (keys.ReadFailures > 0)
-                {
-                    log += $" | {keys.ReadFailures} key read failure(s), first: {keys.FirstReadError}";
-                }
+            if (keys.ReadFailures > 0)
+            {
+                log += $" | {keys.ReadFailures} key read failure(s), first: {keys.FirstReadError}";
+            }
 
-                LogManager.Info(nameof(ClashGroupingHelpers), (log + (canceled ? " [CANCELED]" : string.Empty))
-                    .Replace('\r', ' ').Replace('\n', ' '));
-                if (canceled)
-                {
-                    return false;
-                }
+            LogManager.Info(nameof(ClashGroupingHelpers), (log + (canceled ? " [CANCELED]" : string.Empty))
+                .Replace('\r', ' ').Replace('\n', ' '));
+            if (canceled)
+            {
+                return false;
+            }
 
-                // Nothing to group leaves the test as it is.
-                if (plan.Groups.Count == 0 && !hasGroups)
-                {
-                    return true;
-                }
-
-                foreach (ClashGroupingBucket<ClashResult> bucket in plan.Groups)
-                {
-                    ClashResultGroup group = new ClashResultGroup { DisplayName = bucket.Label };
-                    foreach (ClashResult item in bucket.Items)
-                    {
-                        group.Children.Add((ClashResult)item.CreateCopy());
-                    }
-
-                    groups.Add(group);
-                }
-
-                loose.AddRange(plan.LooseItems.Select(item => (ClashResult)item.CreateCopy()));
-
-                if (!Apply(document, clashData, test, groups, loose, progress))
-                {
-                    return false;
-                }
-
-                result.TestCount++;
-                result.ResultCount += results.Count;
-                result.GroupCount += groups.Count;
-                result.LooseCount += loose.Count;
+            if (plan.Groups.Count == 0 && !hasGroups)
+            {
                 return true;
             }
-            finally
-            {
-                foreach (ClashResultGroup group in groups)
-                {
-                    group.Dispose();
-                }
 
-                foreach (ClashResult copy in loose)
-                {
-                    copy.Dispose();
-                }
+            if (!Apply(document, clashData, test, plan, results.Count, progress))
+            {
+                return false;
             }
+
+            result.TestCount++;
+            result.ResultCount += results.Count;
+            result.GroupCount += plan.Groups.Count;
+            result.LooseCount += plan.LooseItems.Count;
+            return true;
         }
 
 
-        // Replaces the test by a copy without results and fills it with the groups, then the results outside them.
-        // Returns false when the user canceled; the test is then put back as it was.
+        // Prepare the entire replacement before editing the document so cancellation needs no rollback.
         private static bool Apply(
             Document document,
             DocumentClashTests clashData,
             ClashTest test,
-            List<ClashResultGroup> groups,
-            List<ClashResult> loose,
+            ClashGroupingPlan<ClashResult> plan,
+            int totalResults,
             Progress progress)
         {
-            int index = clashData.Tests.IndexOf(test);
-            if (index < 0)
+            using (ClashTest replacement = (ClashTest)test.CreateCopyWithoutChildren())
             {
-                throw new InvalidOperationException($"Не удалось найти проверку коллизий «{test.DisplayName}».");
+                SavedItemCollection children = replacement.Children;
+                int copied = 0;
+                foreach (ClashGroupingBucket<ClashResult> bucket in plan.Groups)
+                {
+                    ClashResultGroup group = new ClashResultGroup { DisplayName = bucket.Label };
+                    bool attached = false;
+                    try
+                    {
+                        if (!CopyResults(group.Children, bucket.Items, totalResults, progress, ref copied))
+                        {
+                            return false;
+                        }
+
+                        // A child group becomes read-only when attached to the replacement test.
+                        children.Add(group);
+                        attached = true;
+                    }
+                    finally
+                    {
+                        if (!attached)
+                        {
+                            group.Dispose();
+                        }
+                    }
+                }
+
+                if (!CopyResults(children, plan.LooseItems, totalResults, progress, ref copied) || !progress.Update(1.0))
+                {
+                    return false;
+                }
+
+                int index = clashData.Tests.IndexOf(test);
+                if (index < 0)
+                {
+                    throw new InvalidOperationException($"Не удалось найти проверку коллизий «{test.DisplayName}».");
+                }
+
+                using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction(test.DisplayName))
+                {
+                    try
+                    {
+                        clashData.TestsReplaceWithCopy(index, replacement);
+                    }
+                    finally
+                    {
+                        transaction?.Commit();
+                    }
+                }
+
+                return true;
+            }
+        }
+
+
+        private static bool CopyResults(
+            SavedItemCollection children, List<ClashResult> results, int total, Progress progress, ref int copied)
+        {
+            foreach (ClashResult item in results)
+            {
+                AddChild(children, item.CreateCopy());
+                copied++;
+                if (copied % ProgressBatchSize == 0 && copied < total)
+                {
+                    double fraction = KeyReadingFraction + (1.0 - KeyReadingFraction) * copied / total;
+                    if (!progress.Update(fraction))
+                    {
+                        return false;
+                    }
+                }
             }
 
-            bool completed = false;
-            bool replaced = false;
-            using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction(test.DisplayName))
-            using (ClashTest backup = (ClashTest)test.CreateCopy())
-            using (ClashTest empty = (ClashTest)test.CreateCopyWithoutChildren())
+            return true;
+        }
+
+
+        private static void AddChild(SavedItemCollection children, SavedItem item)
+        {
+            try
             {
-                try
-                {
-                    // Replacing disposes the test with its results, hence the copies made beforehand.
-                    clashData.TestsReplaceWithCopy(index, empty);
-                    replaced = true;
-
-                    GroupItem target = (GroupItem)clashData.Tests[index];
-                    foreach (ClashResultGroup group in groups)
-                    {
-                        if (progress.IsCanceled)
-                        {
-                            return false;
-                        }
-
-                        clashData.TestsAddCopy(target, group);
-                    }
-
-                    foreach (ClashResult copy in loose)
-                    {
-                        if (progress.IsCanceled)
-                        {
-                            return false;
-                        }
-
-                        clashData.TestsAddCopy(target, copy);
-                    }
-
-                    completed = true;
-                    return true;
-                }
-                finally
-                {
-                    if (!completed && replaced)
-                    {
-                        clashData.TestsReplaceWithCopy(index, backup);
-                    }
-
-                    transaction?.Commit();
-                }
+                children.Add(item);
+            }
+            catch
+            {
+                item.Dispose();
+                throw;
             }
         }
 
@@ -359,7 +363,7 @@ namespace ClashManager.Helpers
                             read++;
                             if (read % ProgressBatchSize == 0)
                             {
-                                progress.Update(Math.Min(1.0, (double)read / total));
+                                progress.Update(KeyReadingFraction * Math.Min(1.0, (double)read / total));
                             }
                         }
                     },

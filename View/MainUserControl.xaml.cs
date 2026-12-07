@@ -772,7 +772,7 @@ namespace ClashManager.View
                             .Where(test => test != null)
                             .ToList();
                         ClashGroupingResult grouping = ClashGroupingHelpers.Group(
-                            document, clashData, executedTests, GroupingMode.Storey, GroupingMode.ElementA, itemViewModelList);
+                            document, clashData, executedTests, GroupingMode.Storey, GroupingMode.DisciplineA, itemViewModelList);
                         if (grouping.WasCanceled)
                         {
                             string groupingText = ClashStatusFormatter.GroupingText(grouping);
