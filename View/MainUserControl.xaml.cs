@@ -86,19 +86,45 @@ namespace ClashManager.View
             set
             {
                 modelItemlViewData = value;
-                if (value != null && value.CanSort)
+                if (value != null && value.CanGroup && value.CanSort)
                 {
                     using (modelItemlViewData.DeferRefresh())
                     {
                         modelItemlViewData.SortDescriptions.Clear();
+                        var groupDescriptions = modelItemlViewData.GroupDescriptions;
+                        groupDescriptions?.Clear();
+                        groupDescriptions?.Add(new PropertyGroupDescription(nameof(ItemFileModel.ProjectDiscipline)));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.ProjectDiscipline), ListSortDirection.Ascending));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.SortedName), ListSortDirection.Ascending));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.DigitName), ListSortDirection.Ascending));
                     }
                 }
 
+                // Keep the DataGrid's regular rows panel while there are no models.
+                UpdateModelGridGrouping(value != null && value.Count > 0);
                 OnPropertyChanged(nameof(ModelItemCollectionView));
                 OnPropertyChanged(nameof(CanUpdateChecks));
+            }
+        }
+
+
+        private void UpdateModelGridGrouping(bool hasItems)
+        {
+            if (ModelDataGrid == null)
+            {
+                return;
+            }
+
+            if (hasItems)
+            {
+                if (ModelDataGrid.GroupStyle.Count == 0 && Resources["ModelGroupStyle"] is GroupStyle groupStyle)
+                {
+                    ModelDataGrid.GroupStyle.Add(groupStyle);
+                }
+            }
+            else if (ModelDataGrid.GroupStyle.Count > 0)
+            {
+                ModelDataGrid.GroupStyle.Clear();
             }
         }
 
@@ -1092,13 +1118,21 @@ namespace ClashManager.View
                 return;
             }
 
+            bool disciplineChanged = false;
             foreach (ItemFileModel model in ModelDataGrid.SelectedItems)
             {
-                model.ProjectDiscipline = discipline;
+                if (model.ProjectDiscipline != discipline)
+                {
+                    model.ProjectDiscipline = discipline;
+                    disciplineChanged = true;
+                }
             }
 
             comboBox.SelectedIndex = -1;
-            ModelItemCollectionView.Refresh();
+            if (disciplineChanged)
+            {
+                ModelItemCollectionView.Refresh();
+            }
         }
 
         #endregion
