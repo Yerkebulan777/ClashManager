@@ -267,6 +267,17 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void CommonName_CutsBackWhenTheSharedStartEndsInsideEitherModelSegment()
+        {
+            List<string> names = new List<string> { "3240_01_03_S1x_AR.nwc", "3240_01_03_S1_AR.nwc" };
+
+            Assert.Equal("3240_01_03", FileNameHelper.GetCommonName(names));
+            names.Reverse();
+            Assert.Equal("3240_01_03", FileNameHelper.GetCommonName(names));
+        }
+
+
+        [Fact]
         public void ZeroSegment_IsDoubled()
         {
             List<string> names = new List<string> { "3240_0_AR_01_M3.nwc" };
@@ -301,11 +312,46 @@ namespace ClashManager.Tests
 
 
         [Fact]
-        public void AssemblyFileName_IsTheCommonNamePlusTheAssemblySuffix()
+        public void AssemblyFileName_UsesOnlyTheLeadingDigitsFromTheFirstArchitectureModel()
         {
-            List<string> names = new List<string> { "3240_01_03_S1_AR_01_M3.nwc", "3240_01_03_S1_KR_01_M3.nwc" };
+            List<string> names = Enumerable.Range(1, 8)
+                .Select(section => $"3240_01_03_S{section}_AR_01_M3.nwc")
+                .ToList();
+            names.Add("3240_02_03_P1_AR_01_M3.nwc");
 
-            Assert.Equal("3240_01_03_S1_00_M3.nwf", FileNameHelper.GetAssemblyFileName(names));
+            Assert.Equal("3240_00_M3.nwf", FileNameHelper.GetAssemblyFileName(names));
+            Assert.Equal("3240_00_M3.nwf", FileNameHelper.GetAssemblyFileName(names.Take(1).ToList()));
+        }
+
+
+        [Theory]
+        [InlineData("AR")]
+        [InlineData("ар")]
+        public void AssemblyFileName_PrefersTheFirstArModelOverOtherProjectCodes(string section)
+        {
+            List<string> names = new List<string>
+            {
+                "3307_01_03_S2_SS_01_M3.nwc",
+                "3307_01_03_S3_SS_01_M3.nwc",
+                $"3240_01_03_S1_{section}_01_M3.nwc",
+                "5678_01_03_S2_AR_01_M3.nwc"
+            };
+
+            Assert.Equal("3240_00_M3.nwf", FileNameHelper.GetAssemblyFileName(names));
+        }
+
+
+        [Fact]
+        public void AssemblyFileName_UsesTheFirstAvailableDisciplineWhenArIsAbsent()
+        {
+            List<string> paths = new List<string>
+            {
+                @"01_PROJECT\III_6-1_SS\05_NWC\3307_01_03_S2_SS_01_M3.nwc",
+                @"01_PROJECT\II_2-1_KR\05_NWC\0042_01_03_S1_KR_01_M3.nwc",
+                @"01_PROJECT\II_2-1_KR\05_NWC\3240_01_03_S2_KR_01_M3.nwc"
+            };
+
+            Assert.Equal("0042_00_M3.nwf", FileNameHelper.GetAssemblyFileName(paths));
         }
     }
 }

@@ -37,9 +37,10 @@ namespace ClashManager.Helpers
     {
         private const double RunFractionBeforeResultProcessing = 0.9;
 
-        public static List<string> GetNavisModels(Document document, string projectPath)
+        public static List<string> GetNavisModels(Document document, string projectPath, out List<string> projectModelPaths)
         {
             List<string> fileNames = new List<string>();
+            projectModelPaths = new List<string>();
             if (!Directory.Exists(projectPath))
             {
                 return fileNames;
@@ -52,6 +53,7 @@ namespace ClashManager.Helpers
             List<(string Path, string Name)> pendingFiles = new List<(string Path, string Name)>();
             foreach (FileInfo file in ProjectStructureHelper.GetInfoList(projectPath, "NWC", "*.nwc"))
             {
+                projectModelPaths.Add(file.FullName);
                 string path = PathHelper.GetUNCPath(file.FullName);
                 if (loadedPaths.Add(path))
                 {
@@ -1110,14 +1112,14 @@ namespace ClashManager.Helpers
         }
 
 
-        public static void SaveAssemblyAsNwf(string projectPath, List<string> fileNames)
+        public static void SaveAssemblyAsNwf(string projectPath, List<string> projectModelPaths)
         {
             if (!ProjectStructureHelper.TryGetProjectContentRoot(projectPath, out string projectRoot))
             {
                 return;
             }
 
-            string saveFileName = FileNameHelper.GetAssemblyFileName(fileNames);
+            string saveFileName = FileNameHelper.GetAssemblyFileName(projectModelPaths);
             string saveDirectory = Path.Combine(projectRoot, "X_BIM");
             string targetFilePath = Path.Combine(saveDirectory, saveFileName);
 

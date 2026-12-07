@@ -1,3 +1,4 @@
+using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,12 +11,34 @@ namespace ClashManager.Helpers
     public static class FileNameHelper
     {
         private const char SegmentSeparator = '_';
+        private static readonly Regex ProjectCodePattern = new Regex(@"^[0-9]+");
+        private static readonly Regex ArSectionPattern = new Regex(@"(?:^|_)(?:AR|АР)(?:_|$)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
 
-        // Name of the Navisworks assembly saved for the given model files: their shared name plus the assembly suffix.
-        public static string GetAssemblyFileName(List<string> fileNames)
+        public static string GetAssemblyFileName(List<string> modelPaths)
         {
-            return $"{GetCommonName(fileNames)}_00_M3.nwf";
+            string projectCode = modelPaths?
+                .Select(path => (Path: path, Stem: Path.GetFileNameWithoutExtension(path) ?? string.Empty))
+                .Select(model => (model.Path, model.Stem, Code: ProjectCodePattern.Match(model.Stem).Value))
+                .Where(model => model.Code.Length > 0)
+                .OrderBy(model => GetDisciplinePriority(model.Path, model.Stem))
+                .Select(model => model.Code)
+                .FirstOrDefault();
+
+            return $"{projectCode ?? GetCommonName(modelPaths)}_00_M3.nwf";
+        }
+
+
+        private static int GetDisciplinePriority(string modelPath, string stem)
+        {
+            if (ArSectionPattern.IsMatch(stem))
+            {
+                return 0;
+            }
+
+            Discipline discipline = ProjectStructureHelper.GetModelDiscipline(modelPath);
+            return discipline == Discipline.Undefined ? int.MaxValue : (int)discipline;
         }
 
 
@@ -33,15 +56,13 @@ namespace ClashManager.Helpers
                 .ToList();
 
             string common = names[0];
-            bool divergesInsideSegment = false;
             for (int i = 1; i < names.Count && common.Length > 0; i++)
             {
                 int shared = CommonStartLength(common, names[i]);
-                divergesInsideSegment |= shared < names[i].Length && names[i][shared] != SegmentSeparator;
                 common = common.Substring(0, shared);
             }
 
-            if (divergesInsideSegment)
+            if (names.Any(name => name.Length > common.Length && name[common.Length] != SegmentSeparator))
             {
                 int lastSeparator = common.LastIndexOf(SegmentSeparator);
                 if (lastSeparator >= 0)

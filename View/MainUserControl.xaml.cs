@@ -755,6 +755,7 @@ namespace ClashManager.View
 
             int initialModelCount = document.Models.Count;
             List<string> fileNames = new List<string>();
+            List<string> projectModelPaths = null;
             bool failed = false;
             CancelSearchPropertiesLoad();
             if (!operations.TryEnter(PaneOperation.LoadingModels))
@@ -764,7 +765,7 @@ namespace ClashManager.View
 
             try
             {
-                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath);
+                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out projectModelPaths);
             }
             catch (Exception ex)
             {
@@ -798,7 +799,7 @@ namespace ClashManager.View
             {
                 try
                 {
-                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, fileNames);
+                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths);
                 }
                 catch (Exception ex)
                 {
