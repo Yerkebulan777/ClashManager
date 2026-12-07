@@ -27,9 +27,11 @@ namespace ClashManager.View
     public partial class MainUserControl : INotifyPropertyChanged
     {
         private Document activeDocument { get; set; }
+        private DocumentClashTests activeClashTests;
+        private DispatcherOperation pendingClashTestsRefresh;
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
         private readonly OperationGate operations = new OperationGate();
-        private bool isReportExported;
+        private readonly HashSet<ClashExportFormat> exportedReportFormats = new HashSet<ClashExportFormat>();
         private bool searchPropertiesDirty = true;
         private bool conditionsLoaded;
         private Document modelListDocument;
@@ -143,19 +145,23 @@ namespace ClashManager.View
         }
 
 
+        private ClashExportFormat? SelectedExportFormat =>
+            ExportFormatComboBox?.SelectedItem is ComboBoxItem item && item.Tag is ClashExportFormat format
+                ? format
+                : (ClashExportFormat?)null;
+
+
         public bool CanExportReport => ClashTests.Count > 0
             && !operations.IsActive(PaneOperation.Exporting)
             && !operations.IsActive(PaneOperation.UpdatingClashes)
-            && !isReportExported;
+            && SelectedExportFormat is ClashExportFormat format
+            && !exportedReportFormats.Contains(format);
 
 
-        private void SetReportExported(bool value)
+        private void ResetExportedFormats()
         {
-            if (isReportExported != value)
-            {
-                isReportExported = value;
-                OnPropertyChanged(nameof(CanExportReport));
-            }
+            exportedReportFormats.Clear();
+            OnPropertyChanged(nameof(CanExportReport));
         }
 
 
@@ -331,17 +337,31 @@ namespace ClashManager.View
 
         private void ClearExportStatus()
         {
-            SetReportExported(false);
             ExportStatusText = string.Empty;
             ExportStatusToolTip = null;
         }
 
 
+        private void InvalidateExportStatus()
+        {
+            ResetExportedFormats();
+            ClearExportStatus();
+        }
+
+
         private void SetActiveDocument(Document document)
         {
-            if (!ReferenceEquals(activeDocument, document))
+            if (ReferenceEquals(activeDocument, document))
             {
-                ClearExportStatus();
+                return;
+            }
+
+            pendingClashTestsRefresh?.Abort();
+            pendingClashTestsRefresh = null;
+            if (activeClashTests != null)
+            {
+                activeClashTests.Changed -= ClashTestsChanged;
+                activeClashTests = null;
             }
 
             if (activeDocument != null && !activeDocument.IsDisposed)
@@ -355,13 +375,20 @@ namespace ClashManager.View
             {
                 activeDocument.FileNameChanged += DocumentFileNameChanged;
                 activeDocument.Models.CollectionChanged += ModelCollectionChanged;
+                activeClashTests = activeDocument.GetClash()?.TestsData;
+                if (activeClashTests != null)
+                {
+                    activeClashTests.Changed += ClashTestsChanged;
+                }
             }
+
+            InvalidateExportStatus();
         }
 
 
         private void DocumentFileNameChanged(object sender, EventArgs e)
         {
-            Dispatcher.Invoke(ClearExportStatus);
+            Dispatcher.Invoke(InvalidateExportStatus);
         }
 
 
@@ -376,9 +403,64 @@ namespace ClashManager.View
             {
                 if (!operations.IsActive(PaneOperation.LoadingModels))
                 {
+                    InvalidateExportStatus();
                     UploadPluginAllStateData();
                 }
             });
+        }
+
+
+        private bool OperationRefreshesClashTests()
+        {
+            PaneOperation operation = operations.Active;
+            return operation == PaneOperation.UpdatingClashes || operation == PaneOperation.DeletingClashTests
+                || operation == PaneOperation.LoadingModels;
+        }
+
+
+        private void ClashTestsChanged(object sender, SavedItemChangedEventArgs e)
+        {
+            if (OperationRefreshesClashTests())
+            {
+                return;
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                QueueClashTestsRefresh(sender);
+            }
+            else
+            {
+                Dispatcher.InvokeAsync(() => QueueClashTestsRefresh(sender));
+            }
+        }
+
+
+        private void QueueClashTestsRefresh(object sender)
+        {
+            Document document = activeDocument;
+            if (document == null || !ReferenceEquals(sender, document) || pendingClashTestsRefresh != null)
+            {
+                return;
+            }
+
+            // A native edit can emit several events before its transaction has finished.
+            pendingClashTestsRefresh = Dispatcher.InvokeAsync(() =>
+            {
+                pendingClashTestsRefresh = null;
+                if (document.IsDisposed || OperationRefreshesClashTests())
+                {
+                    return;
+                }
+
+                HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
+                InvalidateExportStatus();
+                UploadClashTestCollectionView(document);
+                foreach (ClashTestModel test in ClashTests.Where(test => selectedTestIds.Contains(test.TestId)))
+                {
+                    ClashTestsListBox.SelectedItems.Add(test);
+                }
+            }, DispatcherPriority.Background);
         }
 
 
@@ -694,6 +776,7 @@ namespace ClashManager.View
                 operations.Exit();
                 if (failed || fileNames.Count > 0 || document.Models.Count != initialModelCount)
                 {
+                    InvalidateExportStatus();
                     UploadPluginAllStateData();
                 }
             }
@@ -757,7 +840,7 @@ namespace ClashManager.View
                         skipComplete,
                         groupResults);
 
-                SetReportExported(false);
+                ResetExportedFormats();
 
                 if (!result.HasEnoughModels)
                 {
@@ -786,6 +869,7 @@ namespace ClashManager.View
             }
             catch (Exception ex)
             {
+                InvalidateExportStatus();
                 ShowCommandError("Проверка коллизий", ex);
             }
             finally
@@ -797,6 +881,94 @@ namespace ClashManager.View
                     UploadClashTestCollectionView(activeDocument);
                 }
             }
+        }
+
+
+        private void DeleteClashTests_Click(object sender, RoutedEventArgs args)
+        {
+            Document document = activeDocument;
+            if (document == null || document.IsDisposed || operations.IsBusy)
+            {
+                return;
+            }
+
+            HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
+            if (selectedTestIds.Count == 0)
+            {
+                return;
+            }
+
+            const string caption = "Удаление проверок коллизий";
+            DialogResult choice = MessageBox.Show(NavisApplication.Gui.MainWindow,
+                $"Удалить выделенные проверки и их результаты? Выделено: {selectedTestIds.Count}.",
+                caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (choice == DialogResult.Yes)
+            {
+                DeleteClashTests(document, selectedTestIds, caption);
+            }
+        }
+
+
+        private void DeleteClashTests(Document document, HashSet<Guid> selectedTestIds, string caption)
+        {
+            if (!ReferenceEquals(document, activeDocument) || document.IsDisposed
+                || !operations.TryEnter(PaneOperation.DeletingClashTests))
+            {
+                return;
+            }
+
+            bool removedAny = false;
+            try
+            {
+                DocumentClashTests clashData = document.GetClash()?.TestsData;
+                if (clashData == null)
+                {
+                    return;
+                }
+
+                SavedItemCollection tests = clashData.Tests;
+                using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction(caption))
+                {
+                    try
+                    {
+                        for (int i = tests.Count - 1; i >= 0; i--)
+                        {
+                            if (tests[i] is ClashTest test && selectedTestIds.Contains(test.Guid))
+                            {
+                                clashData.TestsRemoveAt(i);
+                                removedAny = true;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        transaction?.Commit();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError(caption, ex);
+            }
+            finally
+            {
+                operations.Exit();
+                if (removedAny)
+                {
+                    InvalidateExportStatus();
+                }
+
+                if (ReferenceEquals(document, activeDocument) && !document.IsDisposed)
+                {
+                    UploadClashTestCollectionView(document);
+                }
+            }
+        }
+
+
+        private HashSet<Guid> GetSelectedClashTestIds()
+        {
+            return new HashSet<Guid>(ClashTestsListBox.SelectedItems.OfType<ClashTestModel>().Select(test => test.TestId));
         }
 
 
@@ -893,10 +1065,17 @@ namespace ClashManager.View
         }
 
 
+        private void ExportFormat_SelectionChanged(object sender, SelectionChangedEventArgs args)
+        {
+            OnPropertyChanged(nameof(CanExportReport));
+        }
+
+
         private void Export_Click(object sender, RoutedEventArgs args)
         {
             Document document = activeDocument;
-            if (document == null || !CanExportReport || operations.IsBusy)
+            if (document == null || !CanExportReport || operations.IsBusy
+                || !(SelectedExportFormat is ClashExportFormat format))
             {
                 return;
             }
@@ -914,7 +1093,7 @@ namespace ClashManager.View
                 Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
                 try
                 {
-                    result = ExportHelpers.ExportAllNextToDocument(document);
+                    result = ExportHelpers.ExportNextToDocument(document, format);
                 }
                 finally
                 {
@@ -924,7 +1103,7 @@ namespace ClashManager.View
                 string timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
                 if (result.IsSuccess)
                 {
-                    SetReportExported(true);
+                    exportedReportFormats.Add(format);
                     ExportStatusText = ClashStatusFormatter.ExportSuccessText(result, timestamp);
                     ExportStatusToolTip = ClashStatusFormatter.FileListPreview(result.SavedFiles, 20);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");

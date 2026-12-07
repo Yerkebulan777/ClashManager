@@ -100,6 +100,14 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void EscapeRelativeReportLink_EscapesSpecialCharactersAndPreservesPathSeparators()
+        {
+            string link = ClashReportFileWriter.EscapeRelativeReportLink("../Model # 100% & O'Brien Images/XML/Check 1/image.jpg");
+
+            Assert.Equal("../Model%20%23%20100%25%20%26%20O%27Brien%20Images/XML/Check%201/image.jpg", link);
+        }
+
+        [Fact]
         public void SanitizeFileName_SanitizesReservedDeviceNamesAndTrailingDotsSpaces()
         {
             Assert.Equal("_CON", ClashReportFileWriter.SanitizeFileName("CON", FreshNames()));

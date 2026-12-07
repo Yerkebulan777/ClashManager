@@ -125,7 +125,7 @@ namespace ClashManager.Helpers
             }
         }
 
-        public static ClashReportBatchExportResult ExportAllNextToDocument(Document doc)
+        internal static ClashReportBatchExportResult ExportNextToDocument(Document doc, ClashExportFormat format)
         {
             if (doc == null || doc.IsDisposed)
             {
@@ -133,6 +133,9 @@ namespace ClashManager.Helpers
             }
 
             string documentPath = string.Empty;
+            string targetDirectory = string.Empty;
+            List<string> savedFiles = new List<string>();
+            List<string> errors = new List<string>();
             try
             {
                 documentPath = GetDocumentFilePath(doc);
@@ -141,33 +144,28 @@ namespace ClashManager.Helpers
                     return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
                 }
 
+                targetDirectory = target.DirectoryPath;
                 IReadOnlyList<ClashReportTest> tests = ClashReportBuilder.Build(doc);
-                List<string> savedFiles = new List<string>();
-                List<string> errors = new List<string>();
 
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.
                 ExportExcelReport(tests, target, savedFiles, errors);
 
-                List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
-                if (testsWithClashes.Count > 0)
+                if (format != ClashExportFormat.ExcelOnly)
                 {
-                    NavisworksNativeReportExporter.ExportSeparateHtmlAndXml(
-                        doc,
-                        target.HtmlDirectoryPath,
-                        target.XmlDirectoryPath,
-                        target.ImagesDirectoryPath,
-                        testsWithClashes,
-                        savedFiles,
-                        errors);
+                    List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
+                    if (testsWithClashes.Count > 0)
+                    {
+                        NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, savedFiles, errors);
+                    }
                 }
-
-                return new ClashReportBatchExportResult(target.DirectoryPath, savedFiles, errors);
             }
             catch (Exception ex)
             {
                 LogManager.Error(nameof(ExportHelpers), $"Failed to export clash reports for '{documentPath}'.", ex);
-                return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { ex.Message });
+                errors.Add(ex.Message);
             }
+
+            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors);
         }
 
         private static void ExportExcelReport(

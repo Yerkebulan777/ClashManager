@@ -132,10 +132,34 @@
                                     ToolTip="Синхронизировать и запустить проверки с сохранением истории коллизий. Удерживайте Ctrl для принудительного перезапуска всех проверок (для XML-шаблона проверки всегда перезапускаются)."
                                     IsEnabled="{Binding CanUpdateChecks}"
                                     Click="Update_Click" />
-                            <Button Content="Экспорт отчёта"
-                                    ToolTip="Сохранить раздельные табличные HTML- и XML-отчёты (в подпапки), а также Excel рядом с файлом Navisworks (.nwf)"
-                                    IsEnabled="{Binding CanExportReport}"
-                                    Click="Export_Click" />
+                            <Button Content="Удалить выделенные проверки"
+                                    Click="DeleteClashTests_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedItem, ElementName=ClashTestsListBox}" Value="{x:Null}">
+                                                <Setter Property="IsEnabled" Value="False" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <StackPanel Orientation="Horizontal">
+                                <ComboBox x:Name="ExportFormatComboBox"
+                                          AutomationProperties.Name="Формат отчёта"
+                                          ToolTip="Excel сохраняется первым. Выберите формат дополнительных отчётов или «Только Excel»."
+                                          Margin="0,0,6,6"
+                                          SelectedIndex="0"
+                                          SelectionChanged="ExportFormat_SelectionChanged">
+                                    <ComboBoxItem Content="HTML" Tag="{x:Static models:ClashExportFormat.Html}" />
+                                    <ComboBoxItem Content="XML" Tag="{x:Static models:ClashExportFormat.Xml}" />
+                                    <ComboBoxItem Content="Только Excel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
+                                </ComboBox>
+                                <Button Content="Экспорт отчёта"
+                                        ToolTip="Сохранить отчёты рядом с файлом Navisworks (.nwf)"
+                                        IsEnabled="{Binding CanExportReport}"
+                                        Click="Export_Click" />
+                            </StackPanel>
                             <CheckBox VerticalAlignment="Center"
                                       Margin="4,0,0,6"
                                       Content="Пропускать актуальные"
@@ -187,7 +211,8 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ListBox ItemsSource="{Binding ClashTests}"
+                    <ListBox x:Name="ClashTestsListBox"
+                             ItemsSource="{Binding ClashTests}"
                              SelectionMode="Extended"
                              HorizontalContentAlignment="Stretch">
                         <ListBox.ItemTemplate>

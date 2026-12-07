@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace ClashManager.Helpers
@@ -26,6 +27,11 @@ namespace ClashManager.Helpers
             {
                 Directory.CreateDirectory(directoryPath);
             }
+        }
+
+        public static string EscapeRelativeReportLink(string path)
+        {
+            return string.Join("/", path.Split('/').Select(segment => Uri.EscapeDataString(segment).Replace("'", "%27")));
         }
 
         public static string SanitizeFileName(string name, ISet<string> usedNames, string fallbackName = "ClashTest")

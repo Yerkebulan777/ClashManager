@@ -74,7 +74,10 @@ namespace ClashManager.Helpers
                 counts[(int)ClashItemStatus.Active],
                 counts[(int)ClashItemStatus.Reviewed],
                 counts[(int)ClashItemStatus.Approved],
-                counts[(int)ClashItemStatus.Resolved]);
+                counts[(int)ClashItemStatus.Resolved])
+            {
+                TestId = test.Guid
+            };
         }
 
         private static ClashItemStatus MapStatus(ClashResultStatus status)

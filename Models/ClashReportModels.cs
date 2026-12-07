@@ -6,7 +6,8 @@ namespace ClashManager.Models
     public enum ClashExportFormat
     {
         Html,
-        Xml
+        Xml,
+        ExcelOnly
     }
 
     public enum ClashItemStatus
@@ -43,6 +44,7 @@ namespace ClashManager.Models
             ResolvedCount = resolvedCount;
         }
 
+        internal Guid TestId { get; set; }
         public string Name { get; }
         public double ToleranceMm { get; }
         public DateTime? LastRun { get; }
