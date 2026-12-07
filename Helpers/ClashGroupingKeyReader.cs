@@ -58,6 +58,7 @@ namespace ClashManager.Helpers
         private readonly Document document;
         private readonly Dictionary<ModelItem, Discipline> disciplinesByModel = new Dictionary<ModelItem, Discipline>();
         private readonly Dictionary<ModelItem, ClashGroupingSide> firstSides = new Dictionary<ModelItem, ClashGroupingSide>();
+        private readonly Dictionary<ModelItem, int> elementOrdinals = new Dictionary<ModelItem, int>();
         private readonly Dictionary<ModelItem, (ClashGroupingKey Key, string Source)> elementStoreys =
             new Dictionary<ModelItem, (ClashGroupingKey, string)>();
         private readonly Dictionary<string, (int Count, string Example)> storeyDecisions =
@@ -393,7 +394,7 @@ namespace ClashManager.Helpers
 
             if (!firstSides.TryGetValue(item, out ClashGroupingSide side))
             {
-                side = ReadSide(item, firstSides.Count + 1);
+                side = ReadSide(item);
                 firstSides.Add(item, side);
             }
 
@@ -401,17 +402,30 @@ namespace ClashManager.Helpers
         }
 
 
-        private ClashGroupingSide ReadSide(ModelItem start, int ordinal)
+        private ClashGroupingSide ReadSide(ModelItem start)
         {
             ModelItem composite;
             ModelItem element = FindElement(start, out composite);
+            string sourceFile = FindSourceFile(start);
+            string id = FindIdentity(start);
+            string nodeKey = null;
+            if (string.IsNullOrEmpty(sourceFile) || string.IsNullOrEmpty(id))
+            {
+                if (!elementOrdinals.TryGetValue(element, out int ordinal))
+                {
+                    ordinal = elementOrdinals.Count + 1;
+                    elementOrdinals.Add(element, ordinal);
+                }
+
+                nodeKey = "node" + ordinal;
+            }
 
             return new ClashGroupingSide
             {
                 HasElement = true,
-                SourceFile = FindSourceFile(start),
-                Id = FindIdentity(start),
-                NodeKey = "node" + ordinal,
+                SourceFile = sourceFile,
+                Id = id,
+                NodeKey = nodeKey,
                 Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
                 Category = ClashGroupingRules.FirstNonEmpty(
                     FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
@@ -429,7 +443,7 @@ namespace ClashManager.Helpers
             composite = null;
             foreach (ModelItem node in start.AncestorsAndSelf)
             {
-                if (IsDisposed(node))
+                if (IsDisposed(node) || node.HasModel)
                 {
                     break;
                 }
