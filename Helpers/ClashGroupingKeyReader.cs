@@ -119,7 +119,7 @@ namespace ClashManager.Helpers
                     keyOf = StoreyKey;
                     break;
                 case GroupingMode.Location:
-                    keyOf = result => LocationKey(result, isTopLevel);
+                    keyOf = result => LocationKey(result.Center, isTopLevel);
                     break;
                 case GroupingMode.ClashElement:
                     keyOf = result => FirstSide(result).ArchitectureOrStructureElementKey();
@@ -128,7 +128,7 @@ namespace ClashManager.Helpers
                     keyOf = result => FirstSide(result).ElementKey();
                     break;
                 case GroupingMode.DisciplineA:
-                    keyOf = result => FirstSide(result).DisciplineKey();
+                    keyOf = result => FirstSide(result).DisciplineKey() ?? SpatialKey(result.Center, isTopLevel);
                     break;
                 case GroupingMode.ElementCategory:
                     keyOf = result => FirstSide(result).CategoryKey();
@@ -321,21 +321,33 @@ namespace ClashManager.Helpers
         }
 
 
-        private ClashGroupingKey LocationKey(ClashResult result, bool withLevel)
+        private ClashGroupingKey SpatialKey(Point3D center, bool withLevel)
         {
-            if (!ReadGrid())
-            {
-                return null;
-            }
-
-            Point3D center = result.Center;
             if (IsDisposed(center))
             {
                 return null;
             }
 
+            ClashGroupingKey location = LocationKey(center, withLevel, keepSeparate: true);
+            if (location != null)
+            {
+                return location;
+            }
+
+            double toMeters = UnitConversion.ScaleFactor(document.Units, Units.Meters);
+            return ClashGroupingRules.CoordinateZoneKey(center.X * toMeters, center.Y * toMeters, center.Z * toMeters);
+        }
+
+
+        private ClashGroupingKey LocationKey(Point3D center, bool withLevel, bool keepSeparate = false)
+        {
+            if (IsDisposed(center) || !ReadGrid() || IsDisposed(gridSystem))
+            {
+                return null;
+            }
+
             GridIntersection intersection = gridSystem.ClosestIntersection(center);
-            if (intersection == null)
+            if (IsDisposed(intersection))
             {
                 return null;
             }
@@ -345,6 +357,11 @@ namespace ClashManager.Helpers
             bool hasLevel = !IsDisposed(level);
             Point3D position = intersection.Position;
             bool hasPosition = !IsDisposed(position);
+            if (keepSeparate && !hasPosition)
+            {
+                return null;
+            }
+
             return ClashGroupingRules.LocationKey(
                 hasLevel ? ClashGroupingRules.FindNearestIndex(levelElevations, level.Elevation) : 0,
                 hasLevel ? level.DisplayName : null,
@@ -353,7 +370,8 @@ namespace ClashManager.Helpers
                 IsDisposed(intersection.Line2) ? null : intersection.Line2.DisplayName,
                 hasPosition ? position.X : 0,
                 hasPosition ? position.Y : 0,
-                withLevel);
+                withLevel,
+                keepSeparate);
         }
 
 
@@ -364,7 +382,7 @@ namespace ClashManager.Helpers
             {
                 gridRead = true;
                 gridSystem = document.IsClear || document.Grids == null ? null : document.Grids.ActiveSystem;
-                if (gridSystem != null)
+                if (!IsDisposed(gridSystem))
                 {
                     foreach (GridLevel level in gridSystem.Levels)
                     {

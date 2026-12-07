@@ -7,11 +7,12 @@ namespace ClashManager.Helpers
     // What a result is grouped by: the identity of its bucket, the text its group is named after and its place in the list.
     internal sealed class ClashGroupingKey
     {
-        private ClashGroupingKey(string id, string label, string sortKey)
+        private ClashGroupingKey(string id, string label, string sortKey, bool keepSeparate)
         {
             Id = id;
             Label = label;
             SortKey = sortKey;
+            KeepSeparate = keepSeparate;
         }
 
 
@@ -20,18 +21,20 @@ namespace ClashManager.Helpers
         public string Label { get; }
         // Compared as text before the label is; the buckets come by it.
         public string SortKey { get; }
+        // Spatial parts keep their own label and never contribute to a group of otherwise unrelated singletons.
+        public bool KeepSeparate { get; }
 
 
-        public static ClashGroupingKey Create(string id, string label, string sortKey)
+        public static ClashGroupingKey Create(string id, string label, string sortKey, bool keepSeparate = false)
         {
-            return new ClashGroupingKey(id ?? string.Empty, label ?? string.Empty, sortKey ?? string.Empty);
+            return new ClashGroupingKey(id ?? string.Empty, label ?? string.Empty, sortKey ?? string.Empty, keepSeparate);
         }
 
 
         // Bucket of the results the mode cannot classify. It closes the list whatever the other keys are.
         public static ClashGroupingKey Unclassified(string label)
         {
-            return new ClashGroupingKey("\0unclassified", label, "\uffff");
+            return new ClashGroupingKey("\0unclassified", label, "\uffff", false);
         }
     }
 
@@ -39,15 +42,17 @@ namespace ClashManager.Helpers
     // One group of results: the name it shows and the results it holds.
     internal sealed class ClashGroupingBucket<T>
     {
-        public ClashGroupingBucket(string label, List<T> items)
+        public ClashGroupingBucket(string label, List<T> items, bool keepSeparate = false)
         {
             Label = label;
             Items = items;
+            KeepSeparate = keepSeparate;
         }
 
 
         public string Label { get; }
         public List<T> Items { get; }
+        public bool KeepSeparate { get; }
     }
 
 
@@ -133,7 +138,8 @@ namespace ClashManager.Helpers
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
             foreach (int index in order)
             {
-                buckets.Add(new ClashGroupingBucket<T>(UniqueName(keys[index].Label, names), members[index]));
+                ClashGroupingKey key = keys[index];
+                buckets.Add(new ClashGroupingBucket<T>(UniqueName(key.Label, names), members[index], key.KeepSeparate));
             }
 
             foreach (T item in separateItems)
@@ -170,8 +176,8 @@ namespace ClashManager.Helpers
 
 
         // Clash Detective keeps one level of groups, so the second mode goes into the group name: "01 Этаж_A-1".
-        // A bucket the second mode does not really split stays whole, and results that would be alone in their
-        // part stay together under the name of the first mode.
+        // Ordinary parts can fall back to the first mode's name. Spatial parts keep their label, or stay loose
+        // if they contain just one result.
         private static void PlanBucket<T>(
             ClashGroupingBucket<T> bucket,
             ClashGroupingKeySource<T> second,
@@ -186,7 +192,7 @@ namespace ClashManager.Helpers
             {
                 foreach (ClashGroupingBucket<T> part in parts)
                 {
-                    if (part.Items.Count == 1)
+                    if (part.Items.Count == 1 && !part.KeepSeparate)
                     {
                         alone.Add(part.Items[0]);
                     }
@@ -197,8 +203,7 @@ namespace ClashManager.Helpers
                 }
             }
 
-            // A single part is the whole bucket under a longer name.
-            if (kept.Count == 0 || parts.Count == 1)
+            if (kept.Count == 0 || (parts.Count == 1 && !parts[0].KeepSeparate))
             {
                 AddGroup(bucket.Label, bucket.Items, groups, looseItems, names);
                 return;

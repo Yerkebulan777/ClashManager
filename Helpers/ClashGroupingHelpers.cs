@@ -43,20 +43,21 @@ namespace ClashManager.Helpers
             IList<ClashTest> tests,
             GroupingMode first,
             GroupingMode second,
-            IReadOnlyList<ItemFileModel> models)
+            IReadOnlyList<ItemFileModel> models,
+            Progress progress)
         {
             if (first == GroupingMode.None)
             {
                 throw new ArgumentException("The first level of grouping is required.", nameof(first));
             }
 
-            return Run(document, clashData, tests, first, second, models);
+            return Run(document, clashData, tests, first, second, models, progress);
         }
 
 
         public static ClashGroupingResult Ungroup(Document document, DocumentClashTests clashData, IList<ClashTest> tests)
         {
-            return Run(document, clashData, tests, GroupingMode.None, GroupingMode.None, null);
+            return Run(document, clashData, tests, GroupingMode.None, GroupingMode.None, null, null);
         }
 
 
@@ -66,7 +67,8 @@ namespace ClashManager.Helpers
             IList<ClashTest> tests,
             GroupingMode first,
             GroupingMode second,
-            IReadOnlyList<ItemFileModel> models)
+            IReadOnlyList<ItemFileModel> models,
+            Progress progress)
         {
             if (document == null)
             {
@@ -97,10 +99,14 @@ namespace ClashManager.Helpers
                 return result;
             }
 
-            Progress progress = null;
+            bool ownsProgress = progress == null;
             try
             {
-                progress = NavisApplication.BeginProgress("Группировка коллизий", "Чтение результатов...");
+                if (ownsProgress)
+                {
+                    progress = NavisApplication.BeginProgress("Проверка коллизий", "Обработка результатов...");
+                }
+
                 for (int i = 0; i < liveTests.Count; i++)
                 {
                     ClashTest test = liveTests[i];
@@ -127,7 +133,7 @@ namespace ClashManager.Helpers
             }
             finally
             {
-                if (progress != null)
+                if (ownsProgress && progress != null)
                 {
                     NavisApplication.EndProgress();
                 }

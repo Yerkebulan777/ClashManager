@@ -35,6 +35,8 @@ namespace ClashManager.Helpers
 
     internal static class ClashDetectHelpers
     {
+        private const double RunFractionBeforeResultProcessing = 0.9;
+
         public static List<string> GetNavisModels(Document document, string projectPath)
         {
             List<string> fileNames = new List<string>();
@@ -189,7 +191,8 @@ namespace ClashManager.Helpers
             Document document,
             DocumentClashTests clashData,
             List<ItemFileModel> models,
-            bool skipComplete)
+            bool skipComplete,
+            bool groupResults = true)
         {
             List<ItemFileModel> enabledModels = models
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
@@ -278,6 +281,7 @@ namespace ClashManager.Helpers
                             clashData,
                             testsToRun,
                             progress,
+                            groupResults,
                             out wasCanceled);
                     }
                 }
@@ -286,8 +290,10 @@ namespace ClashManager.Helpers
                     document.EndDisableUndo();
                 }
 
-                stopwatch.Stop();
                 result.WasCanceled = wasCanceled;
+                ProcessExecutedResults(document, clashData, models, progress, result, groupResults);
+                wasCanceled = result.WasCanceled;
+                stopwatch.Stop();
                 result.Elapsed = stopwatch.Elapsed;
                 result.AllUpToDate = !wasCanceled
                     && result.AddedCount == 0
@@ -320,7 +326,12 @@ namespace ClashManager.Helpers
 
 
         /// <summary>Runs only the root-level clash tests with the given names (e.g. just imported from an XML template).</summary>
-        public static ClashRebuildResult RunTestsByName(Document document, DocumentClashTests clashData, ICollection<string> names)
+        public static ClashRebuildResult RunTestsByName(
+            Document document,
+            DocumentClashTests clashData,
+            ICollection<string> names,
+            IReadOnlyList<ItemFileModel> models,
+            bool groupResults = true)
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
             HashSet<string> nameSet = new HashSet<string>(names, StringComparer.Ordinal);
@@ -333,12 +344,22 @@ namespace ClashManager.Helpers
             if (testsToRun.Count > 0)
             {
                 Progress progress = null;
-                document.StartDisableUndo();
                 try
                 {
                     progress = NavisApplication.BeginProgress("Проверка коллизий", "Запуск проверок шаблона...");
-                    result.ExecutedTestIds = ExecuteScheduledTests(document, clashData, testsToRun, progress, out bool wasCanceled);
-                    result.WasCanceled = wasCanceled;
+                    document.StartDisableUndo();
+                    try
+                    {
+                        result.ExecutedTestIds = ExecuteScheduledTests(
+                            document, clashData, testsToRun, progress, groupResults, out bool wasCanceled);
+                        result.WasCanceled = wasCanceled;
+                    }
+                    finally
+                    {
+                        document.EndDisableUndo();
+                    }
+
+                    ProcessExecutedResults(document, clashData, models, progress, result, groupResults);
                 }
                 finally
                 {
@@ -346,8 +367,6 @@ namespace ClashManager.Helpers
                     {
                         NavisApplication.EndProgress();
                     }
-
-                    document.EndDisableUndo();
                 }
             }
 
@@ -623,6 +642,63 @@ namespace ClashManager.Helpers
 
 
         private static IReadOnlyList<Guid> ExecuteScheduledTests(
+            Document document,
+            DocumentClashTests clashData,
+            List<(Guid Guid, string DisplayName, int Weight)> testsToRun,
+            Progress progress,
+            bool groupResults,
+            out bool wasCanceled)
+        {
+            bool completed = false;
+            double fraction = groupResults && testsToRun.Count > 0 ? RunFractionBeforeResultProcessing : 1.0;
+            progress.BeginSubOperation(fraction, "Выполнение проверок...");
+            try
+            {
+                IReadOnlyList<Guid> executedTests = RunScheduledTests(document, clashData, testsToRun, progress, out wasCanceled);
+                completed = !wasCanceled;
+                return executedTests;
+            }
+            finally
+            {
+                progress.EndSubOperation(completed);
+            }
+        }
+
+
+        private static void ProcessExecutedResults(
+            Document document,
+            DocumentClashTests clashData,
+            IReadOnlyList<ItemFileModel> models,
+            Progress progress,
+            ClashRebuildResult result,
+            bool groupResults)
+        {
+            if (!groupResults || result.WasCanceled || result.ExecutedCount == 0 || document.IsDisposed
+                || !ReferenceEquals(document, NavisApplication.ActiveDocument))
+            {
+                return;
+            }
+
+            List<ClashTest> tests = result.ExecutedTestIds
+                .Select(id => ResolveClashTest(clashData, id))
+                .Where(test => test != null)
+                .ToList();
+            bool completed = false;
+            progress.BeginSubOperation(1.0, "Обработка результатов...");
+            try
+            {
+                result.WasCanceled = ClashGroupingHelpers.Group(
+                    document, clashData, tests, GroupingMode.Storey, GroupingMode.DisciplineA, models, progress).WasCanceled;
+                completed = !result.WasCanceled;
+            }
+            finally
+            {
+                progress.EndSubOperation(completed);
+            }
+        }
+
+
+        private static IReadOnlyList<Guid> RunScheduledTests(
             Document document,
             DocumentClashTests clashData,
             List<(Guid Guid, string DisplayName, int Weight)> testsToRun,

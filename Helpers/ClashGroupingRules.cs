@@ -67,7 +67,7 @@ namespace ClashManager.Helpers
 
         public ClashGroupingKey DisciplineKey()
         {
-            return SystemKey() ?? ElementKey();
+            return UsesSystem(ModelDiscipline) ? SystemKey() ?? ElementKey() : ArchitectureOrStructureElementKey();
         }
 
 
@@ -98,6 +98,7 @@ namespace ClashManager.Helpers
         internal const string UnnamedElement = "Без имени";
 
         private const string UnnamedLevel = "Без имени";
+        private const double CoordinateZoneSizeMeters = 5;
         // The lowest bit pattern of a sortable number is that of the most negative double.
         private const ulong SignBit = 0x8000000000000000UL;
 
@@ -117,7 +118,7 @@ namespace ClashManager.Helpers
                 case GroupingMode.ElementA:
                     return "Элемент A";
                 case GroupingMode.DisciplineA:
-                    return "По разделу стороны A";
+                    return "По разделу A или расположению";
                 case GroupingMode.ElementCategory:
                     return "Категория АР/КЖ";
                 case GroupingMode.MepSystem:
@@ -257,13 +258,35 @@ namespace ClashManager.Helpers
             string secondAxis,
             double x,
             double y,
-            bool withLevel)
+            bool withLevel,
+            bool keepSeparate = false)
         {
-            string crossing = FirstNonEmpty(crossingName, JoinAxes(firstAxis, secondAxis), UnnamedLevel);
+            string crossing = FirstNonEmpty(JoinAxes(firstAxis, secondAxis), crossingName, UnnamedLevel);
             string label = withLevel && !string.IsNullOrEmpty(levelName) ? crossing + " : " + levelName : crossing;
-            string id = "location" + levelIndex.ToString(CultureInfo.InvariantCulture)
-                + "|" + (levelName ?? string.Empty) + "|" + (firstAxis ?? string.Empty) + "|" + (secondAxis ?? string.Empty);
-            return ClashGroupingKey.Create(id, label, LevelSortKey(levelIndex) + SortableNumber(y) + SortableNumber(x));
+            // In the spatial fallback the first grouping key already sets the storey. The same crossing in plan
+            // can be reported from an adjacent grid level when a clash is near the ceiling.
+            string level = keepSeparate && !withLevel ? string.Empty : LevelSortKey(levelIndex);
+            string position = SortableNumber(y) + SortableNumber(x);
+            string id = "location|" + level + "|" + position + "|" + crossing;
+            return ClashGroupingKey.Create(id, label, level + position, keepSeparate);
+        }
+
+
+        // Each zone includes its lower X, Y and Z boundaries and excludes its upper boundaries.
+        public static ClashGroupingKey CoordinateZoneKey(double xMeters, double yMeters, double zMeters)
+        {
+            if (double.IsNaN(xMeters) || double.IsNaN(yMeters) || double.IsNaN(zMeters)
+                || double.IsInfinity(xMeters) || double.IsInfinity(yMeters) || double.IsInfinity(zMeters))
+            {
+                return null;
+            }
+
+            double x = Math.Floor(xMeters / CoordinateZoneSizeMeters) * CoordinateZoneSizeMeters;
+            double y = Math.Floor(yMeters / CoordinateZoneSizeMeters) * CoordinateZoneSizeMeters;
+            double z = Math.Floor(zMeters / CoordinateZoneSizeMeters) * CoordinateZoneSizeMeters;
+            string sortKey = SortableNumber(z) + SortableNumber(y) + SortableNumber(x);
+            string label = FormattableString.Invariant($"Зона X={x:0}, Y={y:0}, Z={z:0} м");
+            return ClashGroupingKey.Create("zone|" + sortKey, label, sortKey, keepSeparate: true);
         }
 
 

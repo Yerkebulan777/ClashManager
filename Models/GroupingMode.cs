@@ -17,7 +17,7 @@
         MepSystem,
         // The element from selection A of the clash test.
         ElementA,
-        // The system for plumbing/HVAC, otherwise the element from selection A.
+        // The system for plumbing/HVAC, the element for architecture/structure, or the clash location.
         DisciplineA
     }
 }

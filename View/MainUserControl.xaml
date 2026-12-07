@@ -5,36 +5,10 @@
              xmlns:helpers="clr-namespace:ClashManager.Helpers"
              xmlns:local="clr-namespace:ClashManager.View"
              xmlns:models="clr-namespace:ClashManager.Models"
-             xmlns:data="clr-namespace:System.Windows.Data;assembly=PresentationFramework"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=local:MainUserControl, IsDesignTimeCreatable=False}">
     <UserControl.Resources>
-        <!-- ReSharper disable once Xaml.RedundantResource -->
-        <GroupStyle x:Key="ModelGroupStyle">
-            <GroupStyle.ContainerStyle>
-                <Style TargetType="{x:Type GroupItem}">
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type GroupItem}">
-                                <StackPanel>
-                                    <ContentPresenter x:Name="PART_Header"
-                                                      Content="{TemplateBinding Content}"
-                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                      ContentStringFormat="{TemplateBinding ContentStringFormat}" />
-                                    <ItemsPresenter x:Name="ItemsPresenter" Margin="0" />
-                                </StackPanel>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </GroupStyle.ContainerStyle>
-            <GroupStyle.HeaderTemplate>
-                <DataTemplate d:DataContext="{d:DesignInstance Type=data:CollectionViewGroup, IsDesignTimeCreatable=False}">
-                    <TextBlock Margin="4,6,4,2" FontWeight="SemiBold" Text="{Binding Name}" />
-                </DataTemplate>
-            </GroupStyle.HeaderTemplate>
-        </GroupStyle>
         <Style TargetType="Button">
             <Setter Property="Margin" Value="0,0,6,6" />
             <Setter Property="Padding" Value="8,3" />
@@ -103,8 +77,7 @@
                     <DataGrid x:Name="ModelDataGrid"
                               ItemsSource="{Binding ModelItemCollectionView}"
                               SelectionMode="Extended"
-                              EnableRowVirtualization="True"
-                              VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+                              EnableRowVirtualization="True">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="Учитывать" Width="Auto" MinWidth="75">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -141,6 +114,10 @@
                                       Content="Пропускать актуальные"
                                       ToolTip="Не перезапускать проверки со статусом Complete, если их состав и настройки не менялись"
                                       IsChecked="{Binding SkipCompleteTests, Mode=TwoWay}" />
+                            <CheckBox VerticalAlignment="Center"
+                                      Margin="4,0,0,6"
+                                      Content="Автоматическая группировка"
+                                      IsChecked="{Binding AutoGroupResults, Mode=TwoWay}" />
                         </WrapPanel>
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock DockPanel.Dock="Left"

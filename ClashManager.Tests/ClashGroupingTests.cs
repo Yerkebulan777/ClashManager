@@ -248,6 +248,40 @@ namespace ClashManager.Tests
         }
 
 
+        [Theory]
+        [InlineData(4, "01 Этаж_Зона X=0, Y=0, Z=0 м=r1,r2 / loose: ")]
+        [InlineData(5, " / loose: r1,r2")]
+        public void Plan_SpatialParts_KeepTheirLabelAndNeverMergeAcrossZones(double secondX, string expected)
+        {
+            ClashGroupingPlan<string> plan = ClashGroupingPlanner.Plan(
+                new[] { "r1", "r2" },
+                new ClashGroupingKeySource<string>(_ => ClashGroupingRules.StoreyKey(0, "01 Этаж"), null),
+                new ClashGroupingKeySource<string>(
+                    item => ClashGroupingRules.CoordinateZoneKey(item == "r1" ? 0 : secondX, 0, 0), null));
+
+            Assert.Equal(expected, Describe(plan));
+        }
+
+
+        [Fact]
+        public void Plan_GridFallback_GroupsTheSameCrossingOnTheStoreyAndKeepsOtherCrossingsSeparate()
+        {
+            Dictionary<string, ClashGroupingKey> crossings = new Dictionary<string, ClashGroupingKey>
+            {
+                ["r1"] = ClashGroupingRules.LocationKey(0, "01 Этаж", "А-1 : 01 Этаж", "А", "1", 10, 20, false, keepSeparate: true),
+                ["r2"] = ClashGroupingRules.LocationKey(1, "02 Этаж", "А-1 : 02 Этаж", "А", "1", 10, 20, false, keepSeparate: true),
+                ["r3"] = ClashGroupingRules.LocationKey(0, "01 Этаж", "А-1 : 01 Этаж", "А", "1", 30, 20, false, keepSeparate: true)
+            };
+
+            ClashGroupingPlan<string> plan = ClashGroupingPlanner.Plan(
+                new[] { "r1", "r2", "r3" },
+                new ClashGroupingKeySource<string>(_ => ClashGroupingRules.StoreyKey(0, "01 Этаж"), null),
+                Keys(crossings));
+
+            Assert.Equal("01 Этаж_А-1=r1,r2 / loose: r3", Describe(plan));
+        }
+
+
         [Fact]
         public void Plan_WithoutFirstKeySource_LeavesEveryItemLoose()
         {
@@ -460,6 +494,20 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void CoordinateZoneKey_GroupsCentersByFiveMeterZonesInThreeDimensions()
+        {
+            ClashGroupingKey zone = ClashGroupingRules.CoordinateZoneKey(-0.1, 10, 0.1);
+
+            Assert.Equal("Зона X=-5, Y=10, Z=0 м", zone.Label);
+            Assert.Equal(zone.Id, ClashGroupingRules.CoordinateZoneKey(-5, 14.99, 4.99).Id);
+            Assert.NotEqual(zone.Id, ClashGroupingRules.CoordinateZoneKey(0, 10, 0.1).Id);
+            Assert.NotEqual(zone.Id, ClashGroupingRules.CoordinateZoneKey(-0.1, 15, 0.1).Id);
+            Assert.NotEqual(zone.Id, ClashGroupingRules.CoordinateZoneKey(-0.1, 10, 5).Id);
+            Assert.Null(ClashGroupingRules.CoordinateZoneKey(double.NaN, 10, 0.1));
+        }
+
+
+        [Fact]
         public void SortableNumber_SortsLikeTheNumber()
         {
             double[] ascending =
@@ -483,7 +531,7 @@ namespace ClashManager.Tests
         [InlineData(GroupingMode.ElementCategory, "Категория АР/КЖ")]
         [InlineData(GroupingMode.MepSystem, "Система ВК/ОВ")]
         [InlineData(GroupingMode.ElementA, "Элемент A")]
-        [InlineData(GroupingMode.DisciplineA, "По разделу стороны A")]
+        [InlineData(GroupingMode.DisciplineA, "По разделу A или расположению")]
         public void ModeLabel_UsesRussianNames(GroupingMode mode, string expected)
         {
             Assert.Equal(expected, ClashGroupingRules.ModeLabel(mode));
@@ -616,16 +664,17 @@ namespace ClashManager.Tests
 
 
         [Theory]
-        [InlineData("AR", "Система 1", false)]
-        [InlineData("KJ", "Система 1", false)]
-        [InlineData("VK", "Система 1", true)]
-        [InlineData("OV", "Система 1", true)]
-        [InlineData("OViK", "Система 1", true)]
-        [InlineData("VK", null, false)]
-        [InlineData("OV", " ", false)]
-        [InlineData("EOM", "Система 1", false)]
-        [InlineData("Unknown", "Система 1", false)]
-        public void DisciplineKey_UsesTheSectionFoundAtModelLoad(string section, string system, bool usesSystem)
+        [InlineData("AR", "Система 1", "Элемент (ID 42)")]
+        [InlineData("KJ", "Система 1", "Элемент (ID 42)")]
+        [InlineData("VK", "Система 1", "Система 1")]
+        [InlineData("OV", "Система 1", "Система 1")]
+        [InlineData("OViK", "Система 1", "Система 1")]
+        [InlineData("VK", null, "Элемент (ID 42)")]
+        [InlineData("OV", " ", "Элемент (ID 42)")]
+        [InlineData("EOM", "Система 1", null)]
+        [InlineData("SS", "Система 1", null)]
+        [InlineData("Unknown", "Система 1", null)]
+        public void DisciplineKey_LeavesSectionsWithoutSpecificRulesForSpatialGrouping(string section, string system, string expected)
         {
             string file = $@"C:\Project\01_PROJECT\{section}\model.nwc";
             ClashGroupingSide side = new ClashGroupingSide
@@ -640,8 +689,14 @@ namespace ClashManager.Tests
 
             ClashGroupingKey key = side.DisciplineKey();
 
-            Assert.Equal(usesSystem ? system : "Элемент (ID 42)", key.Label);
-            Assert.Equal(usesSystem ? "system|" + side.ModelDiscipline + "|" + system : file + "|42", key.Id);
+            if (expected == null)
+            {
+                Assert.Null(key);
+                return;
+            }
+
+            Assert.Equal(expected, key.Label);
+            Assert.Equal(expected == system ? "system|" + side.ModelDiscipline + "|" + system : file + "|42", key.Id);
         }
     }
 

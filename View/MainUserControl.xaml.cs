@@ -86,44 +86,19 @@ namespace ClashManager.View
             set
             {
                 modelItemlViewData = value;
-                if (value != null && value.CanGroup && value.CanSort)
+                if (value != null && value.CanSort)
                 {
                     using (modelItemlViewData.DeferRefresh())
                     {
                         modelItemlViewData.SortDescriptions.Clear();
-                        var groupDescriptions = modelItemlViewData.GroupDescriptions;
-                        groupDescriptions?.Clear();
-                        groupDescriptions?.Add(new PropertyGroupDescription(nameof(ItemFileModel.ProjectDiscipline)));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.ProjectDiscipline), ListSortDirection.Ascending));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.SortedName), ListSortDirection.Ascending));
                         modelItemlViewData.SortDescriptions.Add(new SortDescription(nameof(ItemFileModel.DigitName), ListSortDirection.Ascending));
                     }
                 }
 
-                UpdateModelGridGrouping(value != null && value.Count > 0);
                 OnPropertyChanged(nameof(ModelItemCollectionView));
                 OnPropertyChanged(nameof(CanUpdateChecks));
-            }
-        }
-
-
-        private void UpdateModelGridGrouping(bool hasItems)
-        {
-            if (ModelDataGrid == null)
-            {
-                return;
-            }
-
-            if (hasItems)
-            {
-                if (ModelDataGrid.GroupStyle.Count == 0 && Resources["ModelGroupStyle"] is GroupStyle groupStyle)
-                {
-                    ModelDataGrid.GroupStyle.Add(groupStyle);
-                }
-            }
-            else if (ModelDataGrid.GroupStyle.Count > 0)
-            {
-                ModelDataGrid.GroupStyle.Clear();
             }
         }
 
@@ -198,6 +173,21 @@ namespace ClashManager.View
                 {
                     skipCompleteTests = value;
                     OnPropertyChanged(nameof(SkipCompleteTests));
+                }
+            }
+        }
+
+
+        private bool autoGroupResults = true;
+        public bool AutoGroupResults
+        {
+            get => autoGroupResults;
+            set
+            {
+                if (autoGroupResults != value)
+                {
+                    autoGroupResults = value;
+                    OnPropertyChanged(nameof(AutoGroupResults));
                 }
             }
         }
@@ -720,6 +710,7 @@ namespace ClashManager.View
 
             bool forceRerun = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
             bool skipComplete = SkipCompleteTests && !forceRerun;
+            bool groupResults = AutoGroupResults;
             string xmlTemplatePath = SelectedXmlTemplate;
 
             PauseSearchPropertiesLoad();
@@ -732,12 +723,13 @@ namespace ClashManager.View
             try
             {
                 ClashRebuildResult result = xmlTemplatePath.Length > 0
-                    ? RunXmlTemplate(document, clashData, xmlTemplatePath)
+                    ? RunXmlTemplate(document, clashData, xmlTemplatePath, groupResults)
                     : ClashDetectHelpers.RebuildClashTests(
                         document,
                         clashData,
                         itemViewModelList,
-                        skipComplete);
+                        skipComplete,
+                        groupResults);
 
                 SetReportExported(false);
 
@@ -745,12 +737,6 @@ namespace ClashManager.View
                 {
                     MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
                         "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                else if (result.WasCanceled)
-                {
-                    LogManager.Info(nameof(MainUserControl), $"Clash update was canceled by user ({result.ExecutedCount}/{result.PendingRunCount}).");
-                    ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
-                    ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
                 }
                 else if (result.AllUpToDate)
                 {
@@ -763,24 +749,13 @@ namespace ClashManager.View
                 }
                 else
                 {
+                    if (result.WasCanceled)
+                    {
+                        LogManager.Info(nameof(MainUserControl), $"Clash update was canceled by user ({result.ExecutedCount}/{result.PendingRunCount}).");
+                    }
+
                     ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
                     ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
-                    if (result.ExecutedCount > 0 && ReferenceEquals(activeDocument, document) && !document.IsDisposed)
-                    {
-                        List<ClashTest> executedTests = result.ExecutedTestIds
-                            .Select(id => ClashDetectHelpers.ResolveClashTest(clashData, id))
-                            .Where(test => test != null)
-                            .ToList();
-                        ClashGroupingResult grouping = ClashGroupingHelpers.Group(
-                            document, clashData, executedTests, GroupingMode.Storey, GroupingMode.DisciplineA, itemViewModelList);
-                        if (grouping.WasCanceled)
-                        {
-                            string groupingText = ClashStatusFormatter.GroupingText(grouping);
-                            ExportStatusText += " " + groupingText;
-                            ExportStatusToolTip += Environment.NewLine + Environment.NewLine
-                                + groupingText + Environment.NewLine + ClashStatusFormatter.GroupingToolTip(grouping);
-                        }
-                    }
                 }
             }
             catch (Exception ex)
@@ -864,7 +839,7 @@ namespace ClashManager.View
 
 
         /// <summary>Imports the XML template into the document and runs only the tests it brought in.</summary>
-        private ClashRebuildResult RunXmlTemplate(Document document, DocumentClashTests clashData, string path)
+        private ClashRebuildResult RunXmlTemplate(Document document, DocumentClashTests clashData, string path, bool groupResults)
         {
             if (!File.Exists(path))
             {
@@ -888,7 +863,7 @@ namespace ClashManager.View
                     $"В шаблоне «{Path.GetFileNameWithoutExtension(path)}» нет проверок для запуска (импортировано наборов: {imported.Sets}).");
             }
 
-            return ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames);
+            return ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, itemViewModelList, groupResults);
         }
 
 
