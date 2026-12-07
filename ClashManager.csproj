@@ -17,10 +17,8 @@
     <Reference Include="Autodesk.Navisworks.Api" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll" Private="false" />
     <Reference Include="Autodesk.Navisworks.Clash" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll" Private="false" />
     <PackageReference Include="ClosedXML" Version="0.104.1" />
-    <PackageReference Include="System.IO.Packaging" Version="8.0.1" />
-    <PackageReference Include="System.Net.Http" Version="4.3.4" />
+    <!-- Pins the graph to one version; on net48 NuGet otherwise resolves a mix of 4.0.4.1/6.0.0.0 that SixLabors.Fonts cannot load. -->
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
-    <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
     <!-- Default templates ship with the plugin; at runtime missing ones are copied to Documents\ClashManager\Templates. -->
     <None Include="Templates\*.xml" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="ClashManager.Tests" />

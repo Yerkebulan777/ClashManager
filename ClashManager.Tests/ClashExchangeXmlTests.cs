@@ -335,14 +335,13 @@ namespace ClashManager.Tests
 
 
         [Theory]
-        [InlineData(ExchangeTestType.Hard, "hard")]
-        [InlineData(ExchangeTestType.HardConservative, "hard_conservative")]
-        [InlineData(ExchangeTestType.Clearance, "clearance")]
-        [InlineData(ExchangeTestType.Duplicate, "duplicate")]
-        public void ExportedTestType_ImportsAsTheSameType(ExchangeTestType testType, string code)
+        [InlineData("hard", ExchangeTestType.Hard)]
+        [InlineData("hard_conservative", ExchangeTestType.HardConservative)]
+        [InlineData("clearance", ExchangeTestType.Clearance)]
+        [InlineData("duplicate", ExchangeTestType.Duplicate)]
+        public void KnownTestTypeCodes_ImportAsTheirTypes(string code, ExchangeTestType expected)
         {
-            Assert.Equal(code, ClashExchangeXml.GetTestTypeCode(testType));
-            Assert.Equal(testType, ClashExchangeXml.ParseTestType(code));
+            Assert.Equal(expected, ClashExchangeXml.ParseTestType(code));
         }
 
 
@@ -364,6 +363,12 @@ namespace ClashManager.Tests
         [InlineData("mm", ExchangeUnits.Millimeters)]
         [InlineData("in", ExchangeUnits.Inches)]
         [InlineData("ft", ExchangeUnits.Feet)]
+        [InlineData("yd", ExchangeUnits.Yards)]
+        [InlineData("km", ExchangeUnits.Kilometers)]
+        [InlineData("mi", ExchangeUnits.Miles)]
+        [InlineData("um", ExchangeUnits.Micrometers)]
+        [InlineData("mil", ExchangeUnits.Mils)]
+        [InlineData("uin", ExchangeUnits.Microinches)]
         public void TemplateUnits_AreRecognized(string code, ExchangeUnits expected)
         {
             Assert.True(ClashExchangeXml.TryParseUnits(code, out ExchangeUnits units));
@@ -386,27 +391,6 @@ namespace ClashManager.Tests
         public void UnknownUnits_AreRejected(string code)
         {
             Assert.False(ClashExchangeXml.TryParseUnits(code, out ExchangeUnits units));
-        }
-
-
-        [Theory]
-        [InlineData(ExchangeUnits.Meters, "m")]
-        [InlineData(ExchangeUnits.Centimeters, "cm")]
-        [InlineData(ExchangeUnits.Millimeters, "mm")]
-        [InlineData(ExchangeUnits.Inches, "in")]
-        [InlineData(ExchangeUnits.Feet, "ft")]
-        [InlineData(ExchangeUnits.Yards, "yd")]
-        [InlineData(ExchangeUnits.Kilometers, "km")]
-        [InlineData(ExchangeUnits.Miles, "mi")]
-        [InlineData(ExchangeUnits.Micrometers, "um")]
-        [InlineData(ExchangeUnits.Mils, "mil")]
-        [InlineData(ExchangeUnits.Microinches, "uin")]
-        public void EveryUnitHasItsCode_AndEveryCodeIsReadBack(ExchangeUnits units, string expected)
-        {
-            Assert.Equal(expected, ClashExchangeXml.GetUnitsCode(units));
-
-            Assert.True(ClashExchangeXml.TryParseUnits(expected, out ExchangeUnits read));
-            Assert.Equal(units, read);
         }
     }
 }

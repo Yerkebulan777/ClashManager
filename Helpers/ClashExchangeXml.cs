@@ -26,8 +26,7 @@ namespace ClashManager.Helpers
         Hard,
         HardConservative,
         Clearance,
-        Duplicate,
-        Custom
+        Duplicate
     }
 
 
@@ -80,26 +79,6 @@ namespace ClashManager.Helpers
         public const string SelectionSetTreePrefix = "lcop_selection_set_tree/";
 
 
-        public static string GetUnitsCode(ExchangeUnits units)
-        {
-            switch (units)
-            {
-                case ExchangeUnits.Centimeters: return "cm";
-                case ExchangeUnits.Millimeters: return "mm";
-                case ExchangeUnits.Inches: return "in";
-                case ExchangeUnits.Feet: return "ft";
-                case ExchangeUnits.Yards: return "yd";
-                case ExchangeUnits.Kilometers: return "km";
-                case ExchangeUnits.Miles: return "mi";
-                case ExchangeUnits.Micrometers: return "um";
-                case ExchangeUnits.Mils: return "mil";
-                case ExchangeUnits.Microinches: return "uin";
-                default: return "m";
-            }
-        }
-
-
-        // Accepts every code GetUnitsCode writes, so an exported report can be used as a template.
         // A file without a units attribute is in feet.
         public static bool TryParseUnits(string value, out ExchangeUnits units)
         {
@@ -131,19 +110,6 @@ namespace ClashManager.Helpers
                 case "clearance": return ExchangeTestType.Clearance;
                 case "duplicate": return ExchangeTestType.Duplicate;
                 default: return ExchangeTestType.Hard;
-            }
-        }
-
-
-        public static string GetTestTypeCode(ExchangeTestType testType)
-        {
-            switch (testType)
-            {
-                case ExchangeTestType.HardConservative: return "hard_conservative";
-                case ExchangeTestType.Clearance: return "clearance";
-                case ExchangeTestType.Duplicate: return "duplicate";
-                case ExchangeTestType.Custom: return "custom";
-                default: return "hard";
             }
         }
 

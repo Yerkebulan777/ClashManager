@@ -18,22 +18,11 @@ namespace ClashManager.Helpers
             }
 
             ClashReportFileWriter.EnsureDirectory(filePath);
-            using (XLWorkbook workbook = BuildWorkbook(tests))
+            using (XLWorkbook workbook = new XLWorkbook())
             {
+                BuildSummarySheet(workbook, tests);
                 workbook.SaveAs(filePath);
             }
-        }
-
-        public static XLWorkbook BuildWorkbook(IReadOnlyList<ClashReportTest> tests)
-        {
-            if (tests == null)
-            {
-                throw new ArgumentNullException(nameof(tests));
-            }
-
-            XLWorkbook workbook = new XLWorkbook();
-            BuildSummarySheet(workbook, tests);
-            return workbook;
         }
 
         private static void BuildSummarySheet(XLWorkbook workbook, IReadOnlyList<ClashReportTest> tests)
