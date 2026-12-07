@@ -2,23 +2,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 
 namespace ClashManager.Helpers
 {
-    // What a side of a clash is in this project: the architecture and structure models are the "host" a clash is
-    // described by, the other disciplines are MEP and carry systems.
-    internal enum DisciplineKind
-    {
-        Unknown,
-        Architectural,
-        Structural,
-        Mep
-    }
-
-
-    // One side of a clash result, read once from the document: the element that stands for it and what it is grouped by.
+    // The element on side A and the properties used to group its clash results.
     internal sealed class ClashGroupingSide
     {
         public static readonly ClashGroupingSide Empty = new ClashGroupingSide();
@@ -37,12 +25,11 @@ namespace ClashManager.Helpers
         public string Category { get; internal set; }
         // System of a MEP element.
         public string System { get; internal set; }
-        public DisciplineKind Kind { get; internal set; }
+        public Discipline ModelDiscipline { get; internal set; }
 
 
-        public bool IsHost => Kind == DisciplineKind.Architectural || Kind == DisciplineKind.Structural;
-
-        public bool IsMep => Kind == DisciplineKind.Mep;
+        private bool IsArchitectureOrStructure => ModelDiscipline == Discipline.Architecture
+            || ModelDiscipline == Discipline.StructuralDesign;
 
 
         public ClashGroupingKey ElementKey()
@@ -57,9 +44,15 @@ namespace ClashManager.Helpers
         }
 
 
+        public ClashGroupingKey ArchitectureOrStructureElementKey()
+        {
+            return IsArchitectureOrStructure ? ElementKey() : null;
+        }
+
+
         public ClashGroupingKey CategoryKey()
         {
-            return HasElement && !string.IsNullOrEmpty(Category)
+            return HasElement && IsArchitectureOrStructure && !string.IsNullOrEmpty(Category)
                 ? ClashGroupingKey.Create("category" + Category, Category, string.Empty)
                 : null;
         }
@@ -67,43 +60,11 @@ namespace ClashManager.Helpers
 
         public ClashGroupingKey SystemKey()
         {
-            return HasElement && !string.IsNullOrEmpty(System)
+            bool isPlumbingOrHvac = ModelDiscipline == Discipline.PlumbingSystems
+                || ModelDiscipline == Discipline.HeatingVentilation || ModelDiscipline == Discipline.HVACSystems;
+            return HasElement && isPlumbingOrHvac && !string.IsNullOrEmpty(System)
                 ? ClashGroupingKey.Create("system" + System, System, string.Empty)
                 : null;
-        }
-
-
-        // The clash is described by its АР/КЖ element when exactly one side is one, otherwise by the element of Selection A.
-        // null when neither side has an element.
-        public static ClashGroupingSide Host(ClashGroupingSide first, ClashGroupingSide second)
-        {
-            ClashGroupingSide side;
-            if (first.IsHost == second.IsHost)
-            {
-                side = first.HasElement ? first : second;
-            }
-            else
-            {
-                side = first.IsHost ? first : second;
-            }
-
-            return side.HasElement ? side : null;
-        }
-
-
-        // Only a MEP side carries a system: the only one of the clash, otherwise the one of Selection A; the other
-        // side stands in when it has none. null when neither has a system.
-        public static ClashGroupingSide WithSystem(ClashGroupingSide first, ClashGroupingSide second)
-        {
-            bool firstIsMep = first.IsMep;
-            ClashGroupingSide side = firstIsMep == second.IsMep || firstIsMep ? first : second;
-            if (!string.IsNullOrEmpty(side.System))
-            {
-                return side;
-            }
-
-            ClashGroupingSide other = side == first ? second : first;
-            return string.IsNullOrEmpty(other.System) ? null : other;
         }
 
 
@@ -117,29 +78,18 @@ namespace ClashManager.Helpers
     }
 
 
-    // Rules of the grouping that need no document: the texts of the pane, the discipline codes,
-    // and the keys of the storeys and of the grid.
+    // Grouping mode names and keys for storeys and grid intersections.
     internal static class ClashGroupingRules
     {
         public const string StoreyUnclassified = "Без этажа";
         public const string LocationUnclassified = "Вне осей";
-        public const string ElementUnclassified = "Без элемента";
-        public const string CategoryUnclassified = "Без категории";
-        public const string SystemUnclassified = "Без системы";
         // Joins the two modes in the name of a group.
         public const string LevelSeparator = "_";
         internal const string UnnamedElement = "Без имени";
 
         private const string UnnamedLevel = "Без имени";
-        // Parent folders checked for a discipline code once the file name has none: the code of a model sits in one
-        // of the nearest folders, the farther ones are not about the model.
-        private const int FolderDepth = 3;
         // The lowest bit pattern of a sortable number is that of the most negative double.
         private const ulong SignBit = 0x8000000000000000UL;
-
-        private static readonly char[] PathSeparators = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, ':' };
-
-        private static readonly Dictionary<string, DisciplineKind> KindsByCode = CreateKindsByCode();
 
         // The modes of both levels of grouping with their names, as the pane lists them.
         public static readonly List<KeyValuePair<GroupingMode, string>> GroupByModes = CreateModeList(false);
@@ -158,6 +108,8 @@ namespace ClashManager.Helpers
                     return "Пересечение осей";
                 case GroupingMode.ClashElement:
                     return "Элемент АР/КЖ";
+                case GroupingMode.ElementA:
+                    return "Элемент A";
                 case GroupingMode.ElementCategory:
                     return "Категория АР/КЖ";
                 case GroupingMode.MepSystem:
@@ -168,7 +120,7 @@ namespace ClashManager.Helpers
         }
 
 
-        // Name of the group for the results the mode cannot classify.
+        // Name of the group for results without a key, or null to keep them separate.
         public static string UnclassifiedLabel(GroupingMode mode)
         {
             switch (mode)
@@ -178,88 +130,13 @@ namespace ClashManager.Helpers
                 case GroupingMode.Location:
                     return LocationUnclassified;
                 case GroupingMode.ClashElement:
-                    return ElementUnclassified;
+                case GroupingMode.ElementA:
                 case GroupingMode.ElementCategory:
-                    return CategoryUnclassified;
                 case GroupingMode.MepSystem:
-                    return SystemUnclassified;
+                    return null;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(mode), mode, "Not a grouping mode.");
             }
-        }
-
-
-        public static DisciplineKind KindOf(Discipline discipline)
-        {
-            switch (discipline)
-            {
-                case Discipline.Architecture:
-                    return DisciplineKind.Architectural;
-                case Discipline.StructuralDesign:
-                    return DisciplineKind.Structural;
-                case Discipline.Undefined:
-                    return DisciplineKind.Unknown;
-                default:
-                    return DisciplineKind.Mep;
-            }
-        }
-
-
-        // The discipline code of a text as a whole word, so "AR" is found in "3240_01_03_S1_AR_01_M3.nwc"
-        // and not inside another word.
-        public static DisciplineKind KindFromText(string text)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return DisciplineKind.Unknown;
-            }
-
-            int start = -1;
-            for (int i = 0; i <= text.Length; i++)
-            {
-                if (i < text.Length && char.IsLetter(text[i]))
-                {
-                    if (start < 0)
-                    {
-                        start = i;
-                    }
-                }
-                else if (start >= 0)
-                {
-                    DisciplineKind kind;
-                    if (KindsByCode.TryGetValue(text.Substring(start, i - start), out kind))
-                    {
-                        return kind;
-                    }
-
-                    start = -1;
-                }
-            }
-
-            return DisciplineKind.Unknown;
-        }
-
-
-        // The file name first, then the nearest parent folders: the code closest to the file is the most specific one.
-        public static DisciplineKind KindFromPath(string path)
-        {
-            if (string.IsNullOrEmpty(path))
-            {
-                return DisciplineKind.Unknown;
-            }
-
-            string[] parts = path.Split(PathSeparators);
-            int last = Math.Max(0, parts.Length - 1 - FolderDepth);
-            for (int i = parts.Length - 1; i >= last; i--)
-            {
-                DisciplineKind kind = KindFromText(parts[i]);
-                if (kind != DisciplineKind.Unknown)
-                {
-                    return kind;
-                }
-            }
-
-            return DisciplineKind.Unknown;
         }
 
 
@@ -306,6 +183,58 @@ namespace ClashManager.Helpers
                 "level" + levelIndex.ToString(CultureInfo.InvariantCulture),
                 string.IsNullOrEmpty(levelName) ? UnnamedLevel : levelName,
                 LevelSortKey(levelIndex));
+        }
+
+
+        public static ClashGroupingKey NamedStoreyKey(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return null;
+            }
+
+            string normalized = name.ToUpperInvariant();
+            return ClashGroupingKey.Create("named-level:" + normalized, name, "\ufffe" + normalized);
+        }
+
+
+        public static ClashGroupingKey CombineStoreys(ClashGroupingKey first, ClashGroupingKey second)
+        {
+            if (first == null || second == null || first.Id == second.Id)
+            {
+                return first ?? second;
+            }
+
+            string firstLength = first.Id.Length.ToString(CultureInfo.InvariantCulture);
+            return ClashGroupingKey.Create(
+                "level-pair:" + firstLength + ":" + first.Id + second.Id,
+                first.Label + " → " + second.Label,
+                first.SortKey + "\0" + second.SortKey);
+        }
+
+
+        public static string StoreyName(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            // Revit element references can be exported as Level "name", #id instead of plain text.
+            int start = text.IndexOf('"');
+            int end = text.LastIndexOf("\", #", StringComparison.Ordinal);
+            string name = (start >= 0 && end > start ? text.Substring(start + 1, end - start - 1) : text).Trim();
+            switch (name.Trim('<', '>').Trim().ToUpperInvariant())
+            {
+                case "":
+                case "NO LEVEL":
+                case "NONE":
+                case "БЕЗ УРОВНЯ":
+                case "НЕТ":
+                    return null;
+                default:
+                    return name;
+            }
         }
 
 
@@ -391,32 +320,6 @@ namespace ClashManager.Helpers
             }
 
             return modes.Select(mode => new KeyValuePair<GroupingMode, string>(mode, ModeLabel(mode))).ToList();
-        }
-
-
-        // The section codes of the project structure, "MEP" as the selection sets have it, and the same disciplines
-        // in Russian. The electrical and low voltage codes only matter here as "not АР/КЖ", so they are all MEP.
-        // The codes are matched as whole words in upper case, or as the project structure spells them: a folder
-        // like "ov" met on the way to a model is not a code.
-        private static Dictionary<string, DisciplineKind> CreateKindsByCode()
-        {
-            Dictionary<string, DisciplineKind> kinds = new Dictionary<string, DisciplineKind>(StringComparer.Ordinal);
-            foreach (KeyValuePair<string, Discipline> section in ProjectStructureHelper.DisciplinesBySection)
-            {
-                kinds[section.Key] = KindOf(section.Value);
-                kinds[section.Key.ToUpperInvariant()] = KindOf(section.Value);
-            }
-
-            kinds["MEP"] = DisciplineKind.Mep;
-            kinds["АР"] = DisciplineKind.Architectural;
-            kinds["КЖ"] = DisciplineKind.Structural;
-            kinds["ОВ"] = DisciplineKind.Mep;
-            kinds["ВК"] = DisciplineKind.Mep;
-            kinds["ОВиК"] = DisciplineKind.Mep;
-            kinds["ОВИК"] = DisciplineKind.Mep;
-            kinds["ЭОМ"] = DisciplineKind.Mep;
-            kinds["СС"] = DisciplineKind.Mep;
-            return kinds;
         }
     }
 }

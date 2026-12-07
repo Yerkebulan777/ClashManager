@@ -107,11 +107,7 @@ namespace ClashManager.Helpers
                     progress.BeginSubOperation(1.0 / (liveTests.Count - i), $"Проверка {i + 1} из {liveTests.Count}: {test.DisplayName}");
                     try
                     {
-                        if (!progress.Update(0.0))
-                        {
-                            result.WasCanceled = true;
-                        }
-                        else
+                        if (progress.Update(0.0))
                         {
                             completed = GroupTest(document, clashData, test, first, second, models, progress, result);
                         }
@@ -123,6 +119,7 @@ namespace ClashManager.Helpers
 
                     if (!completed)
                     {
+                        result.WasCanceled = true;
                         break;
                     }
                 }
@@ -170,14 +167,37 @@ namespace ClashManager.Helpers
             try
             {
                 ProgressKeys keys = new ProgressKeys(progress, results.Count * (second == GroupingMode.None ? 1 : 2));
-                ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, test, models);
+                ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models);
                 ClashGroupingPlan<ClashResult> plan = first == GroupingMode.None
                     ? ClashGroupingPlanner.Plan(results, null, null)
                     : ClashGroupingPlanner.Plan(
                         results,
                         keys.Guard(reader.KeysFor(first, true)),
                         second == GroupingMode.None ? null : keys.Guard(reader.KeysFor(second, false)));
-                if (keys.Canceled || progress.IsCanceled)
+                bool canceled = keys.Canceled || progress.IsCanceled;
+                string storeys = reader.DescribeStoreyDecisions();
+                string modes = first == GroupingMode.None ? "ungroup" : $"{first} → {second}";
+                string log = $"Grouping plan '{test.DisplayName}' ({modes}): {results.Count} result(s), "
+                    + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside";
+                if (plan.Groups.Count > 0)
+                {
+                    log += " | group examples: " + string.Join(", ", plan.Groups.Take(3)
+                        .Select(group => $"{group.Label}={group.Items.Count}"));
+                }
+
+                if (storeys.Length > 0)
+                {
+                    log += $" | level lookups: {storeys}";
+                }
+
+                if (keys.ReadFailures > 0)
+                {
+                    log += $" | {keys.ReadFailures} key read failure(s), first: {keys.FirstReadError}";
+                }
+
+                LogManager.Info(nameof(ClashGroupingHelpers), (log + (canceled ? " [CANCELED]" : string.Empty))
+                    .Replace('\r', ' ').Replace('\n', ' '));
+                if (canceled)
                 {
                     return false;
                 }
@@ -203,7 +223,6 @@ namespace ClashManager.Helpers
 
                 if (!Apply(document, clashData, test, groups, loose, progress))
                 {
-                    result.WasCanceled = true;
                     return false;
                 }
 
@@ -310,6 +329,8 @@ namespace ClashManager.Helpers
 
 
             public bool Canceled { get; private set; }
+            public int ReadFailures { get; private set; }
+            public string FirstReadError { get; private set; }
 
 
             public ClashGroupingKeySource<ClashResult> Guard(ClashGroupingKeySource<ClashResult> source)
@@ -329,7 +350,8 @@ namespace ClashManager.Helpers
                         }
                         catch (Exception ex)
                         {
-                            LogManager.Debug(nameof(ClashGroupingHelpers), $"Failed to read a grouping key of '{result.DisplayName}': {ex.Message}");
+                            ReadFailures++;
+                            FirstReadError = FirstReadError ?? $"{ex.GetType().Name}: {ex.Message}";
                             return null;
                         }
                         finally

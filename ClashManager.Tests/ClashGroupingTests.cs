@@ -38,6 +38,19 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void Plan_WithoutAnUnclassifiedLabel_LeavesResultsWithoutAnElementOutsideGroups()
+        {
+            ClashGroupingKeySource<string> first = new ClashGroupingKeySource<string>(
+                item => item.StartsWith("a", StringComparison.Ordinal) ? Key("A", "Элемент A") : null,
+                null);
+            ClashGroupingPlan<string> plan = ClashGroupingPlanner.Plan(
+                new[] { "a1", "missing1", "a2", "missing2" }, first, null);
+
+            Assert.Equal("Элемент A=a1,a2 / loose: missing1,missing2", Describe(plan));
+        }
+
+
+        [Fact]
         public void Bucket_OrdersBySortKeyThenByName_AndClosesWithTheUnclassified()
         {
             Dictionary<string, ClashGroupingKey> keys = new Dictionary<string, ClashGroupingKey>
@@ -338,64 +351,6 @@ namespace ClashManager.Tests
     public sealed class ClashGroupingRulesTests
     {
         [Theory]
-        // The expected kind is passed as its number: the type itself is internal, and a public test method cannot take it.
-        [InlineData(@"C:\P\01_PROJECT\3240_01_03_S1_AR_01_M3.nwc", (int)DisciplineKind.Architectural)]
-        [InlineData(@"C:\P\01_PROJECT\2.3 KR\3240_01_03_S1_KR_01_M3.nwc", (int)DisciplineKind.Structural)]
-        [InlineData(@"C:\P\01_PROJECT\2.3 КЖ\model.nwc", (int)DisciplineKind.Structural)]
-        [InlineData(@"C:\P\ОВ\model.nwc", (int)DisciplineKind.Mep)]
-        [InlineData(@"C:\P\ОВиК\model.nwc", (int)DisciplineKind.Mep)]
-        [InlineData(@"C:\P\OViK\model.nwc", (int)DisciplineKind.Mep)]
-        [InlineData(@"C:\P\EOM\panel.nwc", (int)DisciplineKind.Mep)]
-        [InlineData(@"\\server\share\01_PROJECT\2.3 VK\NWC\3240_01_03_S1_VK_01_M3.nwc", (int)DisciplineKind.Mep)]
-        [InlineData(@"C:\OV\a\b\model.nwc", (int)DisciplineKind.Mep)]
-        [InlineData("OV.nwc", (int)DisciplineKind.Mep)]
-        [InlineData(@"C:\P\ОВ\3240_KR.nwc", (int)DisciplineKind.Structural)]
-        [InlineData(@"C:\P\ARCHIVE\model.nwc", (int)DisciplineKind.Unknown)]
-        [InlineData(@"C:\Users\ov\x.nwc", (int)DisciplineKind.Unknown)]
-        [InlineData(@"C:\Users\ps\Desktop\model.nwd", (int)DisciplineKind.Unknown)]
-        [InlineData(@"C:\OV\a\b\c\model.nwc", (int)DisciplineKind.Unknown)]
-        [InlineData("model.nwc", (int)DisciplineKind.Unknown)]
-        [InlineData("", (int)DisciplineKind.Unknown)]
-        [InlineData(null, (int)DisciplineKind.Unknown)]
-        public void KindFromPath_ReadsTheNearestCodeInUpperCase(string path, int expected)
-        {
-            Assert.Equal((DisciplineKind)expected, ClashGroupingRules.KindFromPath(path));
-        }
-
-
-        [Theory]
-        [InlineData("3240_01_03_S1_ar_01_M3.nwc", (int)DisciplineKind.Unknown)]
-        [InlineData("ARCH_model.nwc", (int)DisciplineKind.Unknown)]
-        [InlineData("ClashTest PAR 1", (int)DisciplineKind.Unknown)]
-        [InlineData("Стены", (int)DisciplineKind.Unknown)]
-        [InlineData(null, (int)DisciplineKind.Unknown)]
-        [InlineData("АР Стены", (int)DisciplineKind.Architectural)]
-        [InlineData("АР Оборудование и Арматура трубопроводов", (int)DisciplineKind.Architectural)]
-        [InlineData("КЖ Вертикальные конструкции", (int)DisciplineKind.Structural)]
-        [InlineData("MEP Воздуховоды", (int)DisciplineKind.Mep)]
-        [InlineData(@"lcop_selection_set_tree\ОВ Вентиляция", (int)DisciplineKind.Mep)]
-        public void KindFromText_MatchesACodeAsAWholeWord(string text, int expected)
-        {
-            Assert.Equal((DisciplineKind)expected, ClashGroupingRules.KindFromText(text));
-        }
-
-
-        [Theory]
-        [InlineData(Discipline.Architecture, (int)DisciplineKind.Architectural)]
-        [InlineData(Discipline.StructuralDesign, (int)DisciplineKind.Structural)]
-        [InlineData(Discipline.Undefined, (int)DisciplineKind.Unknown)]
-        [InlineData(Discipline.ElectricalSystems, (int)DisciplineKind.Mep)]
-        [InlineData(Discipline.LowVoltageSystems, (int)DisciplineKind.Mep)]
-        [InlineData(Discipline.HeatingVentilation, (int)DisciplineKind.Mep)]
-        [InlineData(Discipline.PlumbingSystems, (int)DisciplineKind.Mep)]
-        [InlineData(Discipline.HVACSystems, (int)DisciplineKind.Mep)]
-        public void KindOf_MapsTheDisciplineOfTheModelList(Discipline discipline, int expected)
-        {
-            Assert.Equal((DisciplineKind)expected, ClashGroupingRules.KindOf(discipline));
-        }
-
-
-        [Theory]
         [InlineData(0.0, 0, 0)]
         [InlineData(3.3, 0, 1)]
         [InlineData(3.6, 1, 1)]
@@ -435,6 +390,35 @@ namespace ClashManager.Tests
             Assert.Equal("Без имени", ClashGroupingRules.StoreyKey(2, string.Empty).Label);
             Assert.NotEqual(first.Id, tenth.Id);
             Assert.True(string.CompareOrdinal(first.SortKey, tenth.SortKey) < 0);
+        }
+
+
+        [Theory]
+        [InlineData(null, null, null)]
+        [InlineData("Этаж 2", null, "Этаж 2")]
+        [InlineData(null, "Этаж 3", "Этаж 3")]
+        [InlineData("Этаж 2", "ЭТАЖ 2", "Этаж 2")]
+        [InlineData("Этаж 2", "Этаж 3", "Этаж 2 → Этаж 3")]
+        [InlineData("Этаж 3", "Этаж 2", "Этаж 3 → Этаж 2")]
+        public void StoreyKeys_UseBothElementLevelsWhenPresent(string first, string second, string label)
+        {
+            ClashGroupingKey key = ClashGroupingRules.CombineStoreys(
+                ClashGroupingRules.NamedStoreyKey(first), ClashGroupingRules.NamedStoreyKey(second));
+
+            Assert.Equal(label, key?.Label);
+        }
+
+
+        [Theory]
+        [InlineData("  Этаж 2  ", "Этаж 2")]
+        [InlineData("LcRevitElement(Level \"Этаж 2\", #311)", "Этаж 2")]
+        [InlineData("Level \"Этаж 3\", #312", "Этаж 3")]
+        [InlineData("<No Level>", null)]
+        [InlineData("<Без уровня>", null)]
+        [InlineData(null, null)]
+        public void StoreyName_ReadsTheExportedLevelName(string value, string expected)
+        {
+            Assert.Equal(expected, ClashGroupingRules.StoreyName(value));
         }
 
 
@@ -495,10 +479,10 @@ namespace ClashManager.Tests
         public void GroupByModes_ListEveryModeButNone_WithTheirRussianNames()
         {
             Assert.Equal(
-                new[] { GroupingMode.Storey, GroupingMode.Location, GroupingMode.ClashElement, GroupingMode.ElementCategory, GroupingMode.MepSystem },
+                new[] { GroupingMode.Storey, GroupingMode.Location, GroupingMode.ClashElement, GroupingMode.ElementCategory, GroupingMode.MepSystem, GroupingMode.ElementA },
                 ClashGroupingRules.GroupByModes.Select(mode => mode.Key));
             Assert.Equal(
-                new[] { "Этаж", "Пересечение осей", "Элемент АР/КЖ", "Категория АР/КЖ", "Система ВК/ОВ" },
+                new[] { "Этаж", "Пересечение осей", "Элемент АР/КЖ", "Категория АР/КЖ", "Система ВК/ОВ", "Элемент A" },
                 ClashGroupingRules.GroupByModes.Select(mode => mode.Value));
         }
 
@@ -514,56 +498,13 @@ namespace ClashManager.Tests
         [Theory]
         [InlineData(GroupingMode.Storey, "Без этажа")]
         [InlineData(GroupingMode.Location, "Вне осей")]
-        [InlineData(GroupingMode.ClashElement, "Без элемента")]
-        [InlineData(GroupingMode.ElementCategory, "Без категории")]
-        [InlineData(GroupingMode.MepSystem, "Без системы")]
-        public void UnclassifiedLabel_NamesTheBucketOfTheResultsWithoutAKey(GroupingMode mode, string expected)
+        [InlineData(GroupingMode.ClashElement, null)]
+        [InlineData(GroupingMode.ElementA, null)]
+        [InlineData(GroupingMode.ElementCategory, null)]
+        [InlineData(GroupingMode.MepSystem, null)]
+        public void UnclassifiedLabel_OnlySpatialModesGroupResultsWithoutAKey(GroupingMode mode, string expected)
         {
             Assert.Equal(expected, ClashGroupingRules.UnclassifiedLabel(mode));
-        }
-
-
-        private static ClashGroupingSide Side(DisciplineKind kind, string system = null)
-        {
-            return new ClashGroupingSide { HasElement = true, Kind = kind, System = system };
-        }
-
-
-        [Fact]
-        public void Host_TheOnlySideOfArchitectureOrStructure_DescribesTheClash()
-        {
-            ClashGroupingSide duct = Side(DisciplineKind.Mep, "ПВ-1");
-            ClashGroupingSide wall = Side(DisciplineKind.Architectural);
-
-            Assert.Same(wall, ClashGroupingSide.Host(duct, wall));
-            Assert.Same(wall, ClashGroupingSide.Host(wall, duct));
-        }
-
-
-        [Fact]
-        public void Host_TwoHostSidesOrNone_TakesTheFirstSelection()
-        {
-            // Architecture against structure, two MEP models, and a model without a discipline.
-            ClashGroupingSide wall = Side(DisciplineKind.Architectural);
-            ClashGroupingSide column = Side(DisciplineKind.Structural);
-            ClashGroupingSide duct = Side(DisciplineKind.Mep);
-            ClashGroupingSide pipe = Side(DisciplineKind.Mep);
-            ClashGroupingSide unknown = Side(DisciplineKind.Unknown);
-
-            Assert.Same(wall, ClashGroupingSide.Host(wall, column));
-            Assert.Same(column, ClashGroupingSide.Host(column, wall));
-            Assert.Same(duct, ClashGroupingSide.Host(duct, pipe));
-            Assert.Same(unknown, ClashGroupingSide.Host(unknown, duct));
-        }
-
-
-        [Fact]
-        public void Host_SkipsTheSideThatHasNoElement()
-        {
-            ClashGroupingSide duct = Side(DisciplineKind.Mep);
-
-            Assert.Same(duct, ClashGroupingSide.Host(ClashGroupingSide.Empty, duct));
-            Assert.Null(ClashGroupingSide.Host(ClashGroupingSide.Empty, ClashGroupingSide.Empty));
         }
 
 
@@ -620,42 +561,45 @@ namespace ClashManager.Tests
 
 
         [Fact]
-        public void CategoryKey_AndSystemKey_NameThemselves()
+        public void SectionKeys_WithoutAModelDiscipline_LeaveTheElementUnclassified()
         {
-            ClashGroupingSide duct = new ClashGroupingSide { HasElement = true, Category = "Воздуховоды", System = "ПВ-1" };
+            ClashGroupingSide element = new ClashGroupingSide
+            {
+                HasElement = true,
+                NodeKey = "node1",
+                Category = "Стены",
+                System = "ПВ-1"
+            };
 
-            Assert.Equal("Воздуховоды", duct.CategoryKey().Label);
-            Assert.Equal("ПВ-1", duct.SystemKey().Label);
+            Assert.NotNull(element.ElementKey());
+            Assert.Null(element.CategoryKey());
+            Assert.Null(element.SystemKey());
         }
 
 
-        [Fact]
-        public void WithSystem_TakesTheOnlyMepSide()
+        [Theory]
+        [InlineData(Discipline.Architecture, true, false)]
+        [InlineData(Discipline.StructuralDesign, true, false)]
+        [InlineData(Discipline.HeatingVentilation, false, true)]
+        [InlineData(Discipline.PlumbingSystems, false, true)]
+        [InlineData(Discipline.HVACSystems, false, true)]
+        [InlineData(Discipline.ElectricalSystems, false, false)]
+        [InlineData(Discipline.LowVoltageSystems, false, false)]
+        public void SectionKeys_UseTheAssignedModelDiscipline(Discipline discipline, bool isArchitectureOrStructure, bool isPlumbingOrHvac)
         {
-            ClashGroupingSide wall = Side(DisciplineKind.Architectural);
-            ClashGroupingSide duct = Side(DisciplineKind.Mep, "ПВ-1");
+            ClashGroupingSide element = new ClashGroupingSide
+            {
+                HasElement = true,
+                ModelDiscipline = discipline,
+                NodeKey = "node1",
+                Category = "Категория элемента",
+                System = "ПВ-1"
+            };
 
-            Assert.Same(duct, ClashGroupingSide.WithSystem(wall, duct));
-            Assert.Same(duct, ClashGroupingSide.WithSystem(duct, wall));
-        }
-
-
-        [Fact]
-        public void WithSystem_TwoMepSides_TakesTheFirstSelection_AndTheOtherWhenItHasNoSystem()
-        {
-            ClashGroupingSide pipe = Side(DisciplineKind.Mep, "ВК1");
-            ClashGroupingSide duct = Side(DisciplineKind.Mep, "ПВ-1");
-
-            Assert.Same(pipe, ClashGroupingSide.WithSystem(pipe, duct));
-            Assert.Same(duct, ClashGroupingSide.WithSystem(Side(DisciplineKind.Mep), duct));
-        }
-
-
-        [Fact]
-        public void WithSystem_NoSystemAnywhere_GivesNoSide()
-        {
-            Assert.Null(ClashGroupingSide.WithSystem(Side(DisciplineKind.Architectural), Side(DisciplineKind.Mep)));
-            Assert.Null(ClashGroupingSide.WithSystem(ClashGroupingSide.Empty, ClashGroupingSide.Empty));
+            Assert.NotNull(element.ElementKey());
+            Assert.Equal(isArchitectureOrStructure ? "node1" : null, element.ArchitectureOrStructureElementKey()?.Id);
+            Assert.Equal(isArchitectureOrStructure ? element.Category : null, element.CategoryKey()?.Label);
+            Assert.Equal(isPlumbingOrHvac ? element.System : null, element.SystemKey()?.Label);
         }
     }
 

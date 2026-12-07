@@ -95,7 +95,7 @@ namespace ClashManager.Tests
             ClashRebuildResult result = Result(12.34, value =>
             {
                 value.WasCanceled = true;
-                value.ExecutedCount = 2;
+                value.ExecutedTestIds = new Guid[2];
                 value.PendingRunCount = 5;
             });
 
@@ -117,12 +117,12 @@ namespace ClashManager.Tests
         {
             ClashRebuildResult plain = Result(3.3, value =>
             {
-                value.ExecutedCount = 4;
+                value.ExecutedTestIds = new Guid[4];
                 value.SkippedUpToDateCount = 2;
             });
             ClashRebuildResult full = Result(3.3, value =>
             {
-                value.ExecutedCount = 4;
+                value.ExecutedTestIds = new Guid[4];
                 value.SkippedUpToDateCount = 2;
                 value.RenamedCount = 1;
                 value.SkippedNonOverlappingTests = 3;
@@ -142,7 +142,7 @@ namespace ClashManager.Tests
         {
             ClashRebuildResult result = Result(2, value =>
             {
-                value.ExecutedCount = 5;
+                value.ExecutedTestIds = new Guid[5];
                 value.PendingRunCount = 6;
                 value.AddedCount = 1;
                 value.UpdatedCount = 2;

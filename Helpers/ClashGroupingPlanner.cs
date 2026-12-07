@@ -63,6 +63,7 @@ namespace ClashManager.Helpers
 
         // A null key means the result cannot be classified by this mode.
         public Func<T, ClashGroupingKey> KeyOf { get; }
+        // A null label leaves items without a key in separate buckets.
         public string UnclassifiedLabel { get; }
     }
 
@@ -88,7 +89,7 @@ namespace ClashManager.Helpers
     // Pure: the results are read only through the key functions of the key sources.
     internal static class ClashGroupingPlanner
     {
-        // Puts every item into the bucket of its key, an item without a key into the last bucket.
+        // Puts every item into the bucket of its key. Without a key and a fallback label, an item stays alone.
         // The buckets come by sort key, then by name, each with a name of its own: the second use of a name
         // gets " (2)", the third " (3)"...
         public static List<ClashGroupingBucket<T>> Bucket<T>(IEnumerable<T> items, Func<T, ClashGroupingKey> keyOf, string unclassifiedLabel)
@@ -96,10 +97,18 @@ namespace ClashManager.Helpers
             List<ClashGroupingKey> keys = new List<ClashGroupingKey>();
             List<List<T>> members = new List<List<T>>();
             Dictionary<string, int> bucketByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+            List<T> separateItems = new List<T>();
 
             foreach (T item in items)
             {
-                ClashGroupingKey key = keyOf(item) ?? ClashGroupingKey.Unclassified(unclassifiedLabel);
+                ClashGroupingKey key = keyOf(item);
+                if (key == null && unclassifiedLabel == null)
+                {
+                    separateItems.Add(item);
+                    continue;
+                }
+
+                key = key ?? ClashGroupingKey.Unclassified(unclassifiedLabel);
                 int index;
                 if (!bucketByKey.TryGetValue(key.Id, out index))
                 {
@@ -120,11 +129,16 @@ namespace ClashManager.Helpers
 
             Array.Sort(order, (left, right) => Compare(keys[left], keys[right]));
 
-            List<ClashGroupingBucket<T>> buckets = new List<ClashGroupingBucket<T>>(keys.Count);
+            List<ClashGroupingBucket<T>> buckets = new List<ClashGroupingBucket<T>>(keys.Count + separateItems.Count);
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
             foreach (int index in order)
             {
                 buckets.Add(new ClashGroupingBucket<T>(UniqueName(keys[index].Label, names), members[index]));
+            }
+
+            foreach (T item in separateItems)
+            {
+                buckets.Add(new ClashGroupingBucket<T>(string.Empty, new List<T> { item }));
             }
 
             return buckets;

@@ -141,6 +141,11 @@
                                       Content="Пропускать актуальные"
                                       ToolTip="Не перезапускать проверки со статусом Complete, если их состав и настройки не менялись"
                                       IsChecked="{Binding SkipCompleteTests, Mode=TwoWay}" />
+                            <CheckBox VerticalAlignment="Center"
+                                      Margin="8,0,0,6"
+                                      Content="Группировать автоматически"
+                                      ToolTip="После обновления сгруппировать результаты выполненных проверок по критериям ниже"
+                                      IsChecked="{Binding AutoGroupResults, Mode=TwoWay}" />
                         </WrapPanel>
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock DockPanel.Dock="Left"

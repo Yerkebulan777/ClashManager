@@ -15,6 +15,23 @@ namespace ClashManager.Helpers
         // Internal names, which do not depend on the UI language: the Revit category of the element, and the
         // element identifiers in the order of the reports.
         private const string RevitCategoryProperty = "LcRevitPropertyElementCategory";
+        private const string RevitElementNameProperty = "LcRevitPropertyElementName";
+
+        private static readonly string[] StoreyProperties =
+        {
+            "lcldrevit_parameter_-1001952", // Level
+            "lcldrevit_parameter_-1001352", // Family level
+            "lcldrevit_parameter_-1001383", // Reference level
+            "lcldrevit_parameter_-1114000", // MEP reference level
+            "lcldrevit_parameter_-1001350", // Base level
+            "lcldrevit_parameter_-1001107"  // Wall base constraint
+        };
+
+        private static readonly string[] StoreyDisplayNames =
+        {
+            "Level", "Уровень", "Reference Level", "Опорный уровень",
+            "Base Level", "Базовый уровень", "Base Constraint", "Зависимость снизу"
+        };
 
         private static readonly (string CategoryName, string PropertyName)[] IdentitySources =
         {
@@ -39,15 +56,12 @@ namespace ClashManager.Helpers
         private const double FrameTolerance = 1e-6;
 
         private readonly Document document;
-        private readonly ClashTest test;
-        // Discipline given to the models in the pane, by the items the model list shows for them.
-        private readonly Dictionary<Guid, DisciplineKind> kindsByItem = new Dictionary<Guid, DisciplineKind>();
-        // A node can be met on both sides of a clash, so the side is part of what is remembered about it.
+        private readonly Dictionary<ModelItem, Discipline> disciplinesByModel = new Dictionary<ModelItem, Discipline>();
         private readonly Dictionary<ModelItem, ClashGroupingSide> firstSides = new Dictionary<ModelItem, ClashGroupingSide>();
-        private readonly Dictionary<ModelItem, ClashGroupingSide> secondSides = new Dictionary<ModelItem, ClashGroupingSide>();
-        private DisciplineKind? selectionKindFirst;
-        private DisciplineKind? selectionKindSecond;
-        private int sideCount;
+        private readonly Dictionary<ModelItem, (ClashGroupingKey Key, string Source)> elementStoreys =
+            new Dictionary<ModelItem, (ClashGroupingKey, string)>();
+        private readonly Dictionary<string, (int Count, string Example)> storeyDecisions =
+            new Dictionary<string, (int, string)>();
 
         // The levels of the grid by height and the frame their elevations are measured in; read when first needed.
         private bool gridRead;
@@ -59,17 +73,16 @@ namespace ClashManager.Helpers
         private FrameState frameState = FrameState.NotChecked;
 
 
-        public ClashGroupingKeyReader(Document document, ClashTest test, IEnumerable<ItemFileModel> models)
+        public ClashGroupingKeyReader(Document document, IEnumerable<ItemFileModel> models)
         {
             this.document = document;
-            this.test = test;
 
             foreach (ItemFileModel model in models ?? Enumerable.Empty<ItemFileModel>())
             {
                 ModelItem item = model.GetModelItem();
-                if (model.ProjectDiscipline != Discipline.Undefined && !IsDisposed(item))
+                if (!IsDisposed(item))
                 {
-                    kindsByItem[item.InstanceGuid] = ClashGroupingRules.KindOf(model.ProjectDiscipline);
+                    disciplinesByModel[item] = model.ProjectDiscipline;
                 }
             }
         }
@@ -88,13 +101,16 @@ namespace ClashManager.Helpers
                     keyOf = result => LocationKey(result, isTopLevel);
                     break;
                 case GroupingMode.ClashElement:
-                    keyOf = ElementKey;
+                    keyOf = result => FirstSide(result).ArchitectureOrStructureElementKey();
+                    break;
+                case GroupingMode.ElementA:
+                    keyOf = result => FirstSide(result).ElementKey();
                     break;
                 case GroupingMode.ElementCategory:
-                    keyOf = CategoryKey;
+                    keyOf = result => FirstSide(result).CategoryKey();
                     break;
                 case GroupingMode.MepSystem:
-                    keyOf = SystemKey;
+                    keyOf = result => FirstSide(result).SystemKey();
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(mode), mode, "Not a grouping mode.");
@@ -106,6 +122,139 @@ namespace ClashManager.Helpers
 
 
         private ClashGroupingKey StoreyKey(ClashResult result)
+        {
+            var first = ElementStorey(result.Item1, result.CompositeItem1);
+            var second = ElementStorey(result.Item2, result.CompositeItem2);
+            ClashGroupingKey key = ClashGroupingRules.CombineStoreys(first.Key, second.Key) ?? StoreyAtClashCenter(result);
+
+            string decision;
+            if (first.Key == null && second.Key == null)
+            {
+                decision = key == null ? "no level" : "clash center";
+            }
+            else if (first.Key == null || second.Key == null)
+            {
+                decision = first.Key == null ? "B only" : "A only";
+            }
+            else
+            {
+                decision = first.Key.Id == second.Key.Id ? "same level" : "different levels";
+            }
+
+            storeyDecisions.TryGetValue(decision, out var entry);
+            string example = entry.Example ?? $"{result.DisplayName}: "
+                + $"A={first.Key?.Label ?? "?"} ({first.Source ?? "missing"}), "
+                + $"B={second.Key?.Label ?? "?"} ({second.Source ?? "missing"}) → {key?.Label ?? "Без этажа"}";
+            storeyDecisions[decision] = (entry.Count + 1, example);
+            return key;
+        }
+
+
+        public string DescribeStoreyDecisions()
+        {
+            return string.Join(", ", storeyDecisions.Select(entry => $"{entry.Key}={entry.Value.Count} [{entry.Value.Example}]"));
+        }
+
+
+        private (ClashGroupingKey Key, string Source) ElementStorey(ModelItem item, ModelItem composite)
+        {
+            var level = ElementStorey(item);
+            return level.Key != null || Equals(item, composite) ? level : ElementStorey(composite);
+        }
+
+
+        private (ClashGroupingKey Key, string Source) ElementStorey(ModelItem item)
+        {
+            if (IsDisposed(item))
+            {
+                return default;
+            }
+
+            if (!elementStoreys.TryGetValue(item, out var level))
+            {
+                (string name, string source) = ReadElementStorey(item);
+                int gridLevel = name != null && ReadGrid()
+                    ? levels.FindIndex(candidate => string.Equals(candidate.DisplayName?.Trim(), name, StringComparison.OrdinalIgnoreCase))
+                    : -1;
+                ClashGroupingKey key = gridLevel >= 0
+                    ? ClashGroupingRules.StoreyKey(gridLevel, levels[gridLevel].DisplayName)
+                    : ClashGroupingRules.NamedStoreyKey(name);
+                level = (key, source);
+                elementStoreys.Add(item, level);
+            }
+
+            return level;
+        }
+
+
+        private static (string Name, string Source) ReadElementStorey(ModelItem item)
+        {
+            string treeStorey = null;
+            foreach (ModelItem node in item.AncestorsAndSelf)
+            {
+                if (IsDisposed(node) || node.HasModel)
+                {
+                    break;
+                }
+
+                PropertyCategoryCollection categories = node.PropertyCategories;
+                if (categories == null)
+                {
+                    continue;
+                }
+
+                PropertyCategory level = categories.FindCategoryByDisplayName("Level") ?? categories.FindCategoryByDisplayName("Уровень");
+                PropertyCategory element = categories.FindCategoryByName(NavisSearchHelper.ElementCategoryName)
+                    ?? categories.FindCategoryByDisplayName("Element") ?? categories.FindCategoryByDisplayName("Элемент");
+                string name = ReadStoreyValue(level?.Properties.FindPropertyByName(RevitElementNameProperty))
+                    ?? ReadStoreyParameter(element?.Properties);
+                if (name != null)
+                {
+                    return (name, "element property");
+                }
+
+                // Revit exports the level branch as Item.Layer. CAD layers need not represent levels.
+                if (treeStorey == null && (element?.Name?.StartsWith("LcRevitData", StringComparison.Ordinal) == true
+                    || node.ClassName?.StartsWith("LcRevit", StringComparison.Ordinal) == true))
+                {
+                    treeStorey = ReadStoreyValue(categories.FindPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemLayer));
+                }
+            }
+
+            return treeStorey == null ? default : (treeStorey, "model tree");
+        }
+
+
+        private static string ReadStoreyParameter(DataPropertyCollection properties)
+        {
+            if (properties == null)
+            {
+                return null;
+            }
+
+            return StoreyProperties.Select(name => ReadStoreyValue(properties.FindPropertyByName(name))).FirstOrDefault(name => name != null)
+                ?? StoreyDisplayNames.Select(name => ReadStoreyValue(properties.FindPropertyByDisplayName(name))).FirstOrDefault(name => name != null);
+        }
+
+
+        private static string ReadStoreyValue(DataProperty property)
+        {
+            VariantData value = property?.Value;
+            if (IsDisposed(value))
+            {
+                return null;
+            }
+
+            if (value.IsNamedConstant)
+            {
+                return ClashGroupingRules.StoreyName(value.ToNamedConstant()?.DisplayName);
+            }
+
+            return value.IsDisplayString ? ClashGroupingRules.StoreyName(value.ToDisplayString()) : null;
+        }
+
+
+        private ClashGroupingKey StoreyAtClashCenter(ClashResult result)
         {
             if (!ReadGrid())
             {
@@ -229,65 +378,38 @@ namespace ClashManager.Helpers
 
 
 
-        private ClashGroupingKey ElementKey(ClashResult result)
-        {
-            return ClashGroupingSide.Host(FirstSide(result), SecondSide(result))?.ElementKey();
-        }
-
-
-        private ClashGroupingKey CategoryKey(ClashResult result)
-        {
-            return ClashGroupingSide.Host(FirstSide(result), SecondSide(result))?.CategoryKey();
-        }
-
-
-        private ClashGroupingKey SystemKey(ClashResult result)
-        {
-            return ClashGroupingSide.WithSystem(FirstSide(result), SecondSide(result))?.SystemKey();
-        }
-
-
         private ClashGroupingSide FirstSide(ClashResult result)
         {
-            return Side(result.Item1, result.CompositeItem1, firstSides, true);
-        }
+            ModelItem item = result.Item1;
+            if (IsDisposed(item))
+            {
+                item = result.CompositeItem1;
+            }
 
-
-        private ClashGroupingSide SecondSide(ClashResult result)
-        {
-            return Side(result.Item2, result.CompositeItem2, secondSides, false);
-        }
-
-
-        private ClashGroupingSide Side(ModelItem item, ModelItem compositeItem, Dictionary<ModelItem, ClashGroupingSide> sides, bool isFirst)
-        {
-            ModelItem start = !IsDisposed(item) ? item : (!IsDisposed(compositeItem) ? compositeItem : null);
-            if (start == null)
+            if (IsDisposed(item))
             {
                 return ClashGroupingSide.Empty;
             }
 
-            ClashGroupingSide side;
-            if (!sides.TryGetValue(start, out side))
+            if (!firstSides.TryGetValue(item, out ClashGroupingSide side))
             {
-                side = ReadSide(start, ++sideCount, isFirst);
-                sides.Add(start, side);
+                side = ReadSide(item, firstSides.Count + 1);
+                firstSides.Add(item, side);
             }
 
             return side;
         }
 
 
-        private ClashGroupingSide ReadSide(ModelItem start, int ordinal, bool isFirst)
+        private ClashGroupingSide ReadSide(ModelItem start, int ordinal)
         {
             ModelItem composite;
             ModelItem element = FindElement(start, out composite);
-            string sourceFile = FindSourceFile(start);
 
             return new ClashGroupingSide
             {
                 HasElement = true,
-                SourceFile = sourceFile,
+                SourceFile = FindSourceFile(start),
                 Id = FindIdentity(start),
                 NodeKey = "node" + ordinal,
                 Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
@@ -295,7 +417,7 @@ namespace ClashManager.Helpers
                     FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
                     element.ClassDisplayName),
                 System = FindSystem(element),
-                Kind = FindKind(start, sourceFile, isFirst)
+                ModelDiscipline = FindModelDiscipline(start)
             };
         }
 
@@ -437,9 +559,8 @@ namespace ClashManager.Helpers
         }
 
 
-        // The discipline given to the model in the pane is the most precise; then the code in the path of the model
-        // file; the selection of the test stands in for the models without one.
-        private DisciplineKind FindKind(ModelItem start, string sourceFile, bool isFirst)
+        // The model list can show the model root or individual layers. The nearest listed ancestor owns the element.
+        private Discipline FindModelDiscipline(ModelItem start)
         {
             foreach (ModelItem node in start.AncestorsAndSelf)
             {
@@ -448,78 +569,13 @@ namespace ClashManager.Helpers
                     break;
                 }
 
-                DisciplineKind kind;
-                if (kindsByItem.TryGetValue(node.InstanceGuid, out kind))
+                if (disciplinesByModel.TryGetValue(node, out Discipline discipline))
                 {
-                    return kind;
+                    return discipline;
                 }
             }
 
-            DisciplineKind codeKind = ClashGroupingRules.KindFromPath(sourceFile);
-            return codeKind != DisciplineKind.Unknown ? codeKind : FindSelectionKind(isFirst);
-        }
-
-
-        private DisciplineKind FindSelectionKind(bool isFirst)
-        {
-            if (selectionKindFirst == null)
-            {
-                selectionKindFirst = ReadSelectionKind(test == null ? null : test.SelectionA);
-                selectionKindSecond = ReadSelectionKind(test == null ? null : test.SelectionB);
-            }
-
-            return isFirst ? selectionKindFirst.Value : selectionKindSecond.Value;
-        }
-
-
-        // The selection of a test is named by its discipline, like the selection sets "АР Стены" or "MEP Воздуховоды".
-        private DisciplineKind ReadSelectionKind(ClashSelection clashSelection)
-        {
-            try
-            {
-                Selection selection = clashSelection == null ? null : clashSelection.Selection;
-                if (selection == null)
-                {
-                    return DisciplineKind.Unknown;
-                }
-
-                if (selection.HasSelectionSources)
-                {
-                    foreach (SelectionSource source in selection.SelectionSources)
-                    {
-                        if (source == null)
-                        {
-                            continue;
-                        }
-
-                        SavedItem selectionSet = document.SelectionSets.ResolveSelectionSource(source);
-                        DisciplineKind kind = ClashGroupingRules.KindFromText(selectionSet == null ? source.ToString() : selectionSet.DisplayName);
-                        if (kind != DisciplineKind.Unknown)
-                        {
-                            return kind;
-                        }
-                    }
-                }
-
-                if (selection.HasExplicitSelection)
-                {
-                    foreach (ModelItem item in selection.ExplicitSelection)
-                    {
-                        DisciplineKind kind = ClashGroupingRules.KindFromPath(FindSourceFile(item));
-                        if (kind != DisciplineKind.Unknown)
-                        {
-                            return kind;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // The discipline is a hint only: without it the element modes fall back to Selection A.
-                LogManager.Debug(nameof(ClashGroupingKeyReader), $"Failed to read the discipline of a selection: {ex.Message}");
-            }
-
-            return DisciplineKind.Unknown;
+            return Discipline.Undefined;
         }
 
 

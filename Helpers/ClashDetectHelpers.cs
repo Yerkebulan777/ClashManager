@@ -23,7 +23,8 @@ namespace ClashManager.Helpers
         public int UpdatedCount { get; set; }
         public int RenamedCount { get; set; }
         public int RerunCount { get; set; }
-        public int ExecutedCount { get; set; }
+        public IReadOnlyList<Guid> ExecutedTestIds { get; set; } = Array.Empty<Guid>();
+        public int ExecutedCount => ExecutedTestIds.Count;
         public int PendingRunCount { get; set; }
         public int SkippedUpToDateCount { get; set; }
         public int SkippedNonOverlappingTests { get; set; }
@@ -272,7 +273,7 @@ namespace ClashManager.Helpers
 
                     if (!wasCanceled)
                     {
-                        result.ExecutedCount = ExecuteScheduledTests(
+                        result.ExecutedTestIds = ExecuteScheduledTests(
                             document,
                             clashData,
                             testsToRun,
@@ -336,7 +337,7 @@ namespace ClashManager.Helpers
                 try
                 {
                     progress = NavisApplication.BeginProgress("Проверка коллизий", "Запуск проверок шаблона...");
-                    result.ExecutedCount = ExecuteScheduledTests(document, clashData, testsToRun, progress, out bool wasCanceled);
+                    result.ExecutedTestIds = ExecuteScheduledTests(document, clashData, testsToRun, progress, out bool wasCanceled);
                     result.WasCanceled = wasCanceled;
                 }
                 finally
@@ -621,7 +622,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static int ExecuteScheduledTests(
+        private static IReadOnlyList<Guid> ExecuteScheduledTests(
             Document document,
             DocumentClashTests clashData,
             List<(Guid Guid, string DisplayName, int Weight)> testsToRun,
@@ -631,16 +632,16 @@ namespace ClashManager.Helpers
             wasCanceled = progress.IsCanceled;
             if (wasCanceled)
             {
-                return 0;
+                return Array.Empty<Guid>();
             }
 
             if (testsToRun.Count == 0)
             {
-                progress.Update(1.0);
-                return 0;
+                wasCanceled = !progress.Update(1.0);
+                return Array.Empty<Guid>();
             }
 
-            int executedCount = 0;
+            List<Guid> executedTestIds = new List<Guid>(testsToRun.Count);
             long remainingWeight = 0;
             for (int i = 0; i < testsToRun.Count; i++)
             {
@@ -697,7 +698,7 @@ namespace ClashManager.Helpers
                         throw new InvalidOperationException($"Navisworks не завершил проверку коллизий «{item.DisplayName}».");
                     }
 
-                    executedCount++;
+                    executedTestIds.Add(item.Guid);
                     subCompleted = true;
                 }
                 catch (CanceledOperationException)
@@ -715,10 +716,10 @@ namespace ClashManager.Helpers
 
             if (!wasCanceled)
             {
-                progress.Update(1.0);
+                wasCanceled = !progress.Update(1.0);
             }
 
-            return executedCount;
+            return executedTestIds;
         }
 
 

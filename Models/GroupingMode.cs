@@ -14,6 +14,8 @@
         // The category of that element.
         ElementCategory,
         // The system of the MEP element of the clash.
-        MepSystem
+        MepSystem,
+        // The element from selection A of the clash test.
+        ElementA
     }
 }

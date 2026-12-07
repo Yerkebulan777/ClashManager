@@ -204,6 +204,21 @@ namespace ClashManager.View
         }
 
 
+        private bool autoGroupResults = true;
+        public bool AutoGroupResults
+        {
+            get => autoGroupResults;
+            set
+            {
+                if (autoGroupResults != value)
+                {
+                    autoGroupResults = value;
+                    OnPropertyChanged(nameof(AutoGroupResults));
+                }
+            }
+        }
+
+
         private string exportStatusText = string.Empty;
         public string ExportStatusText
         {
@@ -238,7 +253,7 @@ namespace ClashManager.View
         public List<KeyValuePair<GroupingMode, string>> GroupByModes { get; } = ClashGroupingRules.GroupByModes;
         public List<KeyValuePair<GroupingMode, string>> ThenByModes { get; } = ClashGroupingRules.ThenByModes;
 
-        private GroupingMode groupByMode = GroupingMode.Storey;
+        private GroupingMode groupByMode = GroupingMode.ElementA;
         public GroupingMode GroupByMode
         {
             get => groupByMode;
@@ -752,6 +767,9 @@ namespace ClashManager.View
 
             bool forceRerun = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
             bool skipComplete = SkipCompleteTests && !forceRerun;
+            bool autoGroup = AutoGroupResults;
+            GroupingMode firstGrouping = GroupByMode;
+            GroupingMode secondGrouping = ThenByMode;
             string xmlTemplatePath = SelectedXmlTemplate;
 
             PauseSearchPropertiesLoad();
@@ -797,6 +815,19 @@ namespace ClashManager.View
                 {
                     ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
                     ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
+                    if (autoGroup && result.ExecutedCount > 0 && ReferenceEquals(activeDocument, document) && !document.IsDisposed)
+                    {
+                        List<ClashTest> executedTests = result.ExecutedTestIds
+                            .Select(id => ClashDetectHelpers.ResolveClashTest(clashData, id))
+                            .Where(test => test != null)
+                            .ToList();
+                        ClashGroupingResult grouping = ClashGroupingHelpers.Group(
+                            document, clashData, executedTests, firstGrouping, secondGrouping, itemViewModelList);
+                        string groupingText = ClashStatusFormatter.GroupingText(grouping);
+                        ExportStatusText += " " + groupingText;
+                        ExportStatusToolTip += Environment.NewLine + Environment.NewLine
+                            + groupingText + Environment.NewLine + ClashStatusFormatter.GroupingToolTip(grouping);
+                    }
                 }
             }
             catch (Exception ex)
