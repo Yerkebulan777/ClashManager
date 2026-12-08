@@ -147,13 +147,13 @@
                             <StackPanel Orientation="Horizontal">
                                 <ComboBox x:Name="ExportFormatComboBox"
                                           AutomationProperties.Name="Формат отчёта"
-                                          ToolTip="Excel сохраняется первым. Выберите формат дополнительных отчётов или «Только Excel»."
+                                          ToolTip="Excel сохраняется первым. Выберите формат дополнительных отчётов или «Exel»."
                                           Margin="0,0,6,6"
                                           SelectedIndex="0"
                                           SelectionChanged="ExportFormat_SelectionChanged">
                                     <ComboBoxItem Content="HTML" Tag="{x:Static models:ClashExportFormat.Html}" />
                                     <ComboBoxItem Content="XML" Tag="{x:Static models:ClashExportFormat.Xml}" />
-                                    <ComboBoxItem Content="Только Excel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
+                                    <ComboBoxItem Content="Exel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
                                 </ComboBox>
                                 <Button Content="Экспорт отчёта"
                                         ToolTip="Сохранить отчёты рядом с файлом Navisworks (.nwf)"

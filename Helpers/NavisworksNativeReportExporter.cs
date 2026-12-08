@@ -7,8 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
 
 namespace ClashManager.Helpers
 {
@@ -26,7 +24,6 @@ namespace ClashManager.Helpers
             "lcodpclash_report_html_tabular",
             "lcclash_report_html_tabular"
         };
-        private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
         private static readonly string[] XmlFormatterInternalNames =
         {
             "Clash_ReportFormat_XML",
@@ -302,86 +299,17 @@ namespace ClashManager.Helpers
 
                 if (files.Count == 0)
                 {
-                    MoveOverwrite(reportFile, targetFile);
+                    FileWriteHelper.CopyAtomically(reportFile, targetFile);
                 }
                 else
                 {
-                    WriteRelinkedReport(reportFile, targetFile, workDirectory, files, testImagesDirectory, linkPrefix);
+                    ClashReportFileWriter.WriteRelinkedReport(reportFile, targetFile, workDirectory, files, testImagesDirectory, linkPrefix);
                 }
             }
             finally
             {
                 TryRestore(() => Directory.Delete(workDirectory, true), "report temp folder");
             }
-        }
-
-        /// <summary>
-        /// Moves rendered images into the per-test folder and writes the report to
-        /// <paramref name="targetFile"/> with every quoted reference to them (relative or absolute,
-        /// either slash style) rewritten in one pass, keeping the report's original encoding.
-        /// </summary>
-        private static void WriteRelinkedReport(string reportFile, string targetFile, string workDirectory, IReadOnlyList<string> assets, string testImagesDirectory, string linkPrefix)
-        {
-            Dictionary<string, string> links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            Directory.CreateDirectory(testImagesDirectory);
-            foreach (string asset in assets)
-            {
-                string fileName = Path.GetFileName(asset);
-                string target = Path.Combine(testImagesDirectory, fileName);
-                File.Delete(target);
-                File.Move(asset, target);
-
-                string relative = asset.Substring(workDirectory.Length).TrimStart('\\', '/');
-                string newLink = ClashReportFileWriter.EscapeRelativeReportLink(linkPrefix + fileName);
-                foreach (string oldLink in new[] { asset, relative })
-                {
-                    links[oldLink] = newLink;
-                    links[oldLink.Replace('\\', '/')] = newLink;
-                }
-            }
-
-            byte[] bytes = File.ReadAllBytes(reportFile);
-            Encoding encoding = DetectEncoding(bytes, out int preambleLength);
-            string text = encoding.GetString(bytes, preambleLength, bytes.Length - preambleLength);
-            text = QuotedValuePattern.Replace(
-                text,
-                match => links.TryGetValue(match.Groups["v"].Value.Trim(), out string newLink)
-                    ? match.Groups["q"].Value + newLink + match.Groups["q"].Value
-                    : match.Value);
-
-            ClashReportFileWriter.EnsureDirectory(targetFile);
-            File.WriteAllText(targetFile, text, encoding);
-        }
-
-        private static Encoding DetectEncoding(byte[] bytes, out int preambleLength)
-        {
-            foreach (Encoding withBom in new Encoding[] { new UTF8Encoding(true), new UnicodeEncoding(false, true), new UnicodeEncoding(true, true) })
-            {
-                byte[] preamble = withBom.GetPreamble();
-                if (bytes.Length >= preamble.Length && bytes.Take(preamble.Length).SequenceEqual(preamble))
-                {
-                    preambleLength = preamble.Length;
-                    return withBom;
-                }
-            }
-
-            preambleLength = 0;
-            try
-            {
-                _ = new UTF8Encoding(false, true).GetCharCount(bytes);
-                return new UTF8Encoding(false);
-            }
-            catch (DecoderFallbackException)
-            {
-                return Encoding.Default;
-            }
-        }
-
-        private static void MoveOverwrite(string source, string target)
-        {
-            ClashReportFileWriter.EnsureDirectory(target);
-            File.Delete(target);
-            File.Move(source, target);
         }
 
         private static int FindNamedIndex(

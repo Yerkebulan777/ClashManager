@@ -108,6 +108,41 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void ReportCopy_WhenSourceCannotBeRead_KeepsPreviousReport()
+        {
+            string source = Path.Combine(_tempDir, "new.html");
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(source, "new report");
+            File.WriteAllText(target, "previous report");
+            using (File.Open(source, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.ThrowsAny<IOException>(() => FileWriteHelper.CopyAtomically(source, target));
+            }
+
+            Assert.Equal("previous report", File.ReadAllText(target));
+            Assert.Equal(2, Directory.GetFiles(_tempDir).Length);
+        }
+
+        [Fact]
+        public void RelinkedReport_PreservesImagesWithSameNameInDifferentFolders()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string first = Path.Combine(Directory.CreateDirectory(Path.Combine(work, "a")).FullName, "view.jpg");
+            string second = Path.Combine(Directory.CreateDirectory(Path.Combine(work, "b")).FullName, "view.jpg");
+            File.WriteAllText(first, "first image");
+            File.WriteAllText(second, "second image");
+            string report = Path.Combine(work, "report.html");
+            File.WriteAllText(report, "<img src=\"a/view.jpg\"><img src=\"b/view.jpg\">");
+            string target = Path.Combine(_tempDir, "report.html");
+            string images = Path.Combine(_tempDir, "Images");
+            ClashReportFileWriter.WriteRelinkedReport(report, target, work, new[] { first, second }, images, "Images/");
+
+            Assert.Equal("<img src=\"Images/a/view.jpg\"><img src=\"Images/b/view.jpg\">", File.ReadAllText(target));
+            Assert.Equal("first image", File.ReadAllText(Path.Combine(images, "a", "view.jpg")));
+            Assert.Equal("second image", File.ReadAllText(Path.Combine(images, "b", "view.jpg")));
+        }
+
+        [Fact]
         public void SanitizeFileName_SanitizesReservedDeviceNamesAndTrailingDotsSpaces()
         {
             Assert.Equal("_CON", ClashReportFileWriter.SanitizeFileName("CON", FreshNames()));

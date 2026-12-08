@@ -17,11 +17,10 @@ namespace ClashManager.Helpers
                 throw new ArgumentNullException(nameof(tests));
             }
 
-            ClashReportFileWriter.EnsureDirectory(filePath);
             using (XLWorkbook workbook = new XLWorkbook())
             {
                 BuildSummarySheet(workbook, tests);
-                workbook.SaveAs(filePath);
+                FileWriteHelper.WriteAtomically(filePath, output => workbook.SaveAs(output));
             }
         }
 

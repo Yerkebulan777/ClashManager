@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ClashManager.Helpers
 {
     internal static class ClashReportFileWriter
     {
+        private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "CON", "PRN", "AUX", "NUL",
@@ -15,17 +17,66 @@ namespace ClashManager.Helpers
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
 
-        public static void EnsureDirectory(string filePath)
+        public static void WriteRelinkedReport(
+            string reportFile,
+            string targetFile,
+            string workDirectory,
+            IReadOnlyList<string> assets,
+            string testImagesDirectory,
+            string linkPrefix)
         {
-            if (string.IsNullOrWhiteSpace(filePath))
+            Dictionary<string, string> links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string asset in assets)
             {
-                throw new ArgumentException("Путь к файлу не задан.", nameof(filePath));
+                string relativePath = asset.Substring(workDirectory.Length).TrimStart('\\', '/');
+                string newLink = EscapeRelativeReportLink(linkPrefix + relativePath.Replace('\\', '/'));
+                FileWriteHelper.CopyAtomically(asset, Path.Combine(testImagesDirectory, relativePath));
+                foreach (string oldLink in new[] { asset, relativePath })
+                {
+                    links[oldLink] = newLink;
+                    links[oldLink.Replace('\\', '/')] = newLink;
+                }
             }
 
-            string directoryPath = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(directoryPath))
+            byte[] bytes = File.ReadAllBytes(reportFile);
+            Encoding encoding = DetectEncoding(bytes, out int preambleLength);
+            string text = encoding.GetString(bytes, preambleLength, bytes.Length - preambleLength);
+            text = QuotedValuePattern.Replace(
+                text,
+                match => links.TryGetValue(match.Groups["v"].Value.Trim(), out string newLink)
+                    ? match.Groups["q"].Value + newLink + match.Groups["q"].Value
+                    : match.Value);
+
+            FileWriteHelper.WriteAtomically(targetFile, output =>
             {
-                Directory.CreateDirectory(directoryPath);
+                using (StreamWriter writer = new StreamWriter(output, encoding))
+                {
+                    writer.Write(text);
+                }
+            });
+        }
+
+        private static Encoding DetectEncoding(byte[] bytes, out int preambleLength)
+        {
+            foreach (Encoding withBom in new Encoding[] { new UTF8Encoding(true), new UnicodeEncoding(false, true), new UnicodeEncoding(true, true) })
+            {
+                byte[] preamble = withBom.GetPreamble();
+                if (bytes.Length >= preamble.Length && bytes.Take(preamble.Length).SequenceEqual(preamble))
+                {
+                    preambleLength = preamble.Length;
+                    return withBom;
+                }
+            }
+
+            preambleLength = 0;
+            try
+            {
+                _ = new UTF8Encoding(false, true).GetCharCount(bytes);
+                return new UTF8Encoding(false);
+            }
+            catch (DecoderFallbackException)
+            {
+                return Encoding.Default;
             }
         }
 

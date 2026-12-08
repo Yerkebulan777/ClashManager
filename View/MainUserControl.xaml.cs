@@ -863,6 +863,10 @@ namespace ClashManager.View
                     {
                         LogManager.Info(nameof(MainUserControl), $"Clash update was canceled by user ({result.ExecutedCount}/{result.PendingRunCount}).");
                     }
+                    else if (ReferenceEquals(document, activeDocument) && !document.IsDisposed && !document.IsClear)
+                    {
+                        SaveUpdatedDocument(document);
+                    }
 
                     ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
                     ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
@@ -881,6 +885,32 @@ namespace ClashManager.View
                 {
                     UploadClashTestCollectionView(activeDocument);
                 }
+            }
+        }
+
+
+        private static void SaveUpdatedDocument(Document document)
+        {
+            try
+            {
+                string filePath = ExportHelpers.GetDocumentFilePath(document);
+                if (!Uri.TryCreate(filePath, UriKind.Absolute, out Uri fileUri) || !fileUri.IsFile)
+                {
+                    return;
+                }
+
+                string localPath = fileUri.LocalPath;
+                string extension = Path.GetExtension(localPath);
+                if (string.Equals(extension, ".nwf", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(extension, ".nwd", StringComparison.OrdinalIgnoreCase))
+                {
+                    document.SaveFile(localPath);
+                    LogManager.Info(nameof(MainUserControl), $"Saved '{localPath}' after updating clash tests.");
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Автосохранение файла Navisworks", ex);
             }
         }
 
