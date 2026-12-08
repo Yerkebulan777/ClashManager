@@ -52,6 +52,11 @@ namespace ClashManager.Helpers
         public double MaxY { get; }
         public double MaxZ { get; }
 
+        public double SizeX => Kind == Bounds3DKind.Valid ? MaxX - MinX : 0.0;
+        public double SizeY => Kind == Bounds3DKind.Valid ? MaxY - MinY : 0.0;
+        public double SizeZ => Kind == Bounds3DKind.Valid ? MaxZ - MinZ : 0.0;
+        public double Volume => Kind == Bounds3DKind.Valid ? SizeX * SizeY * SizeZ : 0.0;
+
         public static Bounds3D FromMinMax(
             double minX,
             double minY,

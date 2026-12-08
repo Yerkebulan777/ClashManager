@@ -23,13 +23,16 @@ namespace ClashManager.Helpers
             string nonOverlappingPart = result.SkippedNonOverlappingTests > 0
                 ? $", без пересечения: {result.SkippedNonOverlappingTests}"
                 : string.Empty;
-            return $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{renamedPart}{nonOverlappingPart}.";
+            string duplicatePart = result.RemovedDuplicateCount > 0
+                ? $", удалено дублей изоляции: {result.RemovedDuplicateCount}"
+                : string.Empty;
+            return $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{renamedPart}{nonOverlappingPart}{duplicatePart}.";
         }
 
 
         public static string ClashUpdateToolTip(ClashRebuildResult result)
         {
-            return string.Join(Environment.NewLine, new[]
+            List<string> lines = new List<string>
             {
                 $"Выполнено проверок: {result.ExecutedCount} из {result.PendingRunCount}",
                 $"Добавлено: {result.AddedCount}",
@@ -39,9 +42,16 @@ namespace ClashManager.Helpers
                 $"Пропущено актуальных: {result.SkippedUpToDateCount}",
                 $"Исключено непересекающихся проверок: {result.SkippedNonOverlappingTests}",
                 $"Отсечено непересекающихся пар моделей: {result.PrunedTargetPairs}",
-                $"Удалено устаревших: {result.RemovedCount}",
-                $"Время: {result.Elapsed.TotalSeconds:F2} с"
-            });
+                $"Удалено устаревших: {result.RemovedCount}"
+            };
+
+            if (result.RemovedDuplicateCount > 0)
+            {
+                lines.Add($"Удалено дублей (воздуховод под изоляцией): {result.RemovedDuplicateCount}");
+            }
+
+            lines.Add($"Время: {result.Elapsed.TotalSeconds:F2} с");
+            return string.Join(Environment.NewLine, lines);
         }
 
 
@@ -98,13 +108,19 @@ namespace ClashManager.Helpers
 
         public static string ExportSuccessText(ClashReportBatchExportResult result, string timestamp)
         {
-            return $"Отчёты сохранены ({result.SavedFiles.Count}) в {timestamp}: {result.TargetDirectory}";
+            return $"Отчёты сохранены ({result.SavedFiles.Count}{DuplicateSummarySuffix(result)}) в {timestamp}: {result.TargetDirectory}";
         }
 
 
         public static string ExportPartialText(ClashReportBatchExportResult result, string timestamp)
         {
-            return $"Отчёты сохранены частично (файлов: {result.SavedFiles.Count}, ошибок: {result.Errors.Count}) в {timestamp}: {result.TargetDirectory}";
+            return $"Отчёты сохранены частично (файлов: {result.SavedFiles.Count}, ошибок: {result.Errors.Count}{DuplicateSummarySuffix(result)}) в {timestamp}: {result.TargetDirectory}";
+        }
+
+
+        private static string DuplicateSummarySuffix(ClashReportBatchExportResult result)
+        {
+            return result.RemovedDuplicateCount > 0 ? $", удалено дублей изоляции: {result.RemovedDuplicateCount}" : string.Empty;
         }
 
 

@@ -13,16 +13,19 @@ namespace ClashManager.Helpers
         public ClashReportBatchExportResult(
             string targetDirectory,
             IReadOnlyList<string> savedFiles,
-            IReadOnlyList<string> errors)
+            IReadOnlyList<string> errors,
+            int removedDuplicateCount = 0)
         {
             TargetDirectory = targetDirectory ?? string.Empty;
             SavedFiles = savedFiles ?? Array.Empty<string>();
             Errors = errors ?? Array.Empty<string>();
+            RemovedDuplicateCount = removedDuplicateCount;
         }
 
         public string TargetDirectory { get; }
         public IReadOnlyList<string> SavedFiles { get; }
         public IReadOnlyList<string> Errors { get; }
+        public int RemovedDuplicateCount { get; }
         public bool IsSuccess => Errors.Count == 0 && SavedFiles.Count > 0;
     }
 
@@ -136,6 +139,7 @@ namespace ClashManager.Helpers
             string targetDirectory = string.Empty;
             List<string> savedFiles = new List<string>();
             List<string> errors = new List<string>();
+            int removedDuplicates = 0;
             try
             {
                 documentPath = GetDocumentFilePath(doc);
@@ -145,6 +149,7 @@ namespace ClashManager.Helpers
                 }
 
                 targetDirectory = target.DirectoryPath;
+                removedDuplicates = ClashDuctInsulationDeduplicatorHelper.DeduplicateAllTests(doc);
                 IReadOnlyList<ClashReportTest> tests = ClashReportBuilder.Build(doc);
 
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.
@@ -165,7 +170,7 @@ namespace ClashManager.Helpers
                 errors.Add(ex.Message);
             }
 
-            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors);
+            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates);
         }
 
         private static void ExportExcelReport(

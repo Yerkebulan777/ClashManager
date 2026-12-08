@@ -25,6 +25,7 @@ namespace ClashManager.Helpers
         public int LooseCount { get; set; }
         // true when the user canceled; the tests done by then stay as they were grouped.
         public bool WasCanceled { get; set; }
+        public int RemovedDuplicateCount { get; set; }
         public TimeSpan Elapsed { get; set; }
     }
 
@@ -166,6 +167,16 @@ namespace ClashManager.Helpers
             List<ClashResult> results = ClashDetectHelpers.EnumerateClashResults(test)
                 .Where(item => !item.IsDisposed)
                 .ToList();
+            int removedDuplicates = 0;
+            if (first != GroupingMode.None)
+            {
+                results = ClashDuctInsulationDeduplicatorHelper.FilterOutDuplicates(document, results, out removedDuplicates, progress);
+                if (progress != null && progress.IsCanceled)
+                {
+                    return false;
+                }
+            }
+
             bool hasGroups = test.Children.Any(child => child is GroupItem);
 
             ProgressKeys keys = new ProgressKeys(progress, results.Count * (second == GroupingMode.None ? 1 : 2));
@@ -180,7 +191,8 @@ namespace ClashManager.Helpers
             string storeys = reader.DescribeStoreyDecisions();
             string modes = first == GroupingMode.None ? "ungroup" : $"{first} → {second}";
             string log = $"Grouping plan '{test.DisplayName}' ({modes}): {results.Count} result(s), "
-                + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside";
+                + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside"
+                + (removedDuplicates > 0 ? $", {removedDuplicates} inner duct duplicate(s) removed" : string.Empty);
             if (plan.Groups.Count > 0)
             {
                 log += " | group examples: " + string.Join(", ", plan.Groups.Take(3)
@@ -204,7 +216,7 @@ namespace ClashManager.Helpers
                 return false;
             }
 
-            if (plan.Groups.Count == 0 && !hasGroups)
+            if (plan.Groups.Count == 0 && !hasGroups && removedDuplicates == 0)
             {
                 return true;
             }
@@ -218,6 +230,7 @@ namespace ClashManager.Helpers
             result.ResultCount += results.Count;
             result.GroupCount += plan.Groups.Count;
             result.LooseCount += plan.LooseItems.Count;
+            result.RemovedDuplicateCount += removedDuplicates;
             return true;
         }
 
@@ -308,7 +321,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static void AddChild(SavedItemCollection children, SavedItem item)
+        internal static void AddChild(SavedItemCollection children, SavedItem item)
         {
             try
             {

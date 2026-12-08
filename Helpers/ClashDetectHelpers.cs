@@ -30,6 +30,7 @@ namespace ClashManager.Helpers
         public int SkippedNonOverlappingTests { get; set; }
         public int PrunedTargetPairs { get; set; }
         public int RemovedCount { get; set; }
+        public int RemovedDuplicateCount { get; set; }
         public TimeSpan Elapsed { get; set; }
     }
 
@@ -305,12 +306,15 @@ namespace ClashManager.Helpers
                     && result.RemovedCount == 0
                     && result.SkippedUpToDateCount > 0;
 
+                string duplicatesLog = result.RemovedDuplicateCount > 0
+                    ? $", {result.RemovedDuplicateCount} inner duct duplicate(s) removed"
+                    : string.Empty;
                 LogManager.Info(
                     nameof(ClashDetectHelpers),
                     $"Synced {totalPlanned} clash test(s) from {enabledModels.Count} enabled model(s) in {stopwatch.Elapsed.TotalSeconds:F2}s: " +
                     $"{result.ExecutedCount}/{result.PendingRunCount} executed ({result.AddedCount} added, {result.UpdatedCount} updated, {result.RenamedCount} renamed, {result.RerunCount} rerun), " +
                     $"{result.SkippedUpToDateCount} skipped up-to-date, {result.SkippedNonOverlappingTests} skipped non-overlapping, " +
-                    $"{result.PrunedTargetPairs} target pair(s) pruned, {result.RemovedCount} removed" +
+                    $"{result.PrunedTargetPairs} target pair(s) pruned, {result.RemovedCount} removed{duplicatesLog}" +
                     (wasCanceled ? " [CANCELED]." : "."));
 
                 return result;
@@ -373,7 +377,10 @@ namespace ClashManager.Helpers
             }
 
             result.Elapsed = stopwatch.Elapsed;
-            LogManager.Info(nameof(ClashDetectHelpers), $"Ran {result.ExecutedCount}/{result.PendingRunCount} template clash test(s) in {result.Elapsed.TotalSeconds:F2}s" + (result.WasCanceled ? " [CANCELED]." : "."));
+            string duplicatesLog = result.RemovedDuplicateCount > 0
+                ? $", {result.RemovedDuplicateCount} inner duct duplicate(s) removed"
+                : string.Empty;
+            LogManager.Info(nameof(ClashDetectHelpers), $"Ran {result.ExecutedCount}/{result.PendingRunCount} template clash test(s) in {result.Elapsed.TotalSeconds:F2}s{duplicatesLog}" + (result.WasCanceled ? " [CANCELED]." : "."));
             return result;
         }
 
@@ -652,7 +659,7 @@ namespace ClashManager.Helpers
             out bool wasCanceled)
         {
             bool completed = false;
-            double fraction = groupResults && testsToRun.Count > 0 ? RunFractionBeforeResultProcessing : 1.0;
+            double fraction = testsToRun.Count > 0 ? RunFractionBeforeResultProcessing : 1.0;
             progress.BeginSubOperation(fraction, "Выполнение проверок...");
             try
             {
@@ -675,7 +682,7 @@ namespace ClashManager.Helpers
             ClashRebuildResult result,
             bool groupResults)
         {
-            if (!groupResults || result.WasCanceled || result.ExecutedCount == 0 || document.IsDisposed
+            if (result.WasCanceled || result.ExecutedCount == 0 || document.IsDisposed
                 || !ReferenceEquals(document, NavisApplication.ActiveDocument))
             {
                 return;
@@ -686,11 +693,23 @@ namespace ClashManager.Helpers
                 .Where(test => test != null)
                 .ToList();
             bool completed = false;
-            progress.BeginSubOperation(1.0, "Обработка результатов...");
+            progress.BeginSubOperation(1.0, groupResults ? "Обработка результатов..." : "Удаление дублей изоляции...");
             try
             {
-                result.WasCanceled = ClashGroupingHelpers.Group(
-                    document, clashData, tests, GroupingMode.Storey, GroupingMode.DisciplineA, models, progress).WasCanceled;
+                if (groupResults)
+                {
+                    ClashGroupingResult groupingResult = ClashGroupingHelpers.Group(
+                        document, clashData, tests, GroupingMode.Storey, GroupingMode.DisciplineA, models, progress);
+                    result.WasCanceled = groupingResult.WasCanceled;
+                    result.RemovedDuplicateCount = groupingResult.RemovedDuplicateCount;
+                }
+                else
+                {
+                    result.RemovedDuplicateCount = ClashDuctInsulationDeduplicatorHelper.DeduplicateTests(
+                        document, clashData, tests, progress, out bool canceled);
+                    result.WasCanceled = canceled;
+                }
+
                 completed = !result.WasCanceled;
             }
             finally
@@ -812,7 +831,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static Bounds3D ExtractModelBounds(ModelItem item)
+        internal static Bounds3D ExtractModelBounds(ModelItem item, double scale = 1.0)
         {
             if (item == null || item.IsDisposed)
             {
@@ -841,7 +860,13 @@ namespace ClashManager.Helpers
                             return Bounds3D.Unknown;
                         }
 
-                        return Bounds3D.FromMinMax(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
+                        return Bounds3D.FromMinMax(
+                            min.X * scale,
+                            min.Y * scale,
+                            min.Z * scale,
+                            max.X * scale,
+                            max.Y * scale,
+                            max.Z * scale);
                     }
                 }
             }

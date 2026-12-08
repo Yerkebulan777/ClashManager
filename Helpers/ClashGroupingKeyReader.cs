@@ -4,6 +4,7 @@ using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace ClashManager.Helpers
@@ -480,7 +481,7 @@ namespace ClashManager.Helpers
 
         // The nearest node carrying Revit element data is the element itself. Without such data (IFC, DWG...) the
         // highest composite node stands for it.
-        private static ModelItem FindElement(ModelItem start, out ModelItem composite)
+        internal static ModelItem FindElement(ModelItem start, out ModelItem composite)
         {
             composite = null;
             foreach (ModelItem node in start.AncestorsAndSelf)
@@ -505,7 +506,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static string FindSourceFile(ModelItem start)
+        internal static string FindSourceFile(ModelItem start, bool preferFileName = false)
         {
             foreach (ModelItem node in start.AncestorsAndSelf)
             {
@@ -516,7 +517,9 @@ namespace ClashManager.Helpers
 
                 if (node.HasModel && node.Model != null)
                 {
-                    return ClashGroupingRules.FirstNonEmpty(node.Model.SourceFileName, node.Model.FileName, node.DisplayName);
+                    return preferFileName
+                        ? ClashGroupingRules.FirstNonEmpty(node.Model.FileName, node.Model.SourceFileName, node.DisplayName)
+                        : ClashGroupingRules.FirstNonEmpty(node.Model.SourceFileName, node.Model.FileName, node.DisplayName);
                 }
             }
 
@@ -525,7 +528,7 @@ namespace ClashManager.Helpers
 
 
         // Searched from the item up to its model file, which stands for a whole model rather than for an element.
-        private static string FindIdentity(ModelItem start)
+        internal static string FindIdentity(ModelItem start)
         {
             foreach (ModelItem node in start.AncestorsAndSelf)
             {
@@ -548,7 +551,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static string FindProperty(ModelItem item, string categoryName, string propertyName)
+        internal static string FindProperty(ModelItem item, string categoryName, string propertyName)
         {
             if (IsDisposed(item) || item.PropertyCategories == null)
             {
@@ -586,7 +589,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static string ReadValue(DataProperty property)
+        internal static string ReadValue(DataProperty property)
         {
             try
             {
@@ -596,7 +599,24 @@ namespace ClashManager.Helpers
                     return null;
                 }
 
-                string text = value.ToDisplayString();
+                string text;
+                if (value.IsDisplayString)
+                {
+                    text = value.ToDisplayString();
+                }
+                else if (value.IsNamedConstant)
+                {
+                    text = value.ToNamedConstant()?.DisplayName;
+                }
+                else if (value.IsInt32)
+                {
+                    text = value.ToInt32().ToString(CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    return null;
+                }
+
                 return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
             }
             catch (Exception ex)
@@ -608,7 +628,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static bool HasCategory(ModelItem item, string categoryName)
+        internal static bool HasCategory(ModelItem item, string categoryName)
         {
             return !IsDisposed(item) && item.PropertyCategories != null
                 && item.PropertyCategories.FindCategoryByName(categoryName) != null;
@@ -635,7 +655,7 @@ namespace ClashManager.Helpers
         }
 
 
-        private static bool IsDisposed(NativeHandle handle)
+        internal static bool IsDisposed(NativeHandle handle)
         {
             return handle == null || handle.IsDisposed;
         }

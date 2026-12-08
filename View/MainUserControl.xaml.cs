@@ -414,7 +414,7 @@ namespace ClashManager.View
         {
             PaneOperation operation = operations.Active;
             return operation == PaneOperation.UpdatingClashes || operation == PaneOperation.DeletingClashTests
-                || operation == PaneOperation.LoadingModels;
+                || operation == PaneOperation.LoadingModels || operation == PaneOperation.Exporting;
         }
 
 
@@ -1133,6 +1133,11 @@ namespace ClashManager.View
             finally
             {
                 operations.Exit();
+                if (activeDocument != null && !activeDocument.IsDisposed)
+                {
+                    UploadClashTestCollectionView(activeDocument);
+                }
+
                 OnPropertyChanged(nameof(CanExportReport));
             }
         }
