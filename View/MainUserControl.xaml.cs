@@ -394,14 +394,14 @@ namespace ClashManager.View
 
         private void ModelCollectionChanged(object sender, EventArgs e)
         {
-            if (operations.IsActive(PaneOperation.LoadingModels))
+            if (OperationRefreshesModels())
             {
                 return;
             }
 
             Dispatcher.Invoke(() =>
             {
-                if (!operations.IsActive(PaneOperation.LoadingModels))
+                if (!OperationRefreshesModels())
                 {
                     InvalidateExportStatus();
                     UploadPluginAllStateData();
@@ -410,11 +410,17 @@ namespace ClashManager.View
         }
 
 
+        private bool OperationRefreshesModels()
+        {
+            return operations.IsActive(PaneOperation.LoadingModels) || operations.IsActive(PaneOperation.DeletingModels);
+        }
+
+
         private bool OperationRefreshesClashTests()
         {
             PaneOperation operation = operations.Active;
             return operation == PaneOperation.UpdatingClashes || operation == PaneOperation.DeletingClashTests
-                || operation == PaneOperation.LoadingModels || operation == PaneOperation.Exporting;
+                || OperationRefreshesModels() || operation == PaneOperation.Exporting;
         }
 
 

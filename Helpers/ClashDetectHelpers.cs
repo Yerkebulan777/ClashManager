@@ -133,7 +133,7 @@ namespace ClashManager.Helpers
                     }
                 }
 
-                Discipline discipline = ProjectStructureHelper.GetModelDiscipline(modelPath);
+                Discipline discipline = ProjectStructureHelper.ResolveModelDiscipline(modelPath, modelFileName);
                 LogManager.Info(nameof(ClashDetectHelpers), $"Model file: '{modelFileName}' (Discipline: {discipline})");
                 ModelItem firstDescendant = rootItem.Descendants.First;
                 if (firstDescendant != null && !firstDescendant.IsLayer && !firstDescendant.IsCollection)
@@ -144,7 +144,7 @@ namespace ClashManager.Helpers
                     {
                         if (item.IsLayer)
                         {
-                            output.Add(CreateItemModel(item, model.Guid, childIndex, discipline));
+                            output.Add(CreateItemModel(item, model.Guid, childIndex, modelPath, discipline));
                         }
 
                         childIndex++;
@@ -158,7 +158,7 @@ namespace ClashManager.Helpers
 
                 if (firstDescendant != null || rootItem.HasGeometry)
                 {
-                    output.Add(CreateItemModel(rootItem, model.Guid, -1, discipline));
+                    output.Add(CreateItemModel(rootItem, model.Guid, -1, modelPath, discipline));
                 }
             }
 
@@ -166,9 +166,9 @@ namespace ClashManager.Helpers
         }
 
 
-        private static ItemFileModel CreateItemModel(ModelItem item, Guid modelId, int childIndex, Discipline discipline)
+        private static ItemFileModel CreateItemModel(ModelItem item, Guid modelId, int childIndex, string modelPath, Discipline discipline)
         {
-            return new ItemFileModel(item, modelId, childIndex)
+            return new ItemFileModel(item, modelId, childIndex, modelPath)
             {
                 ProjectDiscipline = discipline,
                 IsEnabled = discipline != Discipline.Undefined
@@ -466,7 +466,7 @@ namespace ClashManager.Helpers
             for (int i = 0; i < planGroups.Count; i++)
             {
                 PlannedModelGroup<ItemFileModel> group = planGroups[i];
-                string key = $"{modelLabels[group.Source]} vs {group.TargetDiscipline}";
+                string key = ClashTestOptimizationHelper.GetManagedTestName(modelLabels[group.Source], group.TargetDiscipline);
                 groups.Add(new PlannedClashGroup<PlannedTestSpec>
                 {
                     Key = key,

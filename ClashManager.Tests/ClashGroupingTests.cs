@@ -628,7 +628,8 @@ namespace ClashManager.Tests
         [InlineData(Discipline.PlumbingSystems, false, true)]
         [InlineData(Discipline.HVACSystems, false, true)]
         [InlineData(Discipline.ElectricalSystems, false, false)]
-        [InlineData(Discipline.LowVoltageSystems, false, false)]
+        [InlineData(Discipline.CommunicationSystems, false, false)]
+        [InlineData(Discipline.FireAlarmSystems, false, false)]
         public void SectionKeys_UseTheAssignedModelDiscipline(Discipline discipline, bool isArchitectureOrStructure, bool isPlumbingOrHvac)
         {
             ClashGroupingSide element = new ClashGroupingSide
@@ -673,6 +674,7 @@ namespace ClashManager.Tests
         [InlineData("OV", " ", "Элемент (ID 42)")]
         [InlineData("EOM", "Система 1", null)]
         [InlineData("SS", "Система 1", null)]
+        [InlineData("PS", "Система 1", null)]
         [InlineData("Unknown", "Система 1", null)]
         public void DisciplineKey_LeavesSectionsWithoutSpecificRulesForSpatialGrouping(string section, string system, string expected)
         {

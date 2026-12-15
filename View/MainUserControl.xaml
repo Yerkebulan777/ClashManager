@@ -10,6 +10,7 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=local:MainUserControl, IsDesignTimeCreatable=False}">
     <UserControl.Resources>
+        <local:DisciplineNameConverter x:Key="DisciplineNameConverter" />
         <!-- ReSharper disable once Xaml.RedundantResource -->
         <GroupStyle x:Key="ModelGroupStyle">
             <GroupStyle.ContainerStyle>
@@ -31,7 +32,8 @@
             </GroupStyle.ContainerStyle>
             <GroupStyle.HeaderTemplate>
                 <DataTemplate d:DataContext="{d:DesignInstance Type=data:CollectionViewGroup, IsDesignTimeCreatable=False}">
-                    <TextBlock Margin="4,6,4,2" FontWeight="SemiBold" Text="{Binding Name}" />
+                    <TextBlock Margin="4,6,4,2" FontWeight="SemiBold"
+                               Text="{Binding Converter={StaticResource DisciplineNameConverter}}" />
                 </DataTemplate>
             </GroupStyle.HeaderTemplate>
         </GroupStyle>
@@ -86,6 +88,11 @@
                                   ToolTip="Назначить дисциплину выбранным моделям"
                                   ItemsSource="{Binding Disciplines}"
                                   SelectionChanged="Discipline_SelectionChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource DisciplineNameConverter}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
                             <ComboBox.Style>
                                 <Style TargetType="ComboBox">
                                     <Style.Triggers>
@@ -99,6 +106,22 @@
                                 </Style>
                             </ComboBox.Style>
                         </ComboBox>
+                        <Button Content="Удалить модель"
+                                ToolTip="Удалить выбранные модели из набора и удалить их NWC-файлы с диска"
+                                Click="DeleteModels_Click">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsEditing}" Value="False">
+                                            <Setter Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedItem, ElementName=ModelDataGrid}" Value="{x:Null}">
+                                            <Setter Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </WrapPanel>
                     <DataGrid x:Name="ModelDataGrid"
                               ItemsSource="{Binding ModelItemCollectionView}"
@@ -118,7 +141,8 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Модель" Width="2*" MinWidth="160" Binding="{Binding DisplayName}" />
-                            <DataGridTextColumn Header="Дисциплина" Width="*" MinWidth="120" Binding="{Binding ProjectDiscipline}" />
+                            <DataGridTextColumn Header="Дисциплина" Width="*" MinWidth="120" IsReadOnly="True"
+                                                Binding="{Binding ProjectDiscipline, Converter={StaticResource DisciplineNameConverter}}" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>

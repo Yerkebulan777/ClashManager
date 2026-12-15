@@ -14,10 +14,11 @@ namespace ClashManager.Models
         Architecture,          // Архитектура
         StructuralDesign,      // Конструктивный дизайн
         ElectricalSystems,     // Электрические системы
-        LowVoltageSystems,     // Системы низкого напряжения
+        CommunicationSystems,  // Системы связи (СС)
         HeatingVentilation,    // Отопление и вентиляция (ОВ)
         PlumbingSystems,       // Водопровод и канализация (ВК)
-        HVACSystems            // Отопление, вентиляция и кондиционирование (ОВиК)
+        HVACSystems,           // Отопление, вентиляция и кондиционирование (ОВиК)
+        FireAlarmSystems       // Пожарная сигнализация (ПС)
     }
 
 
@@ -27,14 +28,16 @@ namespace ClashManager.Models
         public string DisplayName { get; private set; }
         public string SortedName { get; private set; }
         public int DigitName { get; private set; }
+        public string FilePath { get; }
         public (Guid Model, Guid Item, int LayerIndex) Key { get; }
 
 
         private readonly ModelItem NativeModelItem;
-        public ItemFileModel(ModelItem modelItem, Guid modelGuid, int layerIndex)
+        public ItemFileModel(ModelItem modelItem, Guid modelGuid, int layerIndex, string filePath)
         {
             NativeModelItem = modelItem;
             Key = (modelGuid, modelItem.InstanceGuid, layerIndex);
+            FilePath = filePath;
             DisplayName = Path.GetFileNameWithoutExtension(modelItem.DisplayName) ?? string.Empty;
             DigitName = GetDigitalValue(DisplayName);
             SortedName = GetSortedName(DisplayName);

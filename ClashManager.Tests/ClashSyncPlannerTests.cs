@@ -142,6 +142,31 @@ namespace ClashManager.Tests
         }
 
 
+        [Theory]
+        [InlineData(Pair, Discipline.Architecture, "M / Архитектура")]
+        [InlineData("M / Системы связи (СС)", Discipline.CommunicationSystems, "M / Системы связи")]
+        [InlineData("M / Отопление и вентиляция (ОВ)", Discipline.HeatingVentilation, "M / Отопление и вентиляция")]
+        [InlineData("M / Водоснабжение и канализация (ВК)", Discipline.PlumbingSystems, "M / Водоснабжение и канализация")]
+        [InlineData("M / Отопление, вентиляция и кондиционирование (ОВиК)", Discipline.HVACSystems, "M / Отопление, вентиляция и кондиционирование")]
+        [InlineData("M / Пожарная сигнализация (ПС)", Discipline.FireAlarmSystems, "M / Пожарная сигнализация")]
+        public void FormerName_IsRenamedInPlace(string formerName, Discipline discipline, string expectedName)
+        {
+            FakeTest existing = new FakeTest(formerName, hasResults: true, isComplete: true);
+            string localizedName = ClashTestOptimizationHelper.GetManagedTestName("M", discipline);
+            ClashSyncPlan<FakeTest, FakeSpec> plan = Plan(
+                new List<FakeTest> { existing },
+                new List<PlannedClashGroup<FakeSpec>> { Group(localizedName, hasOverlappingTargets: false) });
+
+            ClashSyncOperation<FakeTest, FakeSpec> operation = Assert.Single(plan.Operations);
+            Assert.Equal(ClashSyncAction.SkipUpToDate, operation.Action);
+            Assert.Same(existing, operation.ExistingTest);
+            Assert.True(operation.NeedsRename);
+            Assert.True(operation.Spec.AllTargets);
+            Assert.Equal(expectedName, operation.Spec.Key);
+            Assert.Empty(plan.ObsoleteTests);
+        }
+
+
         [Fact]
         public void LegacyPrefixedName_IsRenamed()
         {

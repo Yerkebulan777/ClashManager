@@ -116,7 +116,7 @@ namespace ClashManager.Helpers
         {
             // Only managed tests take part: a test without a managed key is user-authored and is left alone.
             Dictionary<string, TTest> existingByKey = new Dictionary<string, TTest>(StringComparer.Ordinal);
-            Dictionary<string, bool> existingIsLegacy = new Dictionary<string, bool>(StringComparer.Ordinal);
+            Dictionary<string, int> existingNamePriority = new Dictionary<string, int>(StringComparer.Ordinal);
             List<TTest> obsoleteTests = new List<TTest>();
 
             for (int i = 0; i < existingTests.Count; i++)
@@ -127,18 +127,18 @@ namespace ClashManager.Helpers
                     continue;
                 }
 
-                if (!existingByKey.TryGetValue(existingKey, out TTest currentExisting))
+                string identity = ClashTestOptimizationHelper.GetManagedTestIdentity(existingKey);
+                int namePriority = isLegacy ? 0 : (existingKey == identity ? 1 : 2);
+                if (!existingByKey.TryGetValue(identity, out TTest currentExisting))
                 {
-                    existingByKey.Add(existingKey, existing);
-                    existingIsLegacy[existingKey] = isLegacy;
+                    existingByKey.Add(identity, existing);
+                    existingNamePriority[identity] = namePriority;
                 }
-                else if (existingIsLegacy[existingKey] && !isLegacy)
+                else if (namePriority > existingNamePriority[identity])
                 {
-                    // The unprefixed test supersedes the legacy-prefixed one.
                     obsoleteTests.Add(currentExisting);
-
-                    existingByKey[existingKey] = existing;
-                    existingIsLegacy[existingKey] = false;
+                    existingByKey[identity] = existing;
+                    existingNamePriority[identity] = namePriority;
                 }
                 else
                 {
@@ -154,6 +154,7 @@ namespace ClashManager.Helpers
             for (int i = 0; i < groups.Count; i++)
             {
                 PlannedClashGroup<TSpec> group = groups[i];
+                string identity = ClashTestOptimizationHelper.GetManagedTestIdentity(group.Key);
 
                 TSpec spec;
                 if (group.HasOverlappingTargets)
@@ -161,7 +162,7 @@ namespace ClashManager.Helpers
                     spec = group.OverlappingSpec;
                     prunedTargetPairs += group.PrunedTargetCount;
                 }
-                else if (existingByKey.TryGetValue(group.Key, out TTest existingWithResults) && hasResults(existingWithResults))
+                else if (existingByKey.TryGetValue(identity, out TTest existingWithResults) && hasResults(existingWithResults))
                 {
                     // No model pair overlaps, but the test already holds results: keep every target.
                     spec = group.AllTargetsSpec;
@@ -173,8 +174,8 @@ namespace ClashManager.Helpers
                     continue;
                 }
 
-                activeKeys.Add(group.Key);
-                if (!existingByKey.TryGetValue(group.Key, out TTest existing))
+                activeKeys.Add(identity);
+                if (!existingByKey.TryGetValue(identity, out TTest existing))
                 {
                     operations.Add(new ClashSyncOperation<TTest, TSpec>(ClashSyncAction.Add, default(TTest), spec, false));
                     continue;

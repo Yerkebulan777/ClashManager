@@ -9,7 +9,8 @@ namespace ClashManager.ViewModels
         UpdatingClashes,
         Searching,
         Exporting,
-        DeletingClashTests
+        DeletingClashTests,
+        DeletingModels
     }
 
 

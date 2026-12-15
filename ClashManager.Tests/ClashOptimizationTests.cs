@@ -262,6 +262,7 @@ namespace ClashManager.Tests
         [Theory]
         [InlineData("3240_01_03_S1_AR_01_M3 vs Architecture", true, "3240_01_03_S1_AR_01_M3 vs Architecture", false)]
         [InlineData("Model vs HVACSystems", true, "Model vs HVACSystems", false)]
+        [InlineData("Model / Пожарная сигнализация (ПС)", true, "Model / Пожарная сигнализация (ПС)", false)]
         [InlineData("A vs B vs Architecture", true, "A vs B vs Architecture", false)]
         [InlineData("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture", true, "3240_01_03_S1_AR_01_M3 vs Architecture", true)]
         [InlineData("[CM] LegacyTest", true, "LegacyTest", true)]

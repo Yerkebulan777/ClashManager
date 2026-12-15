@@ -139,10 +139,50 @@ namespace ClashManager.Helpers
     {
         public const double SpatialIntersectionEpsilon = 1e-6;
         public const string LegacyGeneratedTestPrefix = "[CM] ";
-        private const string TestNameSeparator = " vs ";
-        private static readonly HashSet<string> ValidDisciplineNames = new HashSet<string>(
-            Enum.GetNames(typeof(Discipline)).Where(n => !string.Equals(n, nameof(Discipline.Undefined), StringComparison.Ordinal)),
-            StringComparer.Ordinal);
+        private const string LegacyTestNameSeparator = " vs ";
+        private const string TestNameSeparator = " / ";
+        private static readonly Discipline[] DefinedDisciplines = Enum.GetValues(typeof(Discipline))
+            .Cast<Discipline>()
+            .Where(discipline => discipline != Discipline.Undefined)
+            .ToArray();
+        private static readonly Dictionary<string, Discipline> DisciplinesByDisplayName = DefinedDisciplines
+            .ToDictionary(DisciplineNames.GetDisplayName, StringComparer.Ordinal);
+        private static readonly Dictionary<string, Discipline> DisciplinesByFormerDisplayName = new Dictionary<string, Discipline>(StringComparer.Ordinal)
+        {
+            { "Системы связи (СС)", Discipline.CommunicationSystems },
+            { "Отопление и вентиляция (ОВ)", Discipline.HeatingVentilation },
+            { "Водоснабжение и канализация (ВК)", Discipline.PlumbingSystems },
+            { "Отопление, вентиляция и кондиционирование (ОВиК)", Discipline.HVACSystems },
+            { "Пожарная сигнализация (ПС)", Discipline.FireAlarmSystems }
+        };
+        private static readonly HashSet<string> LegacyDisciplineNames = new HashSet<string>(
+            DefinedDisciplines.Select(discipline => discipline.ToString()), StringComparer.Ordinal)
+        {
+            "LowVoltageSystems" // Managed tests created before SS and PS were split.
+        };
+
+        internal static string GetManagedTestName(string sourceName, Discipline discipline)
+        {
+            return sourceName + TestNameSeparator + DisciplineNames.GetDisplayName(discipline);
+        }
+
+        internal static string GetManagedTestIdentity(string name)
+        {
+            int separatorIndex = name.LastIndexOf(TestNameSeparator, StringComparison.Ordinal);
+            if (separatorIndex <= 0)
+            {
+                return name;
+            }
+
+            string displayName = name.Substring(separatorIndex + TestNameSeparator.Length);
+            if (DisciplinesByDisplayName.TryGetValue(displayName, out Discipline discipline)
+                || DisciplinesByFormerDisplayName.TryGetValue(displayName, out discipline))
+            {
+                return name.Substring(0, separatorIndex) + LegacyTestNameSeparator + discipline;
+            }
+
+            return name;
+        }
 
         public static bool TryExtractManagedTestKey(string displayName, out string key, out bool isLegacyPrefixed)
         {
@@ -167,15 +207,11 @@ namespace ClashManager.Helpers
                 return true;
             }
 
-            int sepIndex = displayName.LastIndexOf(TestNameSeparator, StringComparison.Ordinal);
-            if (sepIndex <= 0)
-            {
-                return false;
-            }
-
-            string leftPart = displayName.Substring(0, sepIndex);
-            string rightPart = displayName.Substring(sepIndex + TestNameSeparator.Length);
-            if (string.IsNullOrWhiteSpace(leftPart) || !ValidDisciplineNames.Contains(rightPart))
+            string identity = GetManagedTestIdentity(displayName);
+            int sepIndex = identity.LastIndexOf(LegacyTestNameSeparator, StringComparison.Ordinal);
+            if (sepIndex <= 0
+                || string.IsNullOrWhiteSpace(identity.Substring(0, sepIndex))
+                || !LegacyDisciplineNames.Contains(identity.Substring(sepIndex + LegacyTestNameSeparator.Length)))
             {
                 return false;
             }
