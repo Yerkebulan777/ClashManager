@@ -21,6 +21,12 @@ namespace ClashManager.Helpers
             @"[\p{L}]+$",
             RegexOptions.Compiled);
 
+        private static readonly Regex FileTokenLettersPattern = new Regex(
+            @"^([\p{L}]+)\d*$",
+            RegexOptions.Compiled);
+
+        private static readonly char[] FileTokenSeparators = { '_', '-', ' ', '.', '(', ')', '[', ']' };
+
         private static readonly Dictionary<string, Discipline> DisciplinesBySection = new Dictionary<string, Discipline>(StringComparer.OrdinalIgnoreCase)
         {
             ["AR"] = Discipline.Architecture,
@@ -37,6 +43,24 @@ namespace ClashManager.Helpers
             ["VK"] = Discipline.PlumbingSystems,
             ["OViK"] = Discipline.HVACSystems
         };
+
+        private static readonly Dictionary<string, Discipline> DisciplinesByFileToken =
+            new Dictionary<string, Discipline>(DisciplinesBySection, StringComparer.OrdinalIgnoreCase)
+            {
+                ["АР"] = Discipline.Architecture,
+                ["АС"] = Discipline.Architecture,
+                ["АПТ"] = Discipline.Architecture,
+                ["КЖ"] = Discipline.StructuralDesign,
+                ["КР"] = Discipline.StructuralDesign,
+                ["КГ"] = Discipline.StructuralDesign,
+                ["СС"] = Discipline.LowVoltageSystems,
+                ["ПС"] = Discipline.LowVoltageSystems,
+                ["ЭМ"] = Discipline.ElectricalSystems,
+                ["ЭОМ"] = Discipline.ElectricalSystems,
+                ["ОВ"] = Discipline.HeatingVentilation,
+                ["ВК"] = Discipline.PlumbingSystems,
+                ["ОВиК"] = Discipline.HVACSystems
+            };
 
         public static bool HasRequiredProjectFolder(string projectPath)
         {
@@ -110,6 +134,46 @@ namespace ClashManager.Helpers
             }
 
             return Discipline.Undefined;
+        }
+
+        internal static Discipline GetDisciplineFromFileName(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return Discipline.Undefined;
+            }
+
+            string[] tokens = fileName.Split(FileTokenSeparators, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string token in tokens)
+            {
+                Match match = FileTokenLettersPattern.Match(token);
+                if (match.Success && DisciplinesByFileToken.TryGetValue(match.Groups[1].Value, out Discipline discipline))
+                {
+                    return discipline;
+                }
+            }
+
+            return Discipline.Undefined;
+        }
+
+        internal static Discipline ResolveModelDiscipline(string rawSourcePath, string fileName)
+        {
+            if (!string.IsNullOrWhiteSpace(rawSourcePath))
+            {
+                try
+                {
+                    Discipline fromPath = GetModelDiscipline(rawSourcePath);
+                    if (fromPath != Discipline.Undefined)
+                    {
+                        return fromPath;
+                    }
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                {
+                }
+            }
+
+            return GetDisciplineFromFileName(fileName);
         }
 
         private static IEnumerable<string> FindTargetDirectories(string projectRoot, string dirName)
