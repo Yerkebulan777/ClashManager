@@ -30,7 +30,7 @@ namespace ClashManager.Helpers
     }
 
 
-    // Where the reports of one document go, next to its .nwf file.
+    // Where the reports of one document go, in a per-template subfolder next to its .nwf file.
     public sealed class DocumentReportTarget
     {
         public DocumentReportTarget(string directoryPath, string title)
@@ -49,7 +49,16 @@ namespace ClashManager.Helpers
 
     public static class ExportHelpers
     {
+        public const string DefaultTemplateFolderName = "По умолчанию";
         private static readonly ExcelClashReportExporter ExcelExporter = new ExcelClashReportExporter();
+
+        public static string GetTemplateFolderName(string templateName)
+        {
+            return ClashReportFileWriter.SanitizeFileName(
+                templateName,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                DefaultTemplateFolderName);
+        }
 
         internal static string GetDocumentFilePath(Document doc)
         {
@@ -63,10 +72,19 @@ namespace ClashManager.Helpers
                 : (doc.FileName ?? string.Empty);
         }
 
-        // The reports go next to the saved .nwf: the path must be a fully qualified file path (drive or UNC)
-        // that names no existing directory, with no second colon and no wildcard.
+        // The reports go next to the saved .nwf inside a per-template subfolder: the path must be a fully qualified
+        // file path (drive or UNC) that names no existing directory, with no second colon and no wildcard.
         public static bool TryResolveDocumentReportTarget(
             string documentFilePath,
+            out DocumentReportTarget target,
+            out string error)
+        {
+            return TryResolveDocumentReportTarget(documentFilePath, null, out target, out error);
+        }
+
+        public static bool TryResolveDocumentReportTarget(
+            string documentFilePath,
+            string templateName,
             out DocumentReportTarget target,
             out string error)
         {
@@ -116,7 +134,9 @@ namespace ClashManager.Helpers
                 }
 
                 string title = Path.GetFileNameWithoutExtension(fullPath);
-                target = new DocumentReportTarget(directory, string.IsNullOrWhiteSpace(title) ? "ClashManager" : title);
+                string templateFolderName = GetTemplateFolderName(templateName);
+                string reportDirectory = Path.Combine(directory, templateFolderName);
+                target = new DocumentReportTarget(reportDirectory, string.IsNullOrWhiteSpace(title) ? "ClashManager" : title);
                 error = null;
                 return true;
             }
@@ -126,7 +146,10 @@ namespace ClashManager.Helpers
             }
         }
 
-        internal static ClashReportBatchExportResult ExportNextToDocument(Document doc, ClashExportFormat format)
+        internal static ClashReportBatchExportResult ExportNextToDocument(
+            Document doc,
+            ClashExportFormat format,
+            string templateName = null)
         {
             if (doc == null || doc.IsDisposed)
             {
@@ -141,7 +164,7 @@ namespace ClashManager.Helpers
             try
             {
                 documentPath = GetDocumentFilePath(doc);
-                if (!TryResolveDocumentReportTarget(documentPath, out DocumentReportTarget target, out string error))
+                if (!TryResolveDocumentReportTarget(documentPath, templateName, out DocumentReportTarget target, out string error))
                 {
                     return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
                 }

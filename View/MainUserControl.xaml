@@ -180,7 +180,7 @@
                                     <ComboBoxItem Content="Exel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
                                 </ComboBox>
                                 <Button Content="Экспорт отчёта"
-                                        ToolTip="Сохранить отчёты рядом с файлом Navisworks (.nwf)"
+                                        ToolTip="Сохранить отчёты рядом с файлом Navisworks (.nwf) в отдельной папке выбранного шаблона"
                                         IsEnabled="{Binding CanExportReport}"
                                         Click="Export_Click" />
                             </StackPanel>

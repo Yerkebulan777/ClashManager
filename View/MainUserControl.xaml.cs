@@ -31,7 +31,8 @@ namespace ClashManager.View
         private DispatcherOperation pendingClashTestsRefresh;
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
         private readonly OperationGate operations = new OperationGate();
-        private readonly HashSet<ClashExportFormat> exportedReportFormats = new HashSet<ClashExportFormat>();
+        private readonly Dictionary<string, HashSet<ClashExportFormat>> exportedReportFormatsByTemplate =
+            new Dictionary<string, HashSet<ClashExportFormat>>(StringComparer.OrdinalIgnoreCase);
         private bool searchPropertiesDirty = true;
         private bool conditionsLoaded;
         private Document modelListDocument;
@@ -155,12 +156,42 @@ namespace ClashManager.View
             && !operations.IsActive(PaneOperation.Exporting)
             && !operations.IsActive(PaneOperation.UpdatingClashes)
             && SelectedExportFormat is ClashExportFormat format
-            && !exportedReportFormats.Contains(format);
+            && !HasExportedFormat(CurrentExportTemplateFolderName, format);
+
+
+        private string GetSelectedTemplateName()
+        {
+            return string.IsNullOrWhiteSpace(SelectedXmlTemplate)
+                ? null
+                : Path.GetFileNameWithoutExtension(SelectedXmlTemplate);
+        }
+
+
+        private string CurrentExportTemplateFolderName => ExportHelpers.GetTemplateFolderName(GetSelectedTemplateName());
+
+
+        private bool HasExportedFormat(string templateFolderName, ClashExportFormat format)
+        {
+            return exportedReportFormatsByTemplate.TryGetValue(templateFolderName, out HashSet<ClashExportFormat> formats)
+                && formats.Contains(format);
+        }
+
+
+        private void MarkExportedFormat(string templateFolderName, ClashExportFormat format)
+        {
+            if (!exportedReportFormatsByTemplate.TryGetValue(templateFolderName, out HashSet<ClashExportFormat> formats))
+            {
+                formats = new HashSet<ClashExportFormat>();
+                exportedReportFormatsByTemplate[templateFolderName] = formats;
+            }
+
+            formats.Add(format);
+        }
 
 
         private void ResetExportedFormats()
         {
-            exportedReportFormats.Clear();
+            exportedReportFormatsByTemplate.Clear();
             OnPropertyChanged(nameof(CanExportReport));
         }
 
@@ -187,6 +218,7 @@ namespace ClashManager.View
                 selectedXmlTemplate = value ?? string.Empty;
                 OnPropertyChanged(nameof(SelectedXmlTemplate));
                 OnPropertyChanged(nameof(CanUpdateChecks));
+                OnPropertyChanged(nameof(CanExportReport));
             }
         }
 
@@ -1123,6 +1155,8 @@ namespace ClashManager.View
             }
 
             OnPropertyChanged(nameof(CanExportReport));
+            string templateName = GetSelectedTemplateName();
+            string templateFolderName = ExportHelpers.GetTemplateFolderName(templateName);
             System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
             try
             {
@@ -1130,7 +1164,7 @@ namespace ClashManager.View
                 Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
                 try
                 {
-                    result = ExportHelpers.ExportNextToDocument(document, format);
+                    result = ExportHelpers.ExportNextToDocument(document, format, templateName);
                 }
                 finally
                 {
@@ -1140,7 +1174,7 @@ namespace ClashManager.View
                 string timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
                 if (result.IsSuccess)
                 {
-                    exportedReportFormats.Add(format);
+                    MarkExportedFormat(templateFolderName, format);
                     ExportStatusText = ClashStatusFormatter.ExportSuccessText(result, timestamp);
                     ExportStatusToolTip = ClashStatusFormatter.FileListPreview(result.SavedFiles, 20);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");

@@ -652,10 +652,10 @@ namespace ClashManager.Tests
         }
 
         [Theory]
-        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub", "Model Total ClashData")]
-        [InlineData(@"C:\Model.nwf", @"C:\", "Model Total ClashData")]
-        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir", "Model Total ClashData")]
-        [InlineData(@"C:\Projects\.nwf", @"C:\Projects", "ClashManager Total ClashData")]
+        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\По умолчанию", "Model Total ClashData")]
+        [InlineData(@"C:\Model.nwf", @"C:\По умолчанию", "Model Total ClashData")]
+        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\По умолчанию", "Model Total ClashData")]
+        [InlineData(@"C:\Projects\.nwf", @"C:\Projects\По умолчанию", "ClashManager Total ClashData")]
         public void TryResolveDocumentReportTarget_AcceptsValidFullyQualifiedPaths(
             string documentPath,
             string expectedDirectory,
@@ -710,8 +710,8 @@ namespace ClashManager.Tests
         }
 
         [Theory]
-        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\Model HTML Reports", @"C:\Projects\Sub\Model XML Reports")]
-        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\Model HTML Reports", @"\\server\share\dir\Model XML Reports")]
+        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\По умолчанию\Model HTML Reports", @"C:\Projects\Sub\По умолчанию\Model XML Reports")]
+        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\По умолчанию\Model HTML Reports", @"\\server\share\dir\По умолчанию\Model XML Reports")]
         public void TryResolveDocumentReportTarget_ResolvesReportSubdirectories(
             string documentPath,
             string expectedHtmlDirectory,
@@ -722,6 +722,75 @@ namespace ClashManager.Tests
             Assert.True(resolved);
             Assert.Equal(expectedHtmlDirectory, target.HtmlDirectoryPath);
             Assert.Equal(expectedXmlDirectory, target.XmlDirectoryPath);
+        }
+
+        [Theory]
+        [InlineData(
+            @"C:\Projects\Sub\Model.nwf",
+            "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
+            @"C:\Projects\Sub\ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
+            @"C:\Projects\Sub\ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022\Model HTML Reports",
+            @"C:\Projects\Sub\ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022\Model XML Reports")]
+        [InlineData(
+            @"C:\Model.nwf",
+            "MediumChecks",
+            @"C:\MediumChecks",
+            @"C:\MediumChecks\Model HTML Reports",
+            @"C:\MediumChecks\Model XML Reports")]
+        [InlineData(
+            @"\\server\share\dir\Model.nwf",
+            "Средняя критичность",
+            @"\\server\share\dir\Средняя критичность",
+            @"\\server\share\dir\Средняя критичность\Model HTML Reports",
+            @"\\server\share\dir\Средняя критичность\Model XML Reports")]
+        public void TryResolveDocumentReportTarget_CreatesSeparateFolderPerTemplate(
+            string documentPath,
+            string templateName,
+            string expectedDirectory,
+            string expectedHtmlDirectory,
+            string expectedXmlDirectory)
+        {
+            bool resolved = ExportHelpers.TryResolveDocumentReportTarget(documentPath, templateName, out DocumentReportTarget target, out string error);
+
+            Assert.True(resolved);
+            Assert.Null(error);
+            Assert.Equal(expectedDirectory, target.DirectoryPath);
+            Assert.Equal(expectedHtmlDirectory, target.HtmlDirectoryPath);
+            Assert.Equal(expectedXmlDirectory, target.XmlDirectoryPath);
+        }
+
+        [Theory]
+        [InlineData("Template: A/B*?", "Template_ A_B__")]
+        [InlineData("CON", "_CON")]
+        [InlineData("NUL.1", "_NUL.1")]
+        [InlineData("Name . ", "Name")]
+        [InlineData("...", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("   ", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("Template.v1.2", "Template.v1.2")]
+        public void TryResolveDocumentReportTarget_SanitizesTemplateFolderName(
+            string templateName,
+            string expectedFolderName)
+        {
+            bool resolved = ExportHelpers.TryResolveDocumentReportTarget(@"C:\Projects\Model.nwf", templateName, out DocumentReportTarget target, out string error);
+
+            Assert.True(resolved);
+            Assert.Null(error);
+            Assert.Equal(Path.Combine(@"C:\Projects", expectedFolderName), target.DirectoryPath);
+        }
+
+        [Theory]
+        [InlineData(null, ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("   ", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("...", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("CON", "_CON")]
+        [InlineData("Template.v1", "Template.v1")]
+        [InlineData("Высокая/критичность", "Высокая_критичность")]
+        public void GetTemplateFolderName_NormalizesAndFallsBackToDefault(
+            string templateName,
+            string expectedFolderName)
+        {
+            Assert.Equal(expectedFolderName, ExportHelpers.GetTemplateFolderName(templateName));
         }
 
         private static HashSet<string> FreshNames()
