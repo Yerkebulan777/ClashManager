@@ -453,6 +453,23 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void IsLocked_ReportsOnlyFilesHeldOpenByAnotherHandle()
+        {
+            string target = Path.Combine(_tempDir, "report.html");
+            Assert.False(FileWriteHelper.IsLocked(target));
+
+            File.WriteAllText(target, "old");
+            Assert.False(FileWriteHelper.IsLocked(target));
+
+            using (File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.True(FileWriteHelper.IsLocked(target));
+            }
+
+            Assert.Equal("old", File.ReadAllText(target));
+        }
+
+        [Fact]
         public void RelinkedReport_PreservesImagesWithSameNameInDifferentFolders()
         {
             string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;

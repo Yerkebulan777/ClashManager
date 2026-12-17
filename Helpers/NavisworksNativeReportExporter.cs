@@ -254,13 +254,20 @@ namespace ClashManager.Helpers
                         throw new InvalidOperationException("тест не найден в документе.");
                     }
 
+                    string targetFile = Path.Combine(targetDirectory, stem + extension);
+                    // Locked existing report: keep it and skip before the expensive export.
+                    if (FileWriteHelper.IsLocked(targetFile))
+                    {
+                        LogManager.Warn(nameof(NavisworksNativeReportExporter), $"Skipped {format} clash report '{targetFile}': existing file is in use.");
+                        continue;
+                    }
+
                     ClashCurrentIssue.CurrentTest = clashTest;
                     if (!LcClClashReport.CanWriteReport(doc.State))
                     {
                         throw new InvalidOperationException("Navisworks не готов к экспорту отчёта о коллизиях.");
                     }
 
-                    string targetFile = Path.Combine(targetDirectory, stem + extension);
                     ExportSingleReport(doc, extension, targetFile, Path.Combine(formatImagesDirectory, stem), imageLinkPrefix + stem + "/");
                     savedFiles.Add(targetFile);
                     LogManager.Info(nameof(NavisworksNativeReportExporter), $"Exported {format} clash report to '{targetFile}'.");

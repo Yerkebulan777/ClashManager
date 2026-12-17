@@ -6,6 +6,27 @@ namespace ClashManager.Helpers
 {
     internal static class FileWriteHelper
     {
+        /// <summary>True when the file exists and another process holds it open (sharing violation only; other errors are not "locked").</summary>
+        public static bool IsLocked(string path)
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            try
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    return false;
+                }
+            }
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32 || (ex.HResult & 0xFFFF) == 33)
+            {
+                return true;
+            }
+        }
+
         public static void CopyAtomically(string sourcePath, string targetPath)
         {
             WriteAtomically(targetPath, output =>
