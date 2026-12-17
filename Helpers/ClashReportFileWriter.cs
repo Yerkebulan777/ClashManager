@@ -1,3 +1,4 @@
+using ClashManager.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -9,6 +10,8 @@ namespace ClashManager.Helpers
 {
     internal static class ClashReportFileWriter
     {
+        public const string AssetsFolderSuffix = "_files";
+
         private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -25,12 +28,25 @@ namespace ClashManager.Helpers
             string testImagesDirectory,
             string linkPrefix)
         {
+            string reportStem = Path.GetFileNameWithoutExtension(reportFile);
+            string nativeDir = string.IsNullOrEmpty(reportStem)
+                ? null
+                : Path.Combine(workDirectory, reportStem + AssetsFolderSuffix) + Path.DirectorySeparatorChar;
+            string assetRoot = nativeDir != null && assets.All(a => a.StartsWith(nativeDir, StringComparison.OrdinalIgnoreCase))
+                ? nativeDir
+                : workDirectory;
+
             Dictionary<string, string> links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> writtenAssetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string asset in assets)
             {
                 string relativePath = asset.Substring(workDirectory.Length).TrimStart('\\', '/');
-                string newLink = EscapeRelativeReportLink(linkPrefix + relativePath.Replace('\\', '/'));
-                FileWriteHelper.CopyAtomically(asset, Path.Combine(testImagesDirectory, relativePath));
+                string targetRelativePath = asset.Substring(assetRoot.Length).TrimStart('\\', '/');
+                string newLink = EscapeRelativeReportLink(linkPrefix + targetRelativePath.Replace('\\', '/'));
+                string destinationPath = Path.Combine(testImagesDirectory, targetRelativePath);
+                FileWriteHelper.CopyAtomically(asset, destinationPath);
+                writtenAssetPaths.Add(Path.GetFullPath(destinationPath));
+
                 foreach (string oldLink in new[] { asset, relativePath })
                 {
                     links[oldLink] = newLink;
@@ -54,6 +70,60 @@ namespace ClashManager.Helpers
                     writer.Write(text);
                 }
             });
+
+            CleanupStaleAssets(testImagesDirectory, writtenAssetPaths);
+        }
+
+        public static void CleanupStaleAssets(string assetsDirectory, ISet<string> keepFiles = null)
+        {
+            if (string.IsNullOrWhiteSpace(assetsDirectory) || !Directory.Exists(assetsDirectory))
+            {
+                return;
+            }
+
+            if (keepFiles == null || keepFiles.Count == 0)
+            {
+                TryIo(() => Directory.Delete(assetsDirectory, true), assetsDirectory);
+                return;
+            }
+
+            CleanupDirectory(assetsDirectory, keepFiles, deleteIfEmpty: false);
+        }
+
+        private static void CleanupDirectory(string directoryPath, ISet<string> keepFiles, bool deleteIfEmpty)
+        {
+            TryIo(() =>
+            {
+                foreach (string existingFile in Directory.EnumerateFiles(directoryPath).ToList())
+                {
+                    if (!keepFiles.Contains(Path.GetFullPath(existingFile)))
+                    {
+                        TryIo(() => File.Delete(existingFile), existingFile);
+                    }
+                }
+
+                foreach (string subdirectory in Directory.EnumerateDirectories(directoryPath).ToList())
+                {
+                    CleanupDirectory(subdirectory, keepFiles, deleteIfEmpty: true);
+                }
+
+                if (deleteIfEmpty && !Directory.EnumerateFileSystemEntries(directoryPath).Any())
+                {
+                    Directory.Delete(directoryPath, false);
+                }
+            }, directoryPath);
+        }
+
+        private static void TryIo(Action action, string path)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                LogManager.Debug(nameof(ClashReportFileWriter), $"Failed asset cleanup at '{path}': {ex.Message}");
+            }
         }
 
         private static Encoding DetectEncoding(byte[] bytes, out int preambleLength)

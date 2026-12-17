@@ -70,8 +70,8 @@ namespace ClashManager.Helpers
 
         /// <summary>
         /// Writes one report in the selected format per test via the "Current test" driver.
-        /// Each report is rendered into its own %TEMP% folder and then moved to the target; images go to
-        /// a separate folder for the format and test.
+        /// Each report is rendered into its own %TEMP% folder and then moved to the target; each test's assets
+        /// go to a sibling &lt;test&gt;_files folder next to its report file (as in standard Navisworks export).
         /// A failing test never stops the others: its error is added to <paramref name="errors"/>.
         /// </summary>
         internal static void ExportReports(
@@ -170,7 +170,7 @@ namespace ClashManager.Helpers
                     $"Writing {tests.Count} native clash report(s) via %TEMP% (driver: {driverDescription}, {format}: {formatterDescription}).");
                 LcClClashReport.SetCurrentReportFormatter(formatterIndex);
                 string reportDirectory = isHtml ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
-                ExportPass(doc, format, reportDirectory, target.ImagesDirectoryPath, tests, clashTestsById, savedFiles, errors);
+                ExportPass(doc, format, reportDirectory, tests, clashTestsById, savedFiles, errors);
             }
             finally
             {
@@ -232,7 +232,6 @@ namespace ClashManager.Helpers
             Document doc,
             ClashExportFormat format,
             string targetDirectory,
-            string imagesDirectory,
             IReadOnlyList<ClashReportTest> tests,
             IReadOnlyDictionary<Guid, ClashTest> clashTestsById,
             List<string> savedFiles,
@@ -240,9 +239,6 @@ namespace ClashManager.Helpers
         {
             string formatName = format.ToString();
             string extension = "." + formatName.ToLowerInvariant();
-            string formatImagesFolder = formatName.ToUpperInvariant();
-            string formatImagesDirectory = Path.Combine(imagesDirectory, formatImagesFolder);
-            string imageLinkPrefix = "../" + Path.GetFileName(imagesDirectory) + "/" + formatImagesFolder + "/";
             HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (ClashReportTest test in tests)
             {
@@ -268,7 +264,9 @@ namespace ClashManager.Helpers
                         throw new InvalidOperationException("Navisworks не готов к экспорту отчёта о коллизиях.");
                     }
 
-                    ExportSingleReport(doc, extension, targetFile, Path.Combine(formatImagesDirectory, stem), imageLinkPrefix + stem + "/");
+                    string assetsFolderName = stem + ClashReportFileWriter.AssetsFolderSuffix;
+                    string testImagesDirectory = Path.Combine(targetDirectory, assetsFolderName);
+                    ExportSingleReport(doc, extension, targetFile, testImagesDirectory, assetsFolderName + "/");
                     savedFiles.Add(targetFile);
                     LogManager.Info(nameof(NavisworksNativeReportExporter), $"Exported {format} clash report to '{targetFile}'.");
                 }
@@ -307,6 +305,7 @@ namespace ClashManager.Helpers
                 if (files.Count == 0)
                 {
                     FileWriteHelper.CopyAtomically(reportFile, targetFile);
+                    ClashReportFileWriter.CleanupStaleAssets(testImagesDirectory);
                 }
                 else
                 {

@@ -489,6 +489,150 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void RelinkedReport_FlattensNativeReportFilesFolderIntoSiblingTestFilesFolder()
+        {
+            string stem = ClashReportFileWriter.SanitizeFileName("AR vs КР #1 & 'Test'", FreshNames());
+            string assetsFolderName = stem + ClashReportFileWriter.AssetsFolderSuffix;
+            string escapedFolder = ClashReportFileWriter.EscapeRelativeReportLink(assetsFolderName) + "/";
+
+            string htmlWork = Directory.CreateDirectory(Path.Combine(_tempDir, "html_work")).FullName;
+            string htmlAssetsDir = Directory.CreateDirectory(Path.Combine(htmlWork, "report_files")).FullName;
+            string htmlNestedDir = Directory.CreateDirectory(Path.Combine(htmlAssetsDir, "sub")).FullName;
+            string htmlImg = Path.Combine(htmlAssetsDir, "cd000001.jpg");
+            string htmlNestedImg = Path.Combine(htmlNestedDir, "detail.png");
+            File.WriteAllText(htmlImg, "html image");
+            File.WriteAllText(htmlNestedImg, "nested image");
+            string htmlReport = Path.Combine(htmlWork, "report.html");
+            File.WriteAllText(htmlReport, "<img src=\"report_files/cd000001.jpg\"><img src=\"report_files/sub/detail.png\">");
+
+            string htmlOutDir = Directory.CreateDirectory(Path.Combine(_tempDir, "HTML Reports")).FullName;
+            string htmlTarget = Path.Combine(htmlOutDir, stem + ".html");
+            string htmlTargetAssets = Path.Combine(htmlOutDir, assetsFolderName);
+            ClashReportFileWriter.WriteRelinkedReport(
+                htmlReport,
+                htmlTarget,
+                htmlWork,
+                new[] { htmlImg, htmlNestedImg },
+                htmlTargetAssets,
+                assetsFolderName + "/");
+
+            string htmlContent = File.ReadAllText(htmlTarget);
+            Assert.Equal($"<img src=\"{escapedFolder}cd000001.jpg\"><img src=\"{escapedFolder}sub/detail.png\">", htmlContent);
+            Assert.DoesNotContain("../", htmlContent);
+            Assert.Equal("html image", File.ReadAllText(Path.Combine(htmlTargetAssets, "cd000001.jpg")));
+            Assert.Equal("nested image", File.ReadAllText(Path.Combine(htmlTargetAssets, "sub", "detail.png")));
+            Assert.False(Directory.Exists(Path.Combine(htmlTargetAssets, "report_files")));
+
+            string xmlWork = Directory.CreateDirectory(Path.Combine(_tempDir, "xml_work")).FullName;
+            string xmlAssetsDir = Directory.CreateDirectory(Path.Combine(xmlWork, "report_files")).FullName;
+            string xmlImg = Path.Combine(xmlAssetsDir, "cd000001.jpg");
+            File.WriteAllText(xmlImg, "xml image");
+            string xmlReport = Path.Combine(xmlWork, "report.xml");
+            File.WriteAllText(xmlReport, "<clashresult image=\"report_files\\cd000001.jpg\" />");
+
+            string xmlOutDir = Directory.CreateDirectory(Path.Combine(_tempDir, "XML Reports")).FullName;
+            string xmlTarget = Path.Combine(xmlOutDir, stem + ".xml");
+            string xmlTargetAssets = Path.Combine(xmlOutDir, assetsFolderName);
+            ClashReportFileWriter.WriteRelinkedReport(
+                xmlReport,
+                xmlTarget,
+                xmlWork,
+                new[] { xmlImg },
+                xmlTargetAssets,
+                assetsFolderName + "/");
+
+            string xmlContent = File.ReadAllText(xmlTarget);
+            Assert.Equal($"<clashresult image=\"{escapedFolder}cd000001.jpg\" />", xmlContent);
+            Assert.DoesNotContain("../", xmlContent);
+            Assert.Equal("xml image", File.ReadAllText(Path.Combine(xmlTargetAssets, "cd000001.jpg")));
+            Assert.False(Directory.Exists(Path.Combine(xmlTargetAssets, "report_files")));
+        }
+
+        [Fact]
+        public void RelinkedReport_RemovesStaleAssetsAfterSuccessfulWrite()
+        {
+            string stem = "Check 1";
+            string assetsFolderName = stem + ClashReportFileWriter.AssetsFolderSuffix;
+            string outDir = Directory.CreateDirectory(Path.Combine(_tempDir, "out")).FullName;
+            string targetFile = Path.Combine(outDir, stem + ".html");
+            string targetAssets = Directory.CreateDirectory(Path.Combine(outDir, assetsFolderName)).FullName;
+
+            string staleRootFile = Path.Combine(targetAssets, "stale.jpg");
+            string staleNestedDir = Directory.CreateDirectory(Path.Combine(targetAssets, "report_files", "old")).FullName;
+            string staleNestedFile = Path.Combine(staleNestedDir, "old.jpg");
+            File.WriteAllText(staleRootFile, "old root");
+            File.WriteAllText(staleNestedFile, "old nested");
+
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work_stale")).FullName;
+            string workAssets = Directory.CreateDirectory(Path.Combine(work, "report_files")).FullName;
+            string freshImg = Path.Combine(workAssets, "fresh.jpg");
+            File.WriteAllText(freshImg, "fresh image");
+            string report = Path.Combine(work, "report.html");
+            File.WriteAllText(report, "<img src=\"report_files/fresh.jpg\">");
+
+            ClashReportFileWriter.WriteRelinkedReport(
+                report,
+                targetFile,
+                work,
+                new[] { freshImg },
+                targetAssets,
+                assetsFolderName + "/");
+
+            Assert.True(File.Exists(Path.Combine(targetAssets, "fresh.jpg")));
+            Assert.False(File.Exists(staleRootFile));
+            Assert.False(File.Exists(staleNestedFile));
+            Assert.False(Directory.Exists(Path.Combine(targetAssets, "report_files")));
+        }
+
+        [Fact]
+        public void CleanupStaleAssets_RemovesEmptySiblingAssetsFolderWhenReportHasNoAssets()
+        {
+            string outDir = Directory.CreateDirectory(Path.Combine(_tempDir, "no_assets")).FullName;
+            string targetFile = Path.Combine(outDir, "Check 1.html");
+            File.WriteAllText(targetFile, "report without images");
+            string assetsDir = Directory.CreateDirectory(Path.Combine(outDir, "Check 1_files")).FullName;
+            File.WriteAllText(Path.Combine(assetsDir, "old.jpg"), "stale");
+
+            ClashReportFileWriter.CleanupStaleAssets(assetsDir);
+
+            Assert.False(Directory.Exists(assetsDir));
+            Assert.True(File.Exists(targetFile));
+        }
+
+        [Fact]
+        public void RelinkedReport_PreservesReportFilesPrefixWhenRootAssetHasSameName()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "collision_work")).FullName;
+            string prefixedImg = Path.Combine(Directory.CreateDirectory(Path.Combine(work, "report_files")).FullName, "view.jpg");
+            string doublePrefixedImg = Path.Combine(Directory.CreateDirectory(Path.Combine(work, "report_files", "report_files")).FullName, "view.jpg");
+            string rootImg = Path.Combine(work, "view.jpg");
+            File.WriteAllText(prefixedImg, "prefixed image");
+            File.WriteAllText(doublePrefixedImg, "double prefixed image");
+            File.WriteAllText(rootImg, "root image");
+            string report = Path.Combine(work, "report.html");
+            File.WriteAllText(report, "<img src=\"report_files/view.jpg\"><img src=\"report_files/report_files/view.jpg\"><img src=\"view.jpg\">");
+
+            string outDir = Directory.CreateDirectory(Path.Combine(_tempDir, "collision_out")).FullName;
+            string target = Path.Combine(outDir, "Test.html");
+            string targetAssets = Path.Combine(outDir, "Test_files");
+
+            ClashReportFileWriter.WriteRelinkedReport(
+                report,
+                target,
+                work,
+                new[] { prefixedImg, doublePrefixedImg, rootImg },
+                targetAssets,
+                "Test_files/");
+
+            Assert.Equal(
+                "<img src=\"Test_files/report_files/view.jpg\"><img src=\"Test_files/report_files/report_files/view.jpg\"><img src=\"Test_files/view.jpg\">",
+                File.ReadAllText(target));
+            Assert.Equal("prefixed image", File.ReadAllText(Path.Combine(targetAssets, "report_files", "view.jpg")));
+            Assert.Equal("double prefixed image", File.ReadAllText(Path.Combine(targetAssets, "report_files", "report_files", "view.jpg")));
+            Assert.Equal("root image", File.ReadAllText(Path.Combine(targetAssets, "view.jpg")));
+        }
+
+        [Fact]
         public void SanitizeFileName_SanitizesReservedDeviceNamesAndTrailingDotsSpaces()
         {
             Assert.Equal("_CON", ClashReportFileWriter.SanitizeFileName("CON", FreshNames()));
@@ -566,20 +710,18 @@ namespace ClashManager.Tests
         }
 
         [Theory]
-        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\Model HTML Reports", @"C:\Projects\Sub\Model XML Reports", @"C:\Projects\Sub\Model Images")]
-        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\Model HTML Reports", @"\\server\share\dir\Model XML Reports", @"\\server\share\dir\Model Images")]
+        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\Model HTML Reports", @"C:\Projects\Sub\Model XML Reports")]
+        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\Model HTML Reports", @"\\server\share\dir\Model XML Reports")]
         public void TryResolveDocumentReportTarget_ResolvesReportSubdirectories(
             string documentPath,
             string expectedHtmlDirectory,
-            string expectedXmlDirectory,
-            string expectedImagesDirectory)
+            string expectedXmlDirectory)
         {
             bool resolved = ExportHelpers.TryResolveDocumentReportTarget(documentPath, out DocumentReportTarget target, out string error);
 
             Assert.True(resolved);
             Assert.Equal(expectedHtmlDirectory, target.HtmlDirectoryPath);
             Assert.Equal(expectedXmlDirectory, target.XmlDirectoryPath);
-            Assert.Equal(expectedImagesDirectory, target.ImagesDirectoryPath);
         }
 
         private static HashSet<string> FreshNames()

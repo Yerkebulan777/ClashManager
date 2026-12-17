@@ -39,14 +39,12 @@ namespace ClashManager.Helpers
             BaseFileName = $"{title} Total ClashData";
             HtmlDirectoryPath = Path.Combine(directoryPath, $"{title} HTML Reports");
             XmlDirectoryPath = Path.Combine(directoryPath, $"{title} XML Reports");
-            ImagesDirectoryPath = Path.Combine(directoryPath, $"{title} Images");
         }
 
         public string DirectoryPath { get; }
         public string BaseFileName { get; }
         public string HtmlDirectoryPath { get; }
         public string XmlDirectoryPath { get; }
-        public string ImagesDirectoryPath { get; }
     }
 
     public static class ExportHelpers
