@@ -45,7 +45,7 @@ namespace ClashManager.Helpers
                 string newLink = EscapeRelativeReportLink(linkPrefix + targetRelativePath.Replace('\\', '/'));
                 string destinationPath = Path.Combine(testImagesDirectory, targetRelativePath);
                 FileWriteHelper.CopyAtomically(asset, destinationPath);
-                writtenAssetPaths.Add(Path.GetFullPath(destinationPath));
+                writtenAssetPaths.Add(FileWriteHelper.NormalizePath(destinationPath));
 
                 foreach (string oldLink in new[] { asset, relativePath })
                 {
@@ -54,7 +54,7 @@ namespace ClashManager.Helpers
                 }
             }
 
-            byte[] bytes = File.ReadAllBytes(reportFile);
+            byte[] bytes = File.ReadAllBytes(FileWriteHelper.ToIoPath(reportFile));
             Encoding encoding = DetectEncoding(bytes, out int preambleLength);
             string text = encoding.GetString(bytes, preambleLength, bytes.Length - preambleLength);
             text = QuotedValuePattern.Replace(
@@ -76,14 +76,20 @@ namespace ClashManager.Helpers
 
         public static void CleanupStaleAssets(string assetsDirectory, ISet<string> keepFiles = null)
         {
-            if (string.IsNullOrWhiteSpace(assetsDirectory) || !Directory.Exists(assetsDirectory))
+            if (string.IsNullOrWhiteSpace(assetsDirectory))
+            {
+                return;
+            }
+
+            string ioAssetsDirectory = FileWriteHelper.ToIoPath(assetsDirectory);
+            if (!Directory.Exists(ioAssetsDirectory))
             {
                 return;
             }
 
             if (keepFiles == null || keepFiles.Count == 0)
             {
-                TryIo(() => Directory.Delete(assetsDirectory, true), assetsDirectory);
+                TryIo(() => Directory.Delete(ioAssetsDirectory, true), assetsDirectory);
                 return;
             }
 
@@ -92,24 +98,30 @@ namespace ClashManager.Helpers
 
         private static void CleanupDirectory(string directoryPath, ISet<string> keepFiles, bool deleteIfEmpty)
         {
+            string ioDirectoryPath = FileWriteHelper.ToIoPath(directoryPath);
             TryIo(() =>
             {
-                foreach (string existingFile in Directory.EnumerateFiles(directoryPath).ToList())
+                foreach (string existingFile in Directory.EnumerateFiles(ioDirectoryPath).ToList())
                 {
-                    if (!keepFiles.Contains(Path.GetFullPath(existingFile)))
+                    if (!keepFiles.Contains(FileWriteHelper.NormalizePath(existingFile)))
                     {
-                        TryIo(() => File.Delete(existingFile), existingFile);
+                        TryIo(
+                            () => File.Delete(FileWriteHelper.ToIoPath(existingFile)),
+                            FileWriteHelper.StripExtendedPrefix(existingFile));
                     }
                 }
 
-                foreach (string subdirectory in Directory.EnumerateDirectories(directoryPath).ToList())
+                foreach (string subdirectory in Directory.EnumerateDirectories(ioDirectoryPath).ToList())
                 {
-                    CleanupDirectory(subdirectory, keepFiles, deleteIfEmpty: true);
+                    CleanupDirectory(
+                        FileWriteHelper.StripExtendedPrefix(subdirectory),
+                        keepFiles,
+                        deleteIfEmpty: true);
                 }
 
-                if (deleteIfEmpty && !Directory.EnumerateFileSystemEntries(directoryPath).Any())
+                if (deleteIfEmpty && !Directory.EnumerateFileSystemEntries(ioDirectoryPath).Any())
                 {
-                    Directory.Delete(directoryPath, false);
+                    Directory.Delete(ioDirectoryPath, false);
                 }
             }, directoryPath);
         }
@@ -178,6 +190,11 @@ namespace ClashManager.Helpers
             if (ReservedDeviceNames.Contains(deviceCandidate))
             {
                 sanitized = "_" + sanitized;
+            }
+
+            if (usedNames == null)
+            {
+                return sanitized;
             }
 
             string uniqueName = sanitized;

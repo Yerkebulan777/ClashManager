@@ -54,10 +54,7 @@ namespace ClashManager.Helpers
 
         public static string GetTemplateFolderName(string templateName)
         {
-            return ClashReportFileWriter.SanitizeFileName(
-                templateName,
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                DefaultTemplateFolderName);
+            return ClashReportFileWriter.SanitizeFileName(templateName, null, DefaultTemplateFolderName);
         }
 
         internal static string GetDocumentFilePath(Document doc)

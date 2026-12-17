@@ -23,9 +23,10 @@ namespace ClashManager.Tests
         {
             try
             {
-                if (Directory.Exists(_tempDir))
+                string ioTempDir = FileWriteHelper.ToIoPath(_tempDir, forceExtended: true);
+                if (Directory.Exists(ioTempDir))
                 {
-                    Directory.Delete(_tempDir, true);
+                    Directory.Delete(ioTempDir, true);
                 }
             }
             catch
@@ -765,6 +766,9 @@ namespace ClashManager.Tests
         [InlineData("NUL.1", "_NUL.1")]
         [InlineData("Name . ", "Name")]
         [InlineData("...", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData("..", ExportHelpers.DefaultTemplateFolderName)]
+        [InlineData(@"..\..\Other", ".._.._Other")]
+        [InlineData(@"C:\Other", "C__Other")]
         [InlineData("   ", ExportHelpers.DefaultTemplateFolderName)]
         [InlineData("Template.v1.2", "Template.v1.2")]
         public void TryResolveDocumentReportTarget_SanitizesTemplateFolderName(
@@ -776,6 +780,117 @@ namespace ClashManager.Tests
             Assert.True(resolved);
             Assert.Null(error);
             Assert.Equal(Path.Combine(@"C:\Projects", expectedFolderName), target.DirectoryPath);
+        }
+
+        [Fact]
+        public void SanitizeFileName_WithNullUsedNames_ReturnsSanitizedNameWithoutTracking()
+        {
+            Assert.Equal("A_B", ClashReportFileWriter.SanitizeFileName("A/B", null));
+            Assert.Equal("Default", ClashReportFileWriter.SanitizeFileName("   ", null, "Default"));
+        }
+
+        [Fact]
+        public void ExcelExporter_CreatesMissingTemplateSubfolderFromResolvedTarget()
+        {
+            string documentPath = Path.Combine(_tempDir, "Model.nwf");
+            bool resolved = ExportHelpers.TryResolveDocumentReportTarget(documentPath, "Высокая критичность", out DocumentReportTarget target, out string error);
+
+            Assert.True(resolved);
+            Assert.Null(error);
+            Assert.False(Directory.Exists(target.DirectoryPath));
+
+            string xlsxPath = Path.Combine(target.DirectoryPath, target.BaseFileName + ExcelClashReportExporter.DefaultExtension);
+            new ExcelClashReportExporter().Export(CreateSampleTests(), xlsxPath);
+
+            Assert.True(Directory.Exists(target.DirectoryPath));
+            Assert.True(File.Exists(xlsxPath));
+        }
+
+        [Theory]
+        [InlineData(@"C:\Short\report.xlsx", false, @"C:\Short\report.xlsx")]
+        [InlineData(@"\\server\share\report.xlsx", false, @"\\server\share\report.xlsx")]
+        [InlineData(@"C:\Short\report.xlsx", true, @"\\?\C:\Short\report.xlsx")]
+        [InlineData(@"\\server\share\report.xlsx", true, @"\\?\UNC\server\share\report.xlsx")]
+        [InlineData(@"\\?\C:\Already\Prefixed.xlsx", false, @"\\?\C:\Already\Prefixed.xlsx")]
+        [InlineData(@"\\?\UNC\server\share\Prefixed.xlsx", true, @"\\?\UNC\server\share\Prefixed.xlsx")]
+        public void FileWriteHelper_ToIoPath_AddsAndStripsExtendedPrefix(
+            string inputPath,
+            bool forceExtended,
+            string expectedIoPath)
+        {
+            string ioPath = FileWriteHelper.ToIoPath(inputPath, forceExtended);
+            Assert.Equal(expectedIoPath, ioPath);
+
+            string roundTripped = FileWriteHelper.StripExtendedPrefix(ioPath);
+            Assert.Equal(FileWriteHelper.StripExtendedPrefix(inputPath), roundTripped);
+        }
+
+        [Fact]
+        public void FileWriteHelper_ToIoPath_AutomaticallyPrefixesPathsAtOrAboveThreshold()
+        {
+            string longDrive = @"C:\Projects\" + new string('a', 240) + @"\report.xlsx";
+            string longUnc = @"\\server\share\" + new string('b', 240) + @"\report.xlsx";
+
+            Assert.Equal(@"\\?\" + longDrive, FileWriteHelper.ToIoPath(longDrive));
+            Assert.Equal(@"\\?\UNC\" + longUnc.Substring(2), FileWriteHelper.ToIoPath(longUnc));
+        }
+
+        [Fact]
+        public void FileWriteHelper_SupportsLongPathsPastMaxPath()
+        {
+            string deepFolder = Path.Combine(_tempDir, new string('p', 90), new string('q', 90));
+            string documentPath = Path.Combine(deepFolder, "ProjectAssembly.nwf");
+            string longTemplate = "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022";
+
+            bool resolved = ExportHelpers.TryResolveDocumentReportTarget(documentPath, longTemplate, out DocumentReportTarget target, out string error);
+            Assert.True(resolved);
+            Assert.Null(error);
+
+            string xlsxPath = Path.Combine(target.DirectoryPath, target.BaseFileName + ExcelClashReportExporter.DefaultExtension);
+            Assert.True(xlsxPath.Length > 270, $"Expected path > 270 chars, got {xlsxPath.Length}");
+
+            ExcelClashReportExporter exporter = new ExcelClashReportExporter();
+            exporter.Export(CreateSampleTests(), xlsxPath);
+            Assert.True(File.Exists(FileWriteHelper.ToIoPath(xlsxPath)));
+
+            // Overwrite via File.Replace on long path as well.
+            exporter.Export(CreateSampleTests(), xlsxPath);
+            string ioXlsxPath = FileWriteHelper.ToIoPath(xlsxPath);
+            Assert.False(FileWriteHelper.IsLocked(xlsxPath));
+            using (File.Open(ioXlsxPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.True(FileWriteHelper.IsLocked(xlsxPath));
+            }
+
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "long_work")).FullName;
+            string workAssets = Directory.CreateDirectory(Path.Combine(work, "report_files")).FullName;
+            string freshImg = Path.Combine(workAssets, "cd000001.jpg");
+            File.WriteAllText(freshImg, "fresh image");
+            string report = Path.Combine(work, "report.html");
+            File.WriteAllText(report, "<img src=\"report_files/cd000001.jpg\">");
+
+            string stem = "Check 1";
+            string assetsFolderName = stem + ClashReportFileWriter.AssetsFolderSuffix;
+            string htmlTarget = Path.Combine(target.HtmlDirectoryPath, stem + ".html");
+            string htmlAssets = Path.Combine(target.HtmlDirectoryPath, assetsFolderName);
+            Assert.True(htmlAssets.Length > 270);
+
+            string staleDir = Path.Combine(htmlAssets, "stale");
+            Directory.CreateDirectory(FileWriteHelper.ToIoPath(staleDir, forceExtended: true));
+            string staleFile = Path.Combine(staleDir, "old.jpg");
+            File.WriteAllText(FileWriteHelper.ToIoPath(staleFile, forceExtended: true), "stale");
+
+            ClashReportFileWriter.WriteRelinkedReport(
+                report,
+                htmlTarget,
+                work,
+                new[] { freshImg },
+                htmlAssets,
+                assetsFolderName + "/");
+
+            Assert.True(File.Exists(FileWriteHelper.ToIoPath(htmlTarget)));
+            Assert.True(File.Exists(FileWriteHelper.ToIoPath(Path.Combine(htmlAssets, "cd000001.jpg"))));
+            Assert.False(File.Exists(FileWriteHelper.ToIoPath(staleFile)));
         }
 
         [Theory]
