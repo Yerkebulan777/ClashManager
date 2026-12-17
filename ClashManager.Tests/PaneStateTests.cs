@@ -115,6 +115,7 @@ namespace ClashManager.Tests
         [Fact]
         public void ClashUpdateText_WhenUpdated_ListsOnlyTheNonZeroOptionalParts()
         {
+            ClashRebuildResult minimal = Result(3.3, value => value.ExecutedTestIds = new Guid[4]);
             ClashRebuildResult plain = Result(3.3, value =>
             {
                 value.ExecutedTestIds = new Guid[4];
@@ -128,6 +129,9 @@ namespace ClashManager.Tests
                 value.SkippedNonOverlappingTests = 3;
             });
 
+            Assert.Equal(
+                $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4.",
+                ClashStatusFormatter.ClashUpdateText(minimal));
             Assert.Equal(
                 $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4, актуальных 2.",
                 ClashStatusFormatter.ClashUpdateText(plain));
@@ -168,7 +172,7 @@ namespace ClashManager.Tests
                     "Пропущено актуальных: 7",
                     "Исключено непересекающихся проверок: 8",
                     "Отсечено непересекающихся пар моделей: 9",
-                    "Удалено устаревших: 10",
+                    "Удалено предыдущих: 10",
                     $"Время: {(2.0).ToString("F2", CultureInfo.CurrentCulture)} с"
                 },
                 lines);

@@ -17,7 +17,6 @@ namespace ClashManager.Helpers
     internal sealed class ClashRebuildResult
     {
         public bool HasEnoughModels { get; set; }
-        public bool AllUpToDate { get; set; }
         public bool WasCanceled { get; set; }
         public int AddedCount { get; set; }
         public int UpdatedCount { get; set; }
@@ -195,7 +194,8 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData,
             List<ItemFileModel> models,
             bool skipComplete,
-            bool groupResults = true)
+            bool groupResults = true,
+            bool clearExistingTests = false)
         {
             List<ItemFileModel> enabledModels = models
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
@@ -250,42 +250,57 @@ namespace ClashManager.Helpers
                 }
 
                 ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true };
-                int totalPlanned;
+                int totalPlanned = 0;
 
                 document.StartDisableUndo();
                 try
                 {
-                    ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
-                        clashData,
-                        planGroups,
-                        modelLabels,
-                        millimetersToDocument,
-                        baseTemplate,
-                        skipComplete);
-                    totalPlanned = plan.Operations.Count;
-                    result.SkippedNonOverlappingTests = plan.SkippedNonOverlappingTests;
-                    result.PrunedTargetPairs = plan.PrunedTargetPairs;
-
-                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = ApplyClashTestSyncPlan(
-                        document,
-                        clashData,
-                        plan,
-                        baseTemplate,
-                        progress,
-                        result,
-                        out wasCanceled);
-
-                    result.PendingRunCount = testsToRun.Count;
+                    if (clearExistingTests)
+                    {
+                        if (progress.IsCanceled)
+                        {
+                            wasCanceled = true;
+                        }
+                        else
+                        {
+                            result.RemovedCount += ClearAllClashTests(document, clashData);
+                        }
+                    }
 
                     if (!wasCanceled)
                     {
-                        result.ExecutedTestIds = ExecuteScheduledTests(
+                        ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
+                            clashData,
+                            planGroups,
+                            modelLabels,
+                            millimetersToDocument,
+                            baseTemplate,
+                            skipComplete);
+                        totalPlanned = plan.Operations.Count;
+                        result.SkippedNonOverlappingTests = plan.SkippedNonOverlappingTests;
+                        result.PrunedTargetPairs = plan.PrunedTargetPairs;
+
+                        List<(Guid Guid, string DisplayName, int Weight)> testsToRun = ApplyClashTestSyncPlan(
                             document,
                             clashData,
-                            testsToRun,
+                            plan,
+                            baseTemplate,
                             progress,
-                            groupResults,
+                            result,
                             out wasCanceled);
+
+                        result.PendingRunCount = testsToRun.Count;
+
+                        if (!wasCanceled)
+                        {
+                            result.ExecutedTestIds = ExecuteScheduledTests(
+                                document,
+                                clashData,
+                                testsToRun,
+                                progress,
+                                groupResults,
+                                out wasCanceled);
+                        }
                     }
                 }
                 finally
@@ -298,13 +313,6 @@ namespace ClashManager.Helpers
                 wasCanceled = result.WasCanceled;
                 stopwatch.Stop();
                 result.Elapsed = stopwatch.Elapsed;
-                result.AllUpToDate = !wasCanceled
-                    && result.AddedCount == 0
-                    && result.UpdatedCount == 0
-                    && result.RenamedCount == 0
-                    && result.RerunCount == 0
-                    && result.RemovedCount == 0
-                    && result.SkippedUpToDateCount > 0;
 
                 string duplicatesLog = result.RemovedDuplicateCount > 0
                     ? $", {result.RemovedDuplicateCount} inner duct duplicate(s) removed"
@@ -328,6 +336,47 @@ namespace ClashManager.Helpers
 
                 baseTemplate.Dispose();
             }
+        }
+
+
+        internal static int ClearAllClashTests(Document document, DocumentClashTests clashData)
+        {
+            if (document == null || document.IsDisposed || clashData == null)
+            {
+                return 0;
+            }
+
+            int removedCount = 0;
+            using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction("Удаление текущих проверок"))
+            {
+                try
+                {
+                    for (int i = clashData.Tests.Count - 1; i >= 0; i--)
+                    {
+                        SavedItemCollection currentTests = clashData.Tests;
+                        if (i < currentTests.Count && currentTests[i] is ClashTest)
+                        {
+                            int countBefore = currentTests.Count;
+                            clashData.TestsRemoveAt(i);
+                            if (clashData.Tests.Count < countBefore)
+                            {
+                                removedCount++;
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    transaction?.Commit();
+                }
+            }
+
+            if (removedCount > 0)
+            {
+                LogManager.Info(nameof(ClashDetectHelpers), $"Cleared {removedCount} existing clash test(s) before running clash update.");
+            }
+
+            return removedCount;
         }
 
 

@@ -83,12 +83,13 @@ namespace ClashManager.Helpers
         public sealed class ImportResult
         {
             public int Sets { get; set; }
+            public int RemovedTests { get; set; }
             public List<string> Skipped { get; } = new List<string>();
             public List<string> TestNames { get; } = new List<string>();
         }
 
 
-        public static ImportResult Import(Document document, string xmlPath)
+        public static ImportResult Import(Document document, string xmlPath, bool clearExistingTests = false)
         {
             XElement exchange = XDocument.Load(xmlPath).Root
                 ?? throw new InvalidOperationException("Пустой XML-файл.");
@@ -111,22 +112,58 @@ namespace ClashManager.Helpers
             List<string> skipped = result.Skipped;
             using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
             {
-                result.Sets = ImportAll(setElements, "Набор", xmlPath, skipped,
-                    (element, name) => BuildSelectionSet(element, name, fileToDocument),
-                    () => document.SelectionSets.Value,
-                    item => document.SelectionSets.Remove(item),
-                    (index, item) => document.SelectionSets.InsertCopy(index, item),
-                    null);
-                if (clashData != null)
+                try
                 {
-                    ImportAll(testElements, "Проверка", xmlPath, skipped,
-                        (element, name) => BuildClashTest(document, element, name, fileToDocument),
-                        () => clashData.Tests,
-                        item => clashData.TestsRemove((ClashTest)item),
-                        (index, item) => clashData.TestsInsertCopy(index, (ClashTest)item),
-                        result.TestNames);
+                    result.Sets = ImportAll(setElements, "Набор", xmlPath, skipped,
+                        (element, name) => BuildSelectionSet(element, name, fileToDocument),
+                        () => document.SelectionSets.Value,
+                        item => document.SelectionSets.Remove(item),
+                        (index, item) => document.SelectionSets.InsertCopy(index, item),
+                        null);
+                    if (clashData != null && testElements.Count > 0)
+                    {
+                        List<(string Name, SavedItem Test)> builtTests = new List<(string Name, SavedItem Test)>(testElements.Count);
+                        try
+                        {
+                            foreach (XElement element in testElements)
+                            {
+                                string name = RequiredAttribute(element, "name");
+                                builtTests.Add((name, BuildClashTest(document, element, name, fileToDocument)));
+                            }
+
+                            if (clearExistingTests)
+                            {
+                                result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
+                            }
+
+                            foreach ((string Name, SavedItem Test) built in builtTests)
+                            {
+                                int index = RemoveSameNamed(() => clashData.Tests, built.Name, item => clashData.TestsRemove((ClashTest)item));
+                                if (index < 0)
+                                {
+                                    string message = $"Проверка «{built.Name}»: не удалось удалить существующий дубль";
+                                    skipped.Add(message);
+                                    LogManager.Warn(nameof(ClashTemplateImporter), $"Skipped on import from '{xmlPath}': {message}");
+                                    continue;
+                                }
+
+                                clashData.TestsInsertCopy(index, (ClashTest)built.Test);
+                                result.TestNames.Add(built.Name);
+                            }
+                        }
+                        finally
+                        {
+                            for (int i = 0; i < builtTests.Count; i++)
+                            {
+                                builtTests[i].Test.Dispose();
+                            }
+                        }
+                    }
                 }
-                transaction.Commit();
+                finally
+                {
+                    transaction.Commit();
+                }
             }
 
             return result;

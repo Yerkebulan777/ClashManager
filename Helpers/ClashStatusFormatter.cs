@@ -17,6 +17,9 @@ namespace ClashManager.Helpers
                     : $"Проверка отменена пользователем ({result.Elapsed.TotalSeconds:F1} с).";
             }
 
+            string upToDatePart = result.SkippedUpToDateCount > 0
+                ? $", актуальных {result.SkippedUpToDateCount}"
+                : string.Empty;
             string renamedPart = result.RenamedCount > 0
                 ? $", переименовано: {result.RenamedCount}"
                 : string.Empty;
@@ -26,7 +29,7 @@ namespace ClashManager.Helpers
             string duplicatePart = result.RemovedDuplicateCount > 0
                 ? $", удалено дублей изоляции: {result.RemovedDuplicateCount}"
                 : string.Empty;
-            return $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}, актуальных {result.SkippedUpToDateCount}{renamedPart}{nonOverlappingPart}{duplicatePart}.";
+            return $"Проверки обновлены за {result.Elapsed.TotalSeconds:F1} с: выполнено {result.ExecutedCount}{upToDatePart}{renamedPart}{nonOverlappingPart}{duplicatePart}.";
         }
 
 
@@ -42,7 +45,7 @@ namespace ClashManager.Helpers
                 $"Пропущено актуальных: {result.SkippedUpToDateCount}",
                 $"Исключено непересекающихся проверок: {result.SkippedNonOverlappingTests}",
                 $"Отсечено непересекающихся пар моделей: {result.PrunedTargetPairs}",
-                $"Удалено устаревших: {result.RemovedCount}"
+                $"Удалено предыдущих: {result.RemovedCount}"
             };
 
             if (result.RemovedDuplicateCount > 0)

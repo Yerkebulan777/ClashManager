@@ -227,21 +227,6 @@ namespace ClashManager.View
         public bool CanUpdateChecks => SelectedXmlTemplate.Length > 0 || ModelItemCollectionView?.Count > 0;
 
 
-        private bool skipCompleteTests = true;
-        public bool SkipCompleteTests
-        {
-            get => skipCompleteTests;
-            set
-            {
-                if (skipCompleteTests != value)
-                {
-                    skipCompleteTests = value;
-                    OnPropertyChanged(nameof(SkipCompleteTests));
-                }
-            }
-        }
-
-
         private bool autoGroupResults = true;
         public bool AutoGroupResults
         {
@@ -856,8 +841,6 @@ namespace ClashManager.View
                 return;
             }
 
-            bool forceRerun = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
-            bool skipComplete = SkipCompleteTests && !forceRerun;
             bool groupResults = AutoGroupResults;
             string xmlTemplatePath = SelectedXmlTemplate;
 
@@ -876,8 +859,9 @@ namespace ClashManager.View
                         document,
                         clashData,
                         itemViewModelList,
-                        skipComplete,
-                        groupResults);
+                        skipComplete: false,
+                        groupResults: groupResults,
+                        clearExistingTests: true);
 
                 ResetExportedFormats();
 
@@ -885,15 +869,6 @@ namespace ClashManager.View
                 {
                     MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
                         "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                else if (result.AllUpToDate)
-                {
-                    MessageBox.Show(
-                        NavisApplication.Gui.MainWindow,
-                        "Все проверки уже актуальны. Удерживайте Ctrl при нажатии «Обновить проверки» или снимите галочку «Пропускать актуальные» для принудительного перезапуска.",
-                        "Проверка коллизий",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information);
                 }
                 else
                 {
@@ -1115,8 +1090,8 @@ namespace ClashManager.View
                     $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}");
             }
 
-            ClashTemplateImporter.ImportResult imported = ClashTemplateImporter.Import(document, path);
-            LogManager.Info(nameof(MainUserControl), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{path}', skipped {imported.Skipped.Count}.");
+            ClashTemplateImporter.ImportResult imported = ClashTemplateImporter.Import(document, path, clearExistingTests: true);
+            LogManager.Info(nameof(MainUserControl), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{path}', removed {imported.RemovedTests}, skipped {imported.Skipped.Count}.");
             if (imported.Skipped.Count > 0)
             {
                 MessageBox.Show(NavisApplication.Gui.MainWindow,
@@ -1130,7 +1105,10 @@ namespace ClashManager.View
                     $"В шаблоне «{Path.GetFileNameWithoutExtension(path)}» нет проверок для запуска (импортировано наборов: {imported.Sets}).");
             }
 
-            return ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, itemViewModelList, groupResults);
+            ClashRebuildResult result = ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, itemViewModelList, groupResults);
+            result.AddedCount = imported.TestNames.Distinct(StringComparer.Ordinal).Count();
+            result.RemovedCount = imported.RemovedTests;
+            return result;
         }
 
 
