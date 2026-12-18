@@ -14,9 +14,9 @@ namespace ClashManager.Helpers
         private const string SummarySheetName = "Коллизии";
         internal const int MaxWorksheetNameLength = 31;
 
-        private static readonly Regex InvalidSheetCharsPattern = new Regex(@"[\x00-\x1F\\/?*\[\]:]", RegexOptions.Compiled);
-        private static readonly Regex EdgeTrimPattern = new Regex(@"^[\s']+|[\s']+$", RegexOptions.Compiled);
-        private static readonly Regex NaturalDigitsPattern = new Regex(@"[0-9]+", RegexOptions.Compiled);
+        private static readonly Regex InvalidSheetCharsPattern = new Regex(@"[\x00-\x1F\\/?*\[\]:]");
+        private static readonly Regex EdgeTrimPattern = new Regex(@"^[\s']+|[\s']+$");
+        private static readonly Regex NaturalDigitsPattern = new Regex(@"[0-9]+");
         private static readonly string[] SheetHeaders =
         {
             "Clash name",

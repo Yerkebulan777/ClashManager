@@ -17,13 +17,9 @@ namespace ClashManager.Helpers
 
         private static readonly string[] IgnoredFolderNames = { "АРХИВ", "ARCHIVE", "URNA", "LINKS" };
 
-        private static readonly Regex SectionLettersPattern = new Regex(
-            @"[\p{L}]+$",
-            RegexOptions.Compiled);
+        private static readonly Regex SectionLettersPattern = new Regex(@"[\p{L}]+$");
 
-        private static readonly Regex FileTokenLettersPattern = new Regex(
-            @"^([\p{L}]+)\d*$",
-            RegexOptions.Compiled);
+        private static readonly Regex FileTokenLettersPattern = new Regex(@"^([\p{L}]+)\d*$");
 
         private static readonly char[] FileTokenSeparators = { '_', '-', ' ', '.', '(', ')', '[', ']' };
 

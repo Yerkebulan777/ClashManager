@@ -14,6 +14,7 @@ namespace ClashManager.Helpers
         private static readonly Regex ProjectCodePattern = new Regex(@"^[0-9]+");
         private static readonly Regex ArSectionPattern = new Regex(@"(?:^|_)(?:AR|АР)(?:_|$)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex UnderscoreRunPattern = new Regex(@"_+");
 
 
         public static string GetAssemblyFileName(List<string> modelPaths)
@@ -73,7 +74,7 @@ namespace ClashManager.Helpers
 
             if (!string.IsNullOrWhiteSpace(common))
             {
-                common = Regex.Replace(common, @"_+", "_").Trim();
+                common = UnderscoreRunPattern.Replace(common, "_").Trim();
                 common = common.Replace("_0_", "_00_").Trim('_');
             }
 

@@ -257,8 +257,25 @@ namespace ClashManager.Helpers
                 return null;
             }
 
-            return StoreyProperties.Select(name => ReadStoreyValue(properties.FindPropertyByName(name))).FirstOrDefault(name => name != null)
-                ?? StoreyDisplayNames.Select(name => ReadStoreyValue(properties.FindPropertyByDisplayName(name))).FirstOrDefault(name => name != null);
+            foreach (string propertyName in StoreyProperties)
+            {
+                string value = ReadStoreyValue(properties.FindPropertyByName(propertyName));
+                if (value != null)
+                {
+                    return value;
+                }
+            }
+
+            foreach (string displayName in StoreyDisplayNames)
+            {
+                string value = ReadStoreyValue(properties.FindPropertyByDisplayName(displayName));
+                if (value != null)
+                {
+                    return value;
+                }
+            }
+
+            return null;
         }
 
 

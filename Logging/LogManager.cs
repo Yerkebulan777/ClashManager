@@ -19,11 +19,11 @@ namespace ClashManager.Logging
         private static readonly object Sync = new object();
         private static StreamWriter _writer;
 
+        // Conditional drops the call, and the interpolated message built for it, from Release builds.
+        [System.Diagnostics.Conditional("DEBUG")]
         public static void Debug(string category, string message)
         {
-#if DEBUG
             Write("DBG", category, message);
-#endif
         }
 
         public static void Info(string category, string message) => Write("INF", category, message);

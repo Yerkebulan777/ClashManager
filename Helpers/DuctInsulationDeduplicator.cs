@@ -81,7 +81,19 @@ namespace ClashManager.Helpers
 
         public static DuctLayerRole ClassifyCategory(params string[] candidates)
         {
-            return candidates?.Select(ClassifyCategory).FirstOrDefault(r => r != DuctLayerRole.None) ?? DuctLayerRole.None;
+            if (candidates != null)
+            {
+                foreach (string candidate in candidates)
+                {
+                    DuctLayerRole role = ClassifyCategory(candidate);
+                    if (role != DuctLayerRole.None)
+                    {
+                        return role;
+                    }
+                }
+            }
+
+            return DuctLayerRole.None;
         }
 
         public static bool EnclosesAsOuterLayer(ClashElementSnapshot outer, ClashElementSnapshot inner)

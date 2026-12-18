@@ -17,7 +17,7 @@ namespace ClashManager.View
                     .Select(item => string.IsNullOrEmpty(item.FilePath) ? item.Key.Model.ToString() : item.FilePath)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .Count();
-                return string.Format(culture, "{0} ({1})", DisciplineNames.GetDisplayName(groupDiscipline), fileCount);
+                return $"{DisciplineNames.GetDisplayName(groupDiscipline)} ({fileCount.ToString(culture)})";
             }
 
             return value is Discipline discipline ? DisciplineNames.GetDisplayName(discipline) : value;
