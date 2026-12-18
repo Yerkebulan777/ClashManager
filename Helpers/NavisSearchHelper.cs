@@ -1,4 +1,5 @@
 ﻿using Autodesk.Navisworks.Api;
+using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
@@ -6,6 +7,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 
 
 namespace ClashManager.Helpers
@@ -47,30 +49,43 @@ namespace ClashManager.Helpers
             private readonly Stack<ModelItem> pendingContainers = new Stack<ModelItem>();
             private readonly Dictionary<string, DataProperty> properties = new Dictionary<string, DataProperty>(StringComparer.Ordinal);
             private ContainerFrame activeFrame;
+            private readonly Stopwatch totalTime = Stopwatch.StartNew();
+            private int itemsVisited;
+            private int categoryHits;
+            private readonly HashSet<string> unsupportedProperties = new HashSet<string>(StringComparer.Ordinal);
 
             public PropertyScanSession(Document document)
             {
                 if (document == null)
                 {
+                    LogManager.Warn(nameof(NavisSearchHelper), "Property scan: document is null.");
                     return;
                 }
 
+                LogManager.Info(nameof(NavisSearchHelper), $"Property scan start: models={document.Models.Count}, category='{ElementCategoryName}'.");
                 for (int i = document.Models.Count - 1; i >= 0; i--)
                 {
                     ModelItem root = document.Models[i].RootItem;
                     if (root == null || root.IsDisposed)
                     {
+                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: model #{i} has no usable root item.");
                         continue;
                     }
 
                     PropertyCategory rootCategory = root.PropertyCategories.FindCategoryByName(ElementCategoryName);
                     if (rootCategory != null)
                     {
+                        LogManager.Info(nameof(NavisSearchHelper), $"Property scan: model #{i} '{root.DisplayName}' root has the category itself.");
                         CollectProperties(rootCategory);
                     }
                     else if (root.Children.First != null)
                     {
+                        LogManager.Info(nameof(NavisSearchHelper), $"Property scan: model #{i} '{root.DisplayName}' queued for traversal.");
                         pendingContainers.Push(root);
+                    }
+                    else
+                    {
+                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: model #{i} '{root.DisplayName}' has no category and no children.");
                     }
                 }
             }
@@ -105,7 +120,16 @@ namespace ClashManager.Helpers
                     }
                 }
 
-                return activeFrame == null && pendingContainers.Count == 0;
+                bool finished = activeFrame == null && pendingContainers.Count == 0;
+                if (finished)
+                {
+                    LogManager.Info(nameof(NavisSearchHelper),
+                        $"Property scan finished: properties={properties.Count}, itemsVisited={itemsVisited}, "
+                        + $"itemsWithCategory={categoryHits}, unsupportedValueProperties={unsupportedProperties.Count}, "
+                        + $"elapsedMs={totalTime.ElapsedMilliseconds}.");
+                }
+
+                return finished;
             }
 
             public ObservableCollection<DataProperty> BuildResult()
@@ -135,9 +159,11 @@ namespace ClashManager.Helpers
                     return true;
                 }
 
+                itemsVisited++;
                 PropertyCategory category = child.PropertyCategories.FindCategoryByName(ElementCategoryName);
                 if (category != null)
                 {
+                    categoryHits++;
                     activeFrame.MatchedInspected++;
                     string displayName = child.DisplayName ?? string.Empty;
 
@@ -205,9 +231,18 @@ namespace ClashManager.Helpers
             {
                 foreach (DataProperty property in category.Properties)
                 {
-                    if (!properties.ContainsKey(property.Name) && SupportsComparison(property.Value))
+                    if (properties.ContainsKey(property.Name))
+                    {
+                        continue;
+                    }
+
+                    if (SupportsComparison(property.Value))
                     {
                         properties.Add(property.Name, property);
+                    }
+                    else
+                    {
+                        unsupportedProperties.Add(property.Name);
                     }
                 }
             }
@@ -220,11 +255,15 @@ namespace ClashManager.Helpers
         }
 
 
+        // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
         public static void SearchByConditions(Document document, IEnumerable<ConditionModel> conditions,
             IEnumerable<DataProperty> properties)
         {
             Dictionary<string, DataProperty> propertiesByName = properties.ToDictionary(property => property.Name);
-            List<(SearchCondition Condition, string Name)> queries = new List<(SearchCondition, string)>();
+            LogManager.Info(nameof(NavisSearchHelper),
+                $"Search start: availableProperties={propertiesByName.Count}, models={document.Models.Count}.");
+            List<SearchCondition> queries = new List<SearchCondition>();
+            StringBuilder searchName = new StringBuilder();
             foreach (ConditionModel condition in conditions)
             {
                 int row = queries.Count + 1;
@@ -254,28 +293,48 @@ namespace ClashManager.Helpers
                     throw new InvalidOperationException($"Строка {row}: неверное значение для свойства «{property.DisplayName}».", ex);
                 }
 
-                queries.Add((SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value),
-                    $"{property.DisplayName} {comparison} {condition.ConditionValue}"));
+                LogManager.Info(nameof(NavisSearchHelper),
+                    $"Search condition #{row}: property='{property.Name}', type={property.Value.DataType}, "
+                    + $"comparison={comparison}, value='{condition.ConditionValue}' -> {value.DataType}.");
+                SearchCondition query = SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value);
+                if (value.IsDisplayString || value.IsIdentifierString)
+                {
+                    query = query.IgnoreStringValueCase();
+                }
+
+                bool startsGroup = queries.Count > 0 && condition.OrWithPrevious;
+                if (startsGroup)
+                {
+                    query = query.StartGroup();
+                }
+
+                queries.Add(query);
+                searchName.Append(queries.Count == 1 ? "" : startsGroup ? " ИЛИ " : " И ")
+                    .Append($"{property.DisplayName} {comparison} {condition.ConditionValue}");
             }
 
             HashSet<ModelItem> allMatches = new HashSet<ModelItem>();
             List<FolderItem> folders = new List<FolderItem>();
             try
             {
-                foreach (var query in queries)
+                using (Search search = new Search())
                 {
-                    using (Search search = new Search())
+                    search.PruneBelowMatch = false;
+                    foreach (SearchCondition query in queries)
                     {
-                        search.PruneBelowMatch = false;
-                        search.SearchConditions.Add(query.Condition);
-                        search.Selection.SelectAll();
-                        using (ModelItemCollection results = search.FindAll(document, true))
+                        search.SearchConditions.Add(query);
+                    }
+
+                    search.Selection.SelectAll();
+                    Stopwatch findTime = Stopwatch.StartNew();
+                    using (ModelItemCollection results = search.FindAll(document, true))
+                    {
+                        LogManager.Info(nameof(NavisSearchHelper),
+                            $"Search '{searchName}': matches={results.Count}, elapsedMs={findTime.ElapsedMilliseconds}.");
+                        if (results.Count > 0)
                         {
-                            if (results.Count > 0)
-                            {
-                                folders.Add(CreateSelectionSet(query.Name, results));
-                                allMatches.UnionWith(results);
-                            }
+                            folders.Add(CreateSelectionSet(searchName.ToString(), results));
+                            allMatches.UnionWith(results);
                         }
                     }
                 }
@@ -283,6 +342,8 @@ namespace ClashManager.Helpers
                 int previousSetCount = document.SelectionSets.Value.Count;
                 List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
                 List<ModelItem> visibleMatches = allMatches.Where(item => !item.IsHidden).ToList();
+                LogManager.Info(nameof(NavisSearchHelper),
+                    $"Search apply: folders={folders.Count}, totalMatches={allMatches.Count}, visibleToHide={visibleMatches.Count}.");
                 try
                 {
                     foreach (FolderItem folder in folders)
@@ -319,6 +380,74 @@ namespace ClashManager.Helpers
                     folder.Dispose();
                 }
             }
+        }
+
+
+        // Distinct values of one property across the model, for the value box suggestions.
+        // Only text, integer and boolean properties get suggestions: exact doubles and dates are not worth picking from a list.
+        internal static List<string> GetPropertyValues(Document document, DataProperty property, int maxValues)
+        {
+            HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
+            if (document == null || property?.Value == null || ToSuggestion(property.Value) == null)
+            {
+                return new List<string>();
+            }
+
+            Stopwatch time = Stopwatch.StartNew();
+            int scanned = 0;
+            using (Search search = new Search())
+            {
+                search.PruneBelowMatch = false;
+                search.Selection.SelectAll();
+                search.SearchConditions.Add(SearchCondition.HasPropertyByName(ElementCategoryName, property.Name));
+                using (ModelItemCollection items = search.FindAll(document, false))
+                {
+                    foreach (ModelItem item in items)
+                    {
+                        scanned++;
+                        string text = ToSuggestion(item.PropertyCategories.FindPropertyByName(ElementCategoryName, property.Name)?.Value);
+                        if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            List<string> result = values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
+            LogManager.Info(nameof(NavisSearchHelper),
+                $"Property values '{property.Name}': distinct={result.Count}, scanned={scanned}, capped={result.Count >= maxValues}, elapsedMs={time.ElapsedMilliseconds}.");
+            return result;
+        }
+
+
+        // Text as the value box expects it (bool.Parse / int.Parse / DisplayString), or null when the type has no suggestions.
+        private static string ToSuggestion(VariantData value)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+
+            if (value.IsDisplayString)
+            {
+                return value.ToDisplayString();
+            }
+
+            if (value.IsInt32)
+            {
+                return value.ToInt32().ToString(CultureInfo.CurrentCulture);
+            }
+
+            return value.IsBoolean ? value.ToBoolean().ToString() : null;
+        }
+
+
+        // Which of the model's values to offer while the user has typed `typed` (empty when nothing is typed yet).
+        // TODO(human): decide the matching rule: prefix vs contains, case, and how to order the result.
+        internal static List<string> FilterSuggestions(IReadOnlyList<string> all, string typed, int maxCount)
+        {
+            return all.Take(maxCount).ToList();
         }
 
 

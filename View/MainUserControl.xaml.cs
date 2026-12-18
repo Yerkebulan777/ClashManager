@@ -34,6 +34,11 @@ namespace ClashManager.View
         private readonly Dictionary<string, HashSet<ClashExportFormat>> exportedReportFormatsByTemplate =
             new Dictionary<string, HashSet<ClashExportFormat>>(StringComparer.OrdinalIgnoreCase);
         private bool searchPropertiesDirty = true;
+        private const int MaxValueSuggestions = 2000;
+        private const int MaxShownSuggestions = 200;
+        // Distinct model values per property; dropped whenever the model set changes.
+        private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        private bool updatingValueSuggestions;
         private bool conditionsLoaded;
         private Document modelListDocument;
         private NavisSearchHelper.PropertyScanSession propertyScanSession;
@@ -534,6 +539,7 @@ namespace ClashManager.View
             ModelItemCollectionView = new ListCollectionView(itemViewModelList);
             CancelSearchPropertiesLoad();
             searchPropertiesDirty = true;
+            valueSuggestionCache.Clear();
             PropertyDataCollection = new ObservableCollection<DataProperty>();
             if (SearchTab.IsSelected)
             {
@@ -609,12 +615,17 @@ namespace ClashManager.View
             EnsureConditionsLoaded();
             if (!searchPropertiesDirty || operations.IsBusy)
             {
+                LogManager.Info(nameof(MainUserControl),
+                    $"Search properties load skipped: dirty={searchPropertiesDirty}, busy={operations.IsBusy}, active={operations.Active}.");
                 return;
             }
 
             Document targetDocument = activeDocument;
             if (targetDocument == null || targetDocument.IsDisposed || targetDocument.IsClear || targetDocument.Models.Count == 0)
             {
+                LogManager.Info(nameof(MainUserControl),
+                    $"Search properties load: no usable document (null={targetDocument == null}, "
+                    + $"disposed={targetDocument?.IsDisposed}, clear={targetDocument?.IsClear}, models={targetDocument?.Models.Count}).");
                 CancelSearchPropertiesLoad();
                 PropertyDataCollection = new ObservableCollection<DataProperty>();
                 searchPropertiesDirty = false;
@@ -627,6 +638,7 @@ namespace ClashManager.View
             }
 
             int version = ++searchPropertiesLoadVersion;
+            LogManager.Info(nameof(MainUserControl), $"Search properties load started (version {version}).");
             IsLoadingSearchProperties = true;
             Dispatcher.BeginInvoke(
                 DispatcherPriority.Background,
@@ -638,17 +650,22 @@ namespace ClashManager.View
         {
             if (version != searchPropertiesLoadVersion || propertyScanSession == null)
             {
+                LogManager.Info(nameof(MainUserControl),
+                    $"Search properties load dropped: version {version} vs current {searchPropertiesLoadVersion}, session={(propertyScanSession == null ? "null" : "set")}.");
                 return;
             }
 
             if (operations.IsBusy || SearchTab?.IsSelected != true)
             {
+                LogManager.Info(nameof(MainUserControl),
+                    $"Search properties load paused: busy={operations.IsBusy}, active={operations.Active}, searchTabSelected={SearchTab?.IsSelected}.");
                 PauseSearchPropertiesLoad();
                 return;
             }
 
             if (!ReferenceEquals(targetDocument, activeDocument) || targetDocument.IsDisposed || targetDocument.IsClear)
             {
+                LogManager.Info(nameof(MainUserControl), "Search properties load canceled: active document changed or was disposed.");
                 CancelSearchPropertiesLoad();
                 return;
             }
@@ -664,6 +681,7 @@ namespace ClashManager.View
                 }
 
                 PropertyDataCollection = propertyScanSession.BuildResult();
+                LogManager.Info(nameof(MainUserControl), $"Search properties load completed: {PropertyDataCollection.Count} properties.");
                 CancelSearchPropertiesLoad();
                 searchPropertiesDirty = false;
             }
@@ -1202,6 +1220,11 @@ namespace ClashManager.View
             {
                 Conditions.Add(new ConditionModel());
             }
+            else
+            {
+                LogManager.Warn(nameof(MainUserControl),
+                    $"Add condition ignored: no properties loaded (dirty={searchPropertiesDirty}, loading={IsLoadingSearchProperties}).");
+            }
         }
 
 
@@ -1236,6 +1259,104 @@ namespace ClashManager.View
         }
 
 
+        private List<string> GetValueSuggestions(string propertyName)
+        {
+            if (string.IsNullOrEmpty(propertyName) || operations.IsBusy
+                || activeDocument == null || activeDocument.IsDisposed || activeDocument.IsClear)
+            {
+                return new List<string>();
+            }
+
+            if (!valueSuggestionCache.TryGetValue(propertyName, out List<string> values))
+            {
+                DataProperty property = PropertyDataCollection.FirstOrDefault(item => item.Name == propertyName);
+                Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+                try
+                {
+                    values = NavisSearchHelper.GetPropertyValues(activeDocument, property, MaxValueSuggestions);
+                }
+                catch (Exception ex)
+                {
+                    // Suggestions are a convenience: a failed scan must not block typing the value by hand.
+                    LogManager.Error(nameof(MainUserControl), $"Failed to load value suggestions for '{propertyName}'.", ex);
+                    values = new List<string>();
+                }
+                finally
+                {
+                    Mouse.OverrideCursor = null;
+                }
+
+                valueSuggestionCache[propertyName] = values;
+            }
+
+            return values;
+        }
+
+
+        // Fills the dropdown with the model values that match what is typed; ItemsSource swaps must not clobber the text.
+        private void ShowValueSuggestions(ComboBox comboBox, bool openDropDown)
+        {
+            if (!(comboBox.DataContext is ConditionModel condition))
+            {
+                return;
+            }
+
+            List<string> all = GetValueSuggestions(condition.SelectedDataPropertyName);
+            if (all.Count == 0)
+            {
+                return;
+            }
+
+            updatingValueSuggestions = true;
+            try
+            {
+                string text = comboBox.Text ?? string.Empty;
+                System.Windows.Controls.TextBox editor = comboBox.Template.FindName("PART_EditableTextBox", comboBox) as System.Windows.Controls.TextBox;
+                int caret = editor?.SelectionStart ?? text.Length;
+                List<string> shown = NavisSearchHelper.FilterSuggestions(all, text, MaxShownSuggestions);
+                comboBox.ItemsSource = shown;
+                comboBox.Text = text;
+                if (editor != null)
+                {
+                    editor.Select(Math.Min(caret, text.Length), 0);
+                }
+
+                if (openDropDown)
+                {
+                    comboBox.IsDropDownOpen = shown.Count > 0;
+                }
+            }
+            finally
+            {
+                updatingValueSuggestions = false;
+            }
+        }
+
+
+        private void SearchValueTextChanged(object sender, TextChangedEventArgs args)
+        {
+            // Only react to typing: programmatic text changes and picking a suggestion must not reopen the list.
+            if (updatingValueSuggestions
+                || !(sender is ComboBox comboBox)
+                || !comboBox.IsKeyboardFocusWithin
+                || (comboBox.SelectedItem is string picked && picked == comboBox.Text))
+            {
+                return;
+            }
+
+            ShowValueSuggestions(comboBox, true);
+        }
+
+
+        private void SearchValueDropDownOpened(object sender, EventArgs args)
+        {
+            if (!updatingValueSuggestions && sender is ComboBox comboBox)
+            {
+                ShowValueSuggestions(comboBox, false);
+            }
+        }
+
+
         private void RemoveCondition_Click(object sender, RoutedEventArgs args)
         {
             if (Conditions.Count > 0)
@@ -1250,18 +1371,24 @@ namespace ClashManager.View
         {
             if (activeDocument == null || Conditions.Count == 0 || operations.IsBusy)
             {
+                LogManager.Warn(nameof(MainUserControl),
+                    $"Search ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, busy={operations.IsBusy}, active={operations.Active}.");
                 return;
             }
 
             if (!operations.TryEnter(PaneOperation.Searching))
             {
+                LogManager.Warn(nameof(MainUserControl), "Search ignored: operation gate refused entry.");
                 return;
             }
 
             try
             {
+                LogManager.Info(nameof(MainUserControl), $"Search clicked: conditions={Conditions.Count}, propertiesBefore={PropertyDataCollection.Count}.");
                 CompleteSearchPropertiesSync();
+                LogManager.Info(nameof(MainUserControl), $"Search properties ready: {PropertyDataCollection.Count}.");
                 NavisSearchHelper.SearchByConditions(activeDocument, Conditions, PropertyDataCollection);
+                LogManager.Info(nameof(MainUserControl), "Search completed.");
             }
             catch (CanceledOperationException)
             {
@@ -1302,7 +1429,23 @@ namespace ClashManager.View
                     HashSet<string> available = new HashSet<string>(PropertyDataCollection.Select(property => property.Name));
                     skipped.AddRange(rows.Where(row => !available.Contains(row.SelectedDataPropertyName))
                         .Select(row => $"свойство «{row.SelectedDataPropertyName}» недоступно в текущей модели"));
-                    rows.RemoveAll(row => !available.Contains(row.SelectedDataPropertyName));
+                    // A dropped row must not glue its set to the previous one: its OR passes to the next kept row.
+                    bool carryOr = false;
+                    List<ConditionModel> usable = new List<ConditionModel>();
+                    foreach (ConditionModel row in rows)
+                    {
+                        if (!available.Contains(row.SelectedDataPropertyName))
+                        {
+                            carryOr |= row.OrWithPrevious;
+                            continue;
+                        }
+
+                        row.OrWithPrevious |= carryOr;
+                        carryOr = false;
+                        usable.Add(row);
+                    }
+
+                    rows = usable;
                     if (rows.Count == 0)
                     {
                         throw new InvalidOperationException("Нет подходящих условий поиска (selectionset)."

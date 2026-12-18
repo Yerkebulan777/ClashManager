@@ -56,6 +56,19 @@ namespace ClashManager.Models
         }
 
 
+        // Starts a new OR group: the row is alternative to the rows above it. Ignored on the first row.
+        private bool orWithPrevious;
+        public bool OrWithPrevious
+        {
+            get => orWithPrevious;
+            set
+            {
+                orWithPrevious = value;
+                OnPropertyChanged(nameof(OrWithPrevious));
+            }
+        }
+
+
         internal bool IsValidCondition()
         {
             return !string.IsNullOrEmpty(searchValue)

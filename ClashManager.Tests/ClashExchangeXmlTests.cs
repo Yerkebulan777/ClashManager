@@ -81,6 +81,25 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void FirstRowOfEachSet_StartsASet()
+        {
+            List<ExchangeSearchRow> rows = new List<ExchangeSearchRow>();
+            List<string> skipped = new List<string>();
+
+            Read(
+                new[]
+                {
+                    Set("Walls", Condition("A", "equals", "wstring", "x"), Condition("B", "equals", "wstring", "y")),
+                    Set("Doors", Condition("C", "equals", "wstring", "z"))
+                },
+                rows,
+                skipped);
+
+            Assert.Equal(new[] { true, false, true }, rows.Select(row => row.StartsSet).ToArray());
+        }
+
+
+        [Fact]
         public void LinearValues_AreScaledFromFileToDocumentUnits()
         {
             List<ExchangeSearchRow> rows = new List<ExchangeSearchRow>();

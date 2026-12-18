@@ -271,7 +271,7 @@
                                 Style="{StaticResource RequiresPropertiesButtonStyle}"
                                 Click="LoadConditionsXml_Click" />
                         <Button Content="Найти"
-                                ToolTip="Найти элементы, скрыть их и создать набор выбора"
+                                ToolTip="Найти элементы по условиям (И / ИЛИ), скрыть их и создать один набор выбора"
                                 IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
                                 Click="Search_Click" />
                         <TextBlock VerticalAlignment="Center"
@@ -292,8 +292,34 @@
                     </WrapPanel>
                     <DataGrid x:Name="ConditionDataGrid"
                               ItemsSource="{Binding Conditions}"
+                              AlternationCount="100000"
                               SelectionMode="Single">
                         <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="Auto">
+                                <DataGridTemplateColumn.Header>
+                                    <TextBlock Text="Связь"
+                                               ToolTip="Строки подряд объединяются по И: элемент должен подойти под все. Отметка «ИЛИ» начинает новую группу: подойдёт элемент, который удовлетворяет группе выше или этой." />
+                                </DataGridTemplateColumn.Header>
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
+                                        <CheckBox Content="ИЛИ"
+                                                  AutomationProperties.Name="ИЛИ с предыдущим условием"
+                                                  IsChecked="{Binding OrWithPrevious, UpdateSourceTrigger=PropertyChanged}"
+                                                  VerticalAlignment="Center"
+                                                  Margin="4,0">
+                                            <CheckBox.Style>
+                                                <Style TargetType="CheckBox">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="0">
+                                                            <Setter Property="Visibility" Value="Hidden" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </CheckBox.Style>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Свойство" Width="1.4*" MinWidth="120">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
@@ -319,8 +345,13 @@
                             <DataGridTemplateColumn Header="Значение" Width="*" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
-                                        <TextBox AutomationProperties.Name="Значение"
-                                                 Text="{Binding ConditionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        <ComboBox AutomationProperties.Name="Значение"
+                                                  IsEditable="True"
+                                                  IsTextSearchEnabled="False"
+                                                  StaysOpenOnEdit="True"
+                                                  Text="{Binding ConditionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  TextBoxBase.TextChanged="SearchValueTextChanged"
+                                                  DropDownOpened="SearchValueDropDownOpened" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

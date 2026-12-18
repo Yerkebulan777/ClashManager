@@ -54,7 +54,7 @@ namespace ClashManager.Helpers
 
 
         /// <summary>Reads search-tab rows from the &lt;selectionset&gt; conditions of an exchange XML.</summary>
-        // shortcut: only plain value comparisons on the Revit element category become rows; negated and grouped conditions are skipped.
+        // shortcut: only plain value comparisons on the Revit element category become rows; negated conditions are skipped; sets and StartGroup conditions become OR rows.
         public static List<ConditionModel> ReadSearchConditions(Units documentUnits, string xmlPath, List<string> skipped)
         {
             XElement root = XDocument.Load(xmlPath).Root ?? throw new InvalidOperationException("Пустой XML-файл.");
@@ -65,7 +65,7 @@ namespace ClashManager.Helpers
                 root.Descendants("selectionset"),
                 fileToDocument,
                 NavisSearchHelper.ElementCategoryName,
-                IsGrouped,
+                IsNegated,
                 exchangeRows,
                 skipped);
 
@@ -74,7 +74,9 @@ namespace ClashManager.Helpers
                 {
                     SelectedDataPropertyName = row.Property,
                     SearchConditionComparison = ToSearchComparison(row.Comparison),
-                    ConditionValue = row.GridValue
+                    ConditionValue = row.GridValue,
+                    // A set (or a StartGroup condition inside it) is an alternative to the rows before it.
+                    OrWithPrevious = row.StartsSet || ((SearchConditionOptions)row.Flags).HasFlag(SearchConditionOptions.StartGroup)
                 })
                 .ToList();
         }
@@ -395,10 +397,9 @@ namespace ClashManager.Helpers
         }
 
 
-        private static bool IsGrouped(int flags)
+        private static bool IsNegated(int flags)
         {
-            SearchConditionOptions options = (SearchConditionOptions)flags;
-            return options.HasFlag(SearchConditionOptions.NegateCondition) || options.HasFlag(SearchConditionOptions.StartGroup);
+            return ((SearchConditionOptions)flags).HasFlag(SearchConditionOptions.NegateCondition);
         }
 
 
