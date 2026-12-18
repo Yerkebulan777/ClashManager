@@ -329,26 +329,13 @@ namespace ClashManager.Helpers
         }
 
 
-        // Three-argument form avoids the params array on the per-element paths.
+        // Fixed arity, not params: this runs per element and a params array would be allocated on every call.
         internal static string FirstNonEmpty(string first, string second, string third)
         {
             return !string.IsNullOrEmpty(first) ? first
                 : !string.IsNullOrEmpty(second) ? second
                 : !string.IsNullOrEmpty(third) ? third
                 : null;
-        }
-
-        internal static string FirstNonEmpty(params string[] values)
-        {
-            foreach (string value in values)
-            {
-                if (!string.IsNullOrEmpty(value))
-                {
-                    return value;
-                }
-            }
-
-            return null;
         }
     }
 }

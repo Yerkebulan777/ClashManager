@@ -700,6 +700,19 @@ namespace ClashManager.Tests
             Assert.Equal(expected, key.Label);
             Assert.Equal(expected == system ? "system|" + side.ModelDiscipline + "|" + system : file + "|42", key.Id);
         }
+
+
+        [Theory]
+        [InlineData("a", "b", "c", "a")]
+        [InlineData(null, "b", "c", "b")]
+        [InlineData("", "b", "c", "b")]
+        [InlineData(null, "", "c", "c")]
+        [InlineData(null, "b", null, "b")]
+        [InlineData(null, "", null, null)]
+        public void FirstNonEmpty_ReturnsFirstValueThatIsNotNullOrEmpty(string first, string second, string third, string expected)
+        {
+            Assert.Equal(expected, ClashGroupingRules.FirstNonEmpty(first, second, third));
+        }
     }
 
 

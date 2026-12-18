@@ -489,7 +489,8 @@ namespace ClashManager.Helpers
                 Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
                 Category = ClashGroupingRules.FirstNonEmpty(
                     FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
-                    element.ClassDisplayName),
+                    element.ClassDisplayName,
+                    null),
                 System = readSystem && ClashGroupingSide.UsesSystem(discipline) ? FindSystem(element) : null,
                 ModelDiscipline = discipline
             };
