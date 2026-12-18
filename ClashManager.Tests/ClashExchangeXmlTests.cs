@@ -49,9 +49,11 @@ namespace ClashManager.Tests
             IEnumerable<XElement> sets,
             List<ExchangeSearchRow> rows,
             List<string> skipped,
-            double fileToDocument = 1.0)
+            double fileToDocument = 1.0,
+            Func<string, bool> isAvailable = null)
         {
-            ClashExchangeXml.ReadGridRows(sets, fileToDocument, ElementCategory, flags => (flags & 1) != 0, rows, skipped);
+            ClashExchangeXml.ReadGridRows(
+                sets, fileToDocument, ElementCategory, flags => (flags & 1) != 0, flags => (flags & 2) != 0, isAvailable ?? (name => true), rows, skipped);
         }
 
 
@@ -81,7 +83,7 @@ namespace ClashManager.Tests
 
 
         [Fact]
-        public void FirstRowOfEachSet_StartsASet()
+        public void FirstRowOfEachSet_StartsAGroup()
         {
             List<ExchangeSearchRow> rows = new List<ExchangeSearchRow>();
             List<string> skipped = new List<string>();
@@ -95,7 +97,43 @@ namespace ClashManager.Tests
                 rows,
                 skipped);
 
-            Assert.Equal(new[] { true, false, true }, rows.Select(row => row.StartsSet).ToArray());
+            Assert.Equal(new[] { true, false, true }, rows.Select(row => row.StartsGroup).ToArray());
+        }
+
+
+        [Fact]
+        public void StartGroupCondition_StartsAGroupInsideItsSet()
+        {
+            List<ExchangeSearchRow> rows = new List<ExchangeSearchRow>();
+            List<string> skipped = new List<string>();
+
+            Read(
+                new[] { Set("Walls", Condition("A", "equals", "wstring", "x"), Condition("B", "equals", "wstring", "y", flags: "2")) },
+                rows,
+                skipped);
+
+            Assert.Equal(new[] { true, true }, rows.Select(row => row.StartsGroup).ToArray());
+        }
+
+
+        [Fact]
+        public void SetWithUnavailableProperty_IsSkippedWhole()
+        {
+            List<ExchangeSearchRow> rows = new List<ExchangeSearchRow>();
+            List<string> skipped = new List<string>();
+
+            Read(
+                new[]
+                {
+                    Set("Walls", Condition("A", "equals", "wstring", "x"), Condition("Missing", "equals", "wstring", "y")),
+                    Set("Doors", Condition("C", "equals", "wstring", "z"))
+                },
+                rows,
+                skipped,
+                isAvailable: name => name != "Missing");
+
+            Assert.Equal(new[] { "C" }, rows.Select(row => row.Property).ToArray());
+            Assert.Contains("свойство «Missing» недоступно", Assert.Single(skipped));
         }
 
 

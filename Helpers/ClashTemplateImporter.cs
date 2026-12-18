@@ -55,7 +55,7 @@ namespace ClashManager.Helpers
 
         /// <summary>Reads search-tab rows from the &lt;selectionset&gt; conditions of an exchange XML.</summary>
         // shortcut: only plain value comparisons on the Revit element category become rows; negated conditions are skipped; sets and StartGroup conditions become OR rows.
-        public static List<ConditionModel> ReadSearchConditions(Units documentUnits, string xmlPath, List<string> skipped)
+        public static List<ConditionModel> ReadSearchConditions(Units documentUnits, string xmlPath, ISet<string> availableProperties, List<string> skipped)
         {
             XElement root = XDocument.Load(xmlPath).Root ?? throw new InvalidOperationException("Пустой XML-файл.");
             double fileToDocument = UnitConversion.ScaleFactor(ParseUnits((string)root.Attribute("units")), documentUnits);
@@ -66,6 +66,8 @@ namespace ClashManager.Helpers
                 fileToDocument,
                 NavisSearchHelper.ElementCategoryName,
                 IsNegated,
+                IsGroupStart,
+                availableProperties.Contains,
                 exchangeRows,
                 skipped);
 
@@ -75,8 +77,7 @@ namespace ClashManager.Helpers
                     SelectedDataPropertyName = row.Property,
                     SearchConditionComparison = ToSearchComparison(row.Comparison),
                     ConditionValue = row.GridValue,
-                    // A set (or a StartGroup condition inside it) is an alternative to the rows before it.
-                    OrWithPrevious = row.StartsSet || ((SearchConditionOptions)row.Flags).HasFlag(SearchConditionOptions.StartGroup)
+                    OrWithPrevious = row.StartsGroup
                 })
                 .ToList();
         }
@@ -400,6 +401,12 @@ namespace ClashManager.Helpers
         private static bool IsNegated(int flags)
         {
             return ((SearchConditionOptions)flags).HasFlag(SearchConditionOptions.NegateCondition);
+        }
+
+
+        private static bool IsGroupStart(int flags)
+        {
+            return ((SearchConditionOptions)flags).HasFlag(SearchConditionOptions.StartGroup);
         }
 
 

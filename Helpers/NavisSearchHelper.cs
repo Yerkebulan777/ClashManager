@@ -49,10 +49,6 @@ namespace ClashManager.Helpers
             private readonly Stack<ModelItem> pendingContainers = new Stack<ModelItem>();
             private readonly Dictionary<string, DataProperty> properties = new Dictionary<string, DataProperty>(StringComparer.Ordinal);
             private ContainerFrame activeFrame;
-            private readonly Stopwatch totalTime = Stopwatch.StartNew();
-            private int itemsVisited;
-            private int categoryHits;
-            private readonly HashSet<string> unsupportedProperties = new HashSet<string>(StringComparer.Ordinal);
 
             public PropertyScanSession(Document document)
             {
@@ -62,7 +58,6 @@ namespace ClashManager.Helpers
                     return;
                 }
 
-                LogManager.Info(nameof(NavisSearchHelper), $"Property scan start: models={document.Models.Count}, category='{ElementCategoryName}'.");
                 for (int i = document.Models.Count - 1; i >= 0; i--)
                 {
                     ModelItem root = document.Models[i].RootItem;
@@ -75,12 +70,10 @@ namespace ClashManager.Helpers
                     PropertyCategory rootCategory = root.PropertyCategories.FindCategoryByName(ElementCategoryName);
                     if (rootCategory != null)
                     {
-                        LogManager.Info(nameof(NavisSearchHelper), $"Property scan: model #{i} '{root.DisplayName}' root has the category itself.");
                         CollectProperties(rootCategory);
                     }
                     else if (root.Children.First != null)
                     {
-                        LogManager.Info(nameof(NavisSearchHelper), $"Property scan: model #{i} '{root.DisplayName}' queued for traversal.");
                         pendingContainers.Push(root);
                     }
                     else
@@ -123,10 +116,7 @@ namespace ClashManager.Helpers
                 bool finished = activeFrame == null && pendingContainers.Count == 0;
                 if (finished)
                 {
-                    LogManager.Info(nameof(NavisSearchHelper),
-                        $"Property scan finished: properties={properties.Count}, itemsVisited={itemsVisited}, "
-                        + $"itemsWithCategory={categoryHits}, unsupportedValueProperties={unsupportedProperties.Count}, "
-                        + $"elapsedMs={totalTime.ElapsedMilliseconds}.");
+                    LogManager.Info(nameof(NavisSearchHelper), $"Property scan finished: properties={properties.Count}.");
                 }
 
                 return finished;
@@ -159,11 +149,9 @@ namespace ClashManager.Helpers
                     return true;
                 }
 
-                itemsVisited++;
                 PropertyCategory category = child.PropertyCategories.FindCategoryByName(ElementCategoryName);
                 if (category != null)
                 {
-                    categoryHits++;
                     activeFrame.MatchedInspected++;
                     string displayName = child.DisplayName ?? string.Empty;
 
@@ -231,18 +219,9 @@ namespace ClashManager.Helpers
             {
                 foreach (DataProperty property in category.Properties)
                 {
-                    if (properties.ContainsKey(property.Name))
-                    {
-                        continue;
-                    }
-
-                    if (SupportsComparison(property.Value))
+                    if (!properties.ContainsKey(property.Name) && SupportsComparison(property.Value))
                     {
                         properties.Add(property.Name, property);
-                    }
-                    else
-                    {
-                        unsupportedProperties.Add(property.Name);
                     }
                 }
             }
@@ -260,98 +239,84 @@ namespace ClashManager.Helpers
             IEnumerable<DataProperty> properties)
         {
             Dictionary<string, DataProperty> propertiesByName = properties.ToDictionary(property => property.Name);
-            LogManager.Info(nameof(NavisSearchHelper),
-                $"Search start: availableProperties={propertiesByName.Count}, models={document.Models.Count}.");
-            List<SearchCondition> queries = new List<SearchCondition>();
             StringBuilder searchName = new StringBuilder();
-            foreach (ConditionModel condition in conditions)
+            using (Search search = new Search())
             {
-                int row = queries.Count + 1;
-                if (!condition.IsValidCondition())
+                search.PruneBelowMatch = false;
+                search.Selection.SelectAll();
+                int row = 0;
+                foreach (ConditionModel condition in conditions)
                 {
-                    throw new InvalidOperationException($"Строка {row}: заполните свойство, сравнение и значение.");
+                    row++;
+                    if (!condition.IsValidCondition())
+                    {
+                        throw new InvalidOperationException($"Строка {row}: заполните свойство, сравнение и значение.");
+                    }
+
+                    if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out DataProperty property))
+                    {
+                        throw new InvalidOperationException($"Строка {row}: свойство недоступно в текущем документе.");
+                    }
+
+                    SearchConditionComparison comparison = condition.SearchConditionComparison;
+                    if (!GetComparisons(property.Value).Contains(comparison))
+                    {
+                        throw new InvalidOperationException($"Строка {row}: сравнение недоступно для этого свойства.");
+                    }
+
+                    VariantData value;
+                    try
+                    {
+                        value = GetVariantData(property.Value.DataType, condition.ConditionValue);
+                    }
+                    catch (Exception ex) when (ex is FormatException || ex is OverflowException)
+                    {
+                        throw new InvalidOperationException($"Строка {row}: неверное значение для свойства «{property.DisplayName}».", ex);
+                    }
+
+                    SearchCondition query = SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value);
+                    if (value.IsDisplayString || value.IsIdentifierString)
+                    {
+                        query = query.IgnoreStringValueCase();
+                    }
+
+                    bool startsGroup = row > 1 && condition.OrWithPrevious;
+                    if (startsGroup)
+                    {
+                        query = query.StartGroup();
+                    }
+
+                    search.SearchConditions.Add(query);
+                    searchName.Append(row == 1 ? "" : startsGroup ? " ИЛИ " : " И ")
+                        .Append($"{property.DisplayName} {comparison} {condition.ConditionValue}");
                 }
 
-                if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out DataProperty property))
+                Stopwatch findTime = Stopwatch.StartNew();
+                using (ModelItemCollection results = search.FindAll(document, true))
                 {
-                    throw new InvalidOperationException($"Строка {row}: свойство недоступно в текущем документе.");
+                    LogManager.Info(nameof(NavisSearchHelper),
+                        $"Search '{searchName}': matches={results.Count}, elapsedMs={findTime.ElapsedMilliseconds}.");
+                    if (results.Count > 0)
+                    {
+                        ApplySearchResults(document, searchName.ToString(), results);
+                    }
                 }
-
-                SearchConditionComparison comparison = condition.SearchConditionComparison;
-                if (!GetComparisons(property.Value).Contains(comparison))
-                {
-                    throw new InvalidOperationException($"Строка {row}: сравнение недоступно для этого свойства.");
-                }
-
-                VariantData value;
-                try
-                {
-                    value = GetVariantData(property.Value.DataType, condition.ConditionValue);
-                }
-                catch (Exception ex) when (ex is FormatException || ex is OverflowException)
-                {
-                    throw new InvalidOperationException($"Строка {row}: неверное значение для свойства «{property.DisplayName}».", ex);
-                }
-
-                LogManager.Info(nameof(NavisSearchHelper),
-                    $"Search condition #{row}: property='{property.Name}', type={property.Value.DataType}, "
-                    + $"comparison={comparison}, value='{condition.ConditionValue}' -> {value.DataType}.");
-                SearchCondition query = SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value);
-                if (value.IsDisplayString || value.IsIdentifierString)
-                {
-                    query = query.IgnoreStringValueCase();
-                }
-
-                bool startsGroup = queries.Count > 0 && condition.OrWithPrevious;
-                if (startsGroup)
-                {
-                    query = query.StartGroup();
-                }
-
-                queries.Add(query);
-                searchName.Append(queries.Count == 1 ? "" : startsGroup ? " ИЛИ " : " И ")
-                    .Append($"{property.DisplayName} {comparison} {condition.ConditionValue}");
             }
+        }
 
-            HashSet<ModelItem> allMatches = new HashSet<ModelItem>();
-            List<FolderItem> folders = new List<FolderItem>();
-            try
+
+        // Saves the matches as a selection set, selects them and hides them; undoes all of it if any step fails.
+        private static void ApplySearchResults(Document document, string name, ModelItemCollection results)
+        {
+            using (FolderItem folder = CreateSelectionSet(name, results))
             {
-                using (Search search = new Search())
-                {
-                    search.PruneBelowMatch = false;
-                    foreach (SearchCondition query in queries)
-                    {
-                        search.SearchConditions.Add(query);
-                    }
-
-                    search.Selection.SelectAll();
-                    Stopwatch findTime = Stopwatch.StartNew();
-                    using (ModelItemCollection results = search.FindAll(document, true))
-                    {
-                        LogManager.Info(nameof(NavisSearchHelper),
-                            $"Search '{searchName}': matches={results.Count}, elapsedMs={findTime.ElapsedMilliseconds}.");
-                        if (results.Count > 0)
-                        {
-                            folders.Add(CreateSelectionSet(searchName.ToString(), results));
-                            allMatches.UnionWith(results);
-                        }
-                    }
-                }
-
                 int previousSetCount = document.SelectionSets.Value.Count;
                 List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
-                List<ModelItem> visibleMatches = allMatches.Where(item => !item.IsHidden).ToList();
-                LogManager.Info(nameof(NavisSearchHelper),
-                    $"Search apply: folders={folders.Count}, totalMatches={allMatches.Count}, visibleToHide={visibleMatches.Count}.");
+                List<ModelItem> visibleMatches = results.Where(item => !item.IsHidden).ToList();
                 try
                 {
-                    foreach (FolderItem folder in folders)
-                    {
-                        document.SelectionSets.AddCopy(folder);
-                    }
-
-                    document.CurrentSelection.CopyFrom(allMatches);
+                    document.SelectionSets.AddCopy(folder);
+                    document.CurrentSelection.CopyFrom(results);
                     if (visibleMatches.Count > 0)
                     {
                         document.Models.SetHidden(visibleMatches, true);
@@ -373,13 +338,6 @@ namespace ClashManager.Helpers
                     throw;
                 }
             }
-            finally
-            {
-                foreach (FolderItem folder in folders)
-                {
-                    folder.Dispose();
-                }
-            }
         }
 
 
@@ -388,9 +346,14 @@ namespace ClashManager.Helpers
         internal static List<string> GetPropertyValues(Document document, DataProperty property, int maxValues)
         {
             HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
-            if (document == null || property?.Value == null || ToSuggestion(property.Value) == null)
+            if (document == null || ToSuggestion(property?.Value) == null)
             {
                 return new List<string>();
+            }
+
+            if (property.Value.IsBoolean)
+            {
+                maxValues = 2;
             }
 
             Stopwatch time = Stopwatch.StartNew();

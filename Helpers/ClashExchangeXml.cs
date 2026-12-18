@@ -67,9 +67,9 @@ namespace ClashManager.Helpers
         public string Property { get; set; }
         public ExchangeComparison Comparison { get; set; }
         public string GridValue { get; set; }
-        public int Flags { get; set; }
-        // First row of its <selectionset>: sets are alternatives to each other, rows inside a set must all match.
-        public bool StartsSet { get; set; }
+        // Alternative to the rows before it: first row of its <selectionset> (sets are alternatives, rows inside a set must all match)
+        // or a condition with the StartGroup flag.
+        public bool StartsGroup { get; set; }
     }
 
 
@@ -177,6 +177,8 @@ namespace ClashManager.Helpers
             double fileToDocument,
             string elementCategoryName,
             Func<int, bool> isUnsupportedFlags,
+            Func<int, bool> startsGroup,
+            Func<string, bool> isPropertyAvailable,
             List<ExchangeSearchRow> rows,
             List<string> skipped)
         {
@@ -195,18 +197,23 @@ namespace ClashManager.Helpers
                             throw new InvalidOperationException($"условие «{condition.Property ?? "?"}» не поддерживается вкладкой поиска");
                         }
 
+                        if (!isPropertyAvailable(condition.Property))
+                        {
+                            throw new InvalidOperationException($"свойство «{condition.Property}» недоступно в текущей модели");
+                        }
+
                         setRows.Add(new ExchangeSearchRow
                         {
                             Property = condition.Property,
                             Comparison = ParseComparison(condition.Test, setName),
                             GridValue = ToGridValue(condition, fileToDocument, setName),
-                            Flags = condition.Flags
+                            StartsGroup = startsGroup(condition.Flags)
                         });
                     }
 
                     if (setRows.Count > 0)
                     {
-                        setRows[0].StartsSet = true;
+                        setRows[0].StartsGroup = true;
                     }
 
                     rows.AddRange(setRows);
