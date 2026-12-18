@@ -124,19 +124,9 @@ namespace ClashManager.Helpers
 
             public ObservableCollection<DataProperty> BuildResult()
             {
-                List<DataProperty> sorted = properties.Values
+                return new ObservableCollection<DataProperty>(properties.Values
                     .OrderBy(property => property.DisplayName, StringComparer.CurrentCulture)
-                    .ThenBy(property => property.Name, StringComparer.CurrentCulture)
-                    .ToList();
-
-                // The property list shows only DisplayName: log the names that several properties share.
-                foreach (IGrouping<string, DataProperty> group in sorted.GroupBy(property => property.DisplayName).Where(group => group.Count() > 1).Take(30))
-                {
-                    LogManager.Info(nameof(NavisSearchHelper),
-                        $"Same display name '{group.Key}': {string.Join(", ", group.Select(property => property.Name))}.");
-                }
-
-                return new ObservableCollection<DataProperty>(sorted);
+                    .ThenBy(property => property.Name, StringComparer.CurrentCulture));
             }
 
             public void Dispose()
@@ -246,9 +236,8 @@ namespace ClashManager.Helpers
 
         // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
         public static void SearchByConditions(Document document, IEnumerable<ConditionModel> conditions,
-            IEnumerable<DataProperty> properties)
+            Dictionary<string, DataProperty> propertiesByName)
         {
-            Dictionary<string, DataProperty> propertiesByName = properties.ToDictionary(property => property.Name);
             StringBuilder searchName = new StringBuilder();
             using (Search search = new Search())
             {
@@ -258,38 +247,12 @@ namespace ClashManager.Helpers
                 foreach (ConditionModel condition in conditions)
                 {
                     row++;
-                    if (!condition.IsValidCondition())
+                    if (!TryBuildCondition(condition, propertiesByName, out SearchCondition query, out DataProperty property, out string error))
                     {
-                        throw new InvalidOperationException($"Строка {row}: заполните свойство, сравнение и значение.");
-                    }
-
-                    if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out DataProperty property))
-                    {
-                        throw new InvalidOperationException($"Строка {row}: свойство недоступно в текущем документе.");
+                        throw new InvalidOperationException($"Строка {row}: {error}");
                     }
 
                     SearchConditionComparison comparison = condition.SearchConditionComparison;
-                    if (!GetComparisons(property.Value).Contains(comparison))
-                    {
-                        throw new InvalidOperationException($"Строка {row}: сравнение недоступно для этого свойства.");
-                    }
-
-                    VariantData value;
-                    try
-                    {
-                        value = GetVariantData(property.Value.DataType, condition.ConditionValue);
-                    }
-                    catch (Exception ex) when (ex is FormatException || ex is OverflowException)
-                    {
-                        throw new InvalidOperationException($"Строка {row}: неверное значение для свойства «{property.DisplayName}».", ex);
-                    }
-
-                    SearchCondition query = SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value);
-                    if (value.IsDisplayString || value.IsIdentifierString)
-                    {
-                        query = query.IgnoreStringValueCase();
-                    }
-
                     bool startsGroup = row > 1 && condition.OrWithPrevious;
                     if (startsGroup)
                     {
@@ -312,6 +275,81 @@ namespace ClashManager.Helpers
                     }
                 }
             }
+        }
+
+
+        // False with the reason (a fragment: callers add the row) when the row cannot be searched.
+        private static bool TryBuildCondition(ConditionModel condition, Dictionary<string, DataProperty> propertiesByName,
+            out SearchCondition query, out DataProperty property, out string error)
+        {
+            query = null;
+            property = null;
+            error = null;
+            if (!condition.IsValidCondition())
+            {
+                error = "заполните свойство, сравнение и значение.";
+                return false;
+            }
+
+            if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out property))
+            {
+                error = "свойство недоступно в текущем документе.";
+                return false;
+            }
+
+            SearchConditionComparison comparison = condition.SearchConditionComparison;
+            if (!GetComparisons(property.Value).Contains(comparison))
+            {
+                error = "сравнение недоступно для этого свойства.";
+                return false;
+            }
+
+            VariantData value;
+            try
+            {
+                value = GetVariantData(property.Value.DataType, condition.ConditionValue);
+            }
+            catch (Exception ex) when (ex is FormatException || ex is OverflowException)
+            {
+                error = $"неверное значение для свойства «{property.DisplayName}».";
+                return false;
+            }
+
+            query = SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value);
+            if (value.IsDisplayString || value.IsIdentifierString)
+            {
+                query = query.IgnoreStringValueCase();
+            }
+
+            return true;
+        }
+
+
+        // The other filled rows of `target`'s AND group: a row with OrWithPrevious starts a new group, rows of other groups are alternatives to it.
+        internal static List<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
+        {
+            int first = conditions.IndexOf(target);
+            int last = first;
+            while (first > 0 && !conditions[first].OrWithPrevious)
+            {
+                first--;
+            }
+
+            while (last + 1 < conditions.Count && !conditions[last + 1].OrWithPrevious)
+            {
+                last++;
+            }
+
+            return conditions.Skip(first).Take(last - first + 1).Where(row => row != target && row.IsValidCondition()).ToList();
+        }
+
+
+        // Property display names shared by several properties (the same Revit parameter in different parameter groups, for example).
+        internal static HashSet<string> GetAmbiguousDisplayNames(IEnumerable<DataProperty> properties)
+        {
+            return new HashSet<string>(properties.GroupBy(property => property.DisplayName)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key), StringComparer.Ordinal);
         }
 
 
@@ -362,23 +400,34 @@ namespace ClashManager.Helpers
         // Time-sliced like PropertyScanSession: Step(budgetMs) runs on the dispatcher so the UI stays responsive.
         internal sealed class ValueScanSession : IDisposable
         {
-            private readonly string propertyName;
+            public string PropertyName { get; }
             private readonly int maxValues;
             private readonly HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
             private readonly Search search;
             private readonly IEnumerator<ModelItem> items;
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
 
-            public ValueScanSession(Document document, DataProperty property, int maxValues)
+            // `filters` are the rows above the value box: only items that pass them are scanned. Rows that cannot be built are skipped.
+            public ValueScanSession(Document document, DataProperty property, int maxValues,
+                IEnumerable<ConditionModel> filters, Dictionary<string, DataProperty> propertiesByName)
             {
-                propertyName = property.Name;
+                PropertyName = property.Name;
                 // A boolean has two values at most: stop as soon as both are seen.
                 this.maxValues = property.Value.IsBoolean ? 2 : maxValues;
                 search = new Search { PruneBelowMatch = false };
                 try
                 {
                     search.Selection.SelectAll();
-                    search.SearchConditions.Add(SearchCondition.HasPropertyByName(ElementCategoryName, propertyName));
+                    foreach (ConditionModel filter in filters)
+                    {
+                        // A half-typed row does not narrow the suggestions.
+                        if (TryBuildCondition(filter, propertiesByName, out SearchCondition query, out _, out _))
+                        {
+                            search.SearchConditions.Add(query);
+                        }
+                    }
+
+                    search.SearchConditions.Add(SearchCondition.HasPropertyByName(ElementCategoryName, PropertyName));
                     items = search.FindIncremental(document, false).GetEnumerator();
                 }
                 catch
@@ -395,7 +444,7 @@ namespace ClashManager.Helpers
                 int itemsChecked = 0;
                 while (items.MoveNext())
                 {
-                    string text = ToSuggestion(items.Current.PropertyCategories.FindPropertyByName(ElementCategoryName, propertyName)?.Value);
+                    string text = ToSuggestion(items.Current.PropertyCategories.FindPropertyByName(ElementCategoryName, PropertyName)?.Value);
                     if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
                     {
                         return true;
@@ -412,11 +461,9 @@ namespace ClashManager.Helpers
 
             public List<string> BuildResult()
             {
-                List<string> sorted = values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
                 LogManager.Info(nameof(NavisSearchHelper),
-                    $"Property values '{propertyName}': distinct={sorted.Count}, capped={sorted.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}, "
-                    + $"first=[{string.Join(" | ", sorted.Take(10))}].");
-                return sorted;
+                    $"Property values '{PropertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}.");
+                return values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
             }
 
             public void Dispose()

@@ -35,13 +35,14 @@ namespace ClashManager.View
             new Dictionary<string, HashSet<ClashExportFormat>>(StringComparer.OrdinalIgnoreCase);
         private bool searchPropertiesDirty = true;
         private const int MaxValueSuggestions = 2000;
+        private const int MaxCachedValueLists = 200;
         private const int MaxShownSuggestions = 200;
         // Distinct model values per property; dropped whenever the model set changes.
         private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private bool updatingValueSuggestions;
         // At most one value scan runs; the boxes that asked for its property are filled when it finishes.
         private NavisSearchHelper.ValueScanSession valueScan;
-        private string valueScanProperty;
+        private string valueScanKey;
         private readonly HashSet<ComboBox> valueScanWaiters = new HashSet<ComboBox>();
         private bool conditionsLoaded;
         private Document modelListDocument;
@@ -56,6 +57,7 @@ namespace ClashManager.View
         public MainUserControl()
         {
             InitializeComponent();
+            propertyLabels = (PropertyLabelConverter)Resources["PropertyLabelConverter"];
             DataContext = this;
             ReloadXmlTemplates();
             Loaded += OnLoaded;
@@ -299,6 +301,8 @@ namespace ClashManager.View
         }
 
 
+        private Dictionary<string, DataProperty> propertiesByName = new Dictionary<string, DataProperty>();
+        private PropertyLabelConverter propertyLabels;
         private ObservableCollection<DataProperty> propertyDataCollection = new ObservableCollection<DataProperty>();
         public ObservableCollection<DataProperty> PropertyDataCollection
         {
@@ -308,6 +312,8 @@ namespace ClashManager.View
                 if (propertyDataCollection != value)
                 {
                     propertyDataCollection = value;
+                    propertiesByName = value.ToDictionary(item => item.Name);
+                    propertyLabels.AmbiguousDisplayNames = NavisSearchHelper.GetAmbiguousDisplayNames(value);
                     OnPropertyChanged(nameof(PropertyDataCollection));
                     LogManager.Debug(nameof(MainUserControl), $"PropertyDataCollection count: {propertyDataCollection.Count}");
                 }
@@ -1256,28 +1262,39 @@ namespace ClashManager.View
         }
 
 
-        // The cached values, or null while they are being scanned (the box is filled when the scan finishes).
-        private List<string> GetValueSuggestions(ComboBox waiter, string propertyName)
+        // Values depend on the other rows ANDed with this one, so the cache key carries them.
+        private static string GetSuggestionKey(ConditionModel condition, List<ConditionModel> filters)
         {
+            return condition.SelectedDataPropertyName + string.Concat(filters.Select(filter =>
+                $"\u001f{filter.SelectedDataPropertyName}\u001e{filter.SearchConditionComparison}\u001e{filter.ConditionValue}"));
+        }
+
+
+        // The cached values, or null while they are being scanned (the box is filled when the scan finishes).
+        private List<string> GetValueSuggestions(ComboBox waiter, ConditionModel condition)
+        {
+            string propertyName = condition.SelectedDataPropertyName;
             if (string.IsNullOrEmpty(propertyName) || operations.IsBusy
                 || activeDocument == null || activeDocument.IsDisposed || activeDocument.IsClear)
             {
                 return new List<string>();
             }
 
-            if (valueSuggestionCache.TryGetValue(propertyName, out List<string> values))
+            List<ConditionModel> filters = NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
+            string key = GetSuggestionKey(condition, filters);
+            if (valueSuggestionCache.TryGetValue(key, out List<string> values))
             {
                 return values;
             }
 
-            if (valueScan != null && valueScanProperty == propertyName)
+            if (valueScan != null && valueScanKey == key)
             {
                 valueScanWaiters.Add(waiter);
                 return null;
             }
 
             // The property scan may not have reached the property yet: nothing to cache then.
-            DataProperty property = PropertyDataCollection.FirstOrDefault(item => item.Name == propertyName);
+            propertiesByName.TryGetValue(propertyName, out DataProperty property);
             if (!NavisSearchHelper.SupportsSuggestions(property))
             {
                 return new List<string>();
@@ -1286,7 +1303,7 @@ namespace ClashManager.View
             CancelValueScan();
             try
             {
-                valueScan = new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions);
+                valueScan = new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions, filters, propertiesByName);
             }
             catch (Exception ex)
             {
@@ -1295,7 +1312,7 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            valueScanProperty = propertyName;
+            valueScanKey = key;
             valueScanWaiters.Add(waiter);
             NavisSearchHelper.ValueScanSession session = valueScan;
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ContinueValueScan(session)));
@@ -1324,13 +1341,19 @@ namespace ClashManager.View
                     return;
                 }
 
-                string propertyName = valueScanProperty;
+                string key = valueScanKey;
                 List<ComboBox> waiters = valueScanWaiters.ToList();
-                valueSuggestionCache[propertyName] = session.BuildResult();
+                if (valueSuggestionCache.Count >= MaxCachedValueLists)
+                {
+                    valueSuggestionCache.Clear();
+                }
+
+                valueSuggestionCache[key] = session.BuildResult();
                 CancelValueScan();
                 foreach (ComboBox waiter in waiters)
                 {
-                    if (waiter.IsLoaded && waiter.DataContext is ConditionModel condition && condition.SelectedDataPropertyName == propertyName)
+                    // ShowValueSuggestions works out the waiter's own key: a row edited meanwhile gets its own list.
+                    if (waiter.IsLoaded)
                     {
                         ShowValueSuggestions(waiter, waiter.IsKeyboardFocusWithin);
                     }
@@ -1338,7 +1361,7 @@ namespace ClashManager.View
             }
             catch (Exception ex)
             {
-                LogManager.Error(nameof(MainUserControl), $"Failed to load value suggestions for '{valueScanProperty}'.", ex);
+                LogManager.Error(nameof(MainUserControl), $"Failed to load value suggestions for '{valueScan?.PropertyName}'.", ex);
                 CancelValueScan();
             }
         }
@@ -1348,7 +1371,7 @@ namespace ClashManager.View
         {
             valueScan?.Dispose();
             valueScan = null;
-            valueScanProperty = null;
+            valueScanKey = null;
             valueScanWaiters.Clear();
         }
 
@@ -1361,7 +1384,7 @@ namespace ClashManager.View
                 return;
             }
 
-            List<string> all = GetValueSuggestions(comboBox, condition.SelectedDataPropertyName);
+            List<string> all = GetValueSuggestions(comboBox, condition);
             if (all == null)
             {
                 return;
@@ -1369,7 +1392,7 @@ namespace ClashManager.View
 
             if (all.Count == 0)
             {
-                // The property changed to one without suggestions: do not keep offering the old values.
+                // Nothing to offer (a property without suggestions, or no item passes the other rows): do not keep the old values.
                 comboBox.ItemsSource = null;
                 return;
             }
@@ -1450,7 +1473,7 @@ namespace ClashManager.View
             try
             {
                 CompleteSearchPropertiesSync();
-                NavisSearchHelper.SearchByConditions(activeDocument, Conditions, PropertyDataCollection);
+                NavisSearchHelper.SearchByConditions(activeDocument, Conditions, propertiesByName);
             }
             catch (CanceledOperationException)
             {
