@@ -437,11 +437,16 @@ namespace ClashManager.Helpers
         }
 
 
-        // Which of the model's values to offer while the user has typed `typed` (empty when nothing is typed yet).
-        // TODO(human): decide the matching rule: prefix vs contains, case, and how to order the result.
+        // Which of the model's values to offer while the user has typed `typed`: the ones that start with it, ignoring case,
+        // in the order of `all` (already sorted). Nothing typed yet offers the first values.
         internal static List<string> FilterSuggestions(IReadOnlyList<string> all, string typed, int maxCount)
         {
-            return all.Take(maxCount).ToList();
+            if (string.IsNullOrEmpty(typed))
+            {
+                return all.Take(maxCount).ToList();
+            }
+
+            return all.Where(value => value.StartsWith(typed, StringComparison.CurrentCultureIgnoreCase)).Take(maxCount).ToList();
         }
 
 
