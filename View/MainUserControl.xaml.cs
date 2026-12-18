@@ -39,6 +39,10 @@ namespace ClashManager.View
         // Distinct model values per property; dropped whenever the model set changes.
         private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private bool updatingValueSuggestions;
+        // At most one value scan runs; the boxes that asked for its property are filled when it finishes.
+        private NavisSearchHelper.ValueScanSession valueScan;
+        private string valueScanProperty;
+        private readonly HashSet<ComboBox> valueScanWaiters = new HashSet<ComboBox>();
         private bool conditionsLoaded;
         private Document modelListDocument;
         private NavisSearchHelper.PropertyScanSession propertyScanSession;
@@ -540,6 +544,7 @@ namespace ClashManager.View
             CancelSearchPropertiesLoad();
             searchPropertiesDirty = true;
             valueSuggestionCache.Clear();
+            CancelValueScan();
             PropertyDataCollection = new ObservableCollection<DataProperty>();
             if (SearchTab.IsSelected)
             {
@@ -1251,7 +1256,8 @@ namespace ClashManager.View
         }
 
 
-        private List<string> GetValueSuggestions(string propertyName)
+        // The cached values, or null while they are being scanned (the box is filled when the scan finishes).
+        private List<string> GetValueSuggestions(ComboBox waiter, string propertyName)
         {
             if (string.IsNullOrEmpty(propertyName) || operations.IsBusy
                 || activeDocument == null || activeDocument.IsDisposed || activeDocument.IsClear)
@@ -1259,35 +1265,91 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            if (!valueSuggestionCache.TryGetValue(propertyName, out List<string> values))
+            if (valueSuggestionCache.TryGetValue(propertyName, out List<string> values))
             {
-                DataProperty property = PropertyDataCollection.FirstOrDefault(item => item.Name == propertyName);
-                if (property == null)
-                {
-                    // The property scan has not reached it yet: nothing to cache.
-                    return new List<string>();
-                }
-
-                System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
-                Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
-                try
-                {
-                    values = NavisSearchHelper.GetPropertyValues(activeDocument, property, MaxValueSuggestions);
-                    valueSuggestionCache[propertyName] = values;
-                }
-                catch (Exception ex)
-                {
-                    // Suggestions are a convenience: a failed scan must not block typing the value by hand, and is retried next time.
-                    LogManager.Error(nameof(MainUserControl), $"Failed to load value suggestions for '{propertyName}'.", ex);
-                    values = new List<string>();
-                }
-                finally
-                {
-                    Mouse.OverrideCursor = previousCursor;
-                }
+                return values;
             }
 
-            return values;
+            if (valueScan != null && valueScanProperty == propertyName)
+            {
+                valueScanWaiters.Add(waiter);
+                return null;
+            }
+
+            // The property scan may not have reached the property yet: nothing to cache then.
+            DataProperty property = PropertyDataCollection.FirstOrDefault(item => item.Name == propertyName);
+            if (!NavisSearchHelper.SupportsSuggestions(property))
+            {
+                return new List<string>();
+            }
+
+            CancelValueScan();
+            try
+            {
+                valueScan = new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions);
+            }
+            catch (Exception ex)
+            {
+                // Suggestions are a convenience: a failed scan must not block typing the value by hand, and is retried next time.
+                LogManager.Error(nameof(MainUserControl), $"Failed to start value suggestions for '{propertyName}'.", ex);
+                return new List<string>();
+            }
+
+            valueScanProperty = propertyName;
+            valueScanWaiters.Add(waiter);
+            NavisSearchHelper.ValueScanSession session = valueScan;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ContinueValueScan(session)));
+            return null;
+        }
+
+
+        private void ContinueValueScan(NavisSearchHelper.ValueScanSession session)
+        {
+            if (session != valueScan)
+            {
+                return;
+            }
+
+            if (operations.IsBusy || activeDocument == null || activeDocument.IsDisposed || activeDocument.IsClear)
+            {
+                CancelValueScan();
+                return;
+            }
+
+            try
+            {
+                if (!session.Step(35))
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ContinueValueScan(session)));
+                    return;
+                }
+
+                string propertyName = valueScanProperty;
+                List<ComboBox> waiters = valueScanWaiters.ToList();
+                valueSuggestionCache[propertyName] = session.BuildResult();
+                CancelValueScan();
+                foreach (ComboBox waiter in waiters)
+                {
+                    if (waiter.IsLoaded && waiter.DataContext is ConditionModel condition && condition.SelectedDataPropertyName == propertyName)
+                    {
+                        ShowValueSuggestions(waiter, waiter.IsKeyboardFocusWithin);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error(nameof(MainUserControl), $"Failed to load value suggestions for '{valueScanProperty}'.", ex);
+                CancelValueScan();
+            }
+        }
+
+
+        private void CancelValueScan()
+        {
+            valueScan?.Dispose();
+            valueScan = null;
+            valueScanProperty = null;
+            valueScanWaiters.Clear();
         }
 
 
@@ -1299,7 +1361,12 @@ namespace ClashManager.View
                 return;
             }
 
-            List<string> all = GetValueSuggestions(condition.SelectedDataPropertyName);
+            List<string> all = GetValueSuggestions(comboBox, condition.SelectedDataPropertyName);
+            if (all == null)
+            {
+                return;
+            }
+
             if (all.Count == 0)
             {
                 // The property changed to one without suggestions: do not keep offering the old values.

@@ -341,46 +341,77 @@ namespace ClashManager.Helpers
         }
 
 
-        // Distinct values of one property across the model, for the value box suggestions.
-        // Only text, integer and boolean properties get suggestions: exact doubles and dates are not worth picking from a list.
-        internal static List<string> GetPropertyValues(Document document, DataProperty property, int maxValues)
+        // Only text, integer and boolean properties get value suggestions: exact doubles and dates are not worth picking from a list.
+        internal static bool SupportsSuggestions(DataProperty property)
         {
-            HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
-            if (document == null || ToSuggestion(property?.Value) == null)
-            {
-                return new List<string>();
-            }
+            return ToSuggestion(property?.Value) != null;
+        }
 
-            if (property.Value.IsBoolean)
-            {
-                maxValues = 2;
-            }
 
-            Stopwatch time = Stopwatch.StartNew();
-            int scanned = 0;
-            using (Search search = new Search())
+        // Distinct values of one property across the model, for the value box suggestions.
+        // Time-sliced like PropertyScanSession: Step(budgetMs) runs on the dispatcher so the UI stays responsive.
+        internal sealed class ValueScanSession : IDisposable
+        {
+            private readonly string propertyName;
+            private readonly int maxValues;
+            private readonly HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
+            private readonly Search search;
+            private readonly IEnumerator<ModelItem> items;
+            private readonly Stopwatch totalTime = Stopwatch.StartNew();
+
+            public ValueScanSession(Document document, DataProperty property, int maxValues)
             {
-                search.PruneBelowMatch = false;
-                search.Selection.SelectAll();
-                search.SearchConditions.Add(SearchCondition.HasPropertyByName(ElementCategoryName, property.Name));
-                using (ModelItemCollection items = search.FindAll(document, false))
+                propertyName = property.Name;
+                // A boolean has two values at most: stop as soon as both are seen.
+                this.maxValues = property.Value.IsBoolean ? 2 : maxValues;
+                search = new Search { PruneBelowMatch = false };
+                try
                 {
-                    foreach (ModelItem item in items)
-                    {
-                        scanned++;
-                        string text = ToSuggestion(item.PropertyCategories.FindPropertyByName(ElementCategoryName, property.Name)?.Value);
-                        if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
-                        {
-                            break;
-                        }
-                    }
+                    search.Selection.SelectAll();
+                    search.SearchConditions.Add(SearchCondition.HasPropertyByName(ElementCategoryName, propertyName));
+                    items = search.FindIncremental(document, false).GetEnumerator();
+                }
+                catch
+                {
+                    search.Dispose();
+                    throw;
                 }
             }
 
-            List<string> result = values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
-            LogManager.Info(nameof(NavisSearchHelper),
-                $"Property values '{property.Name}': distinct={result.Count}, scanned={scanned}, capped={result.Count >= maxValues}, elapsedMs={time.ElapsedMilliseconds}.");
-            return result;
+            // True when the scan is over (all items seen or the value cap reached).
+            public bool Step(int timeBudgetMs)
+            {
+                Stopwatch stopwatch = Stopwatch.StartNew();
+                int itemsChecked = 0;
+                while (items.MoveNext())
+                {
+                    string text = ToSuggestion(items.Current.PropertyCategories.FindPropertyByName(ElementCategoryName, propertyName)?.Value);
+                    if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
+                    {
+                        return true;
+                    }
+
+                    if ((++itemsChecked & 15) == 0 && stopwatch.ElapsedMilliseconds >= timeBudgetMs)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            public List<string> BuildResult()
+            {
+                LogManager.Info(nameof(NavisSearchHelper),
+                    $"Property values '{propertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}.");
+                return values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
+            }
+
+            public void Dispose()
+            {
+                items.Dispose();
+                search.Dispose();
+            }
         }
 
 
