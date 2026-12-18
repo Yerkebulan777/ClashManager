@@ -124,9 +124,19 @@ namespace ClashManager.Helpers
 
             public ObservableCollection<DataProperty> BuildResult()
             {
-                return new ObservableCollection<DataProperty>(properties.Values
+                List<DataProperty> sorted = properties.Values
                     .OrderBy(property => property.DisplayName, StringComparer.CurrentCulture)
-                    .ThenBy(property => property.Name, StringComparer.CurrentCulture));
+                    .ThenBy(property => property.Name, StringComparer.CurrentCulture)
+                    .ToList();
+
+                // The property list shows only DisplayName: log the names that several properties share.
+                foreach (IGrouping<string, DataProperty> group in sorted.GroupBy(property => property.DisplayName).Where(group => group.Count() > 1).Take(30))
+                {
+                    LogManager.Info(nameof(NavisSearchHelper),
+                        $"Same display name '{group.Key}': {string.Join(", ", group.Select(property => property.Name))}.");
+                }
+
+                return new ObservableCollection<DataProperty>(sorted);
             }
 
             public void Dispose()
@@ -402,9 +412,11 @@ namespace ClashManager.Helpers
 
             public List<string> BuildResult()
             {
+                List<string> sorted = values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
                 LogManager.Info(nameof(NavisSearchHelper),
-                    $"Property values '{propertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}.");
-                return values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
+                    $"Property values '{propertyName}': distinct={sorted.Count}, capped={sorted.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}, "
+                    + $"first=[{string.Join(" | ", sorted.Take(10))}].");
+                return sorted;
             }
 
             public void Dispose()

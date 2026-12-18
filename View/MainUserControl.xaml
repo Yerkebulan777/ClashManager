@@ -256,24 +256,27 @@
 
             <TabItem x:Name="SearchTab" Header="Поиск по свойствам">
                 <DockPanel Margin="6">
-                    <WrapPanel DockPanel.Dock="Top">
-                        <Button Content="Добавить условие"
+                    <DockPanel DockPanel.Dock="Top">
+                    <Button DockPanel.Dock="Right"
+                            Content="Найти"
+                            MinWidth="140"
+                            ToolTip="Найти элементы по условиям (И / ИЛИ), скрыть их и создать один набор выбора"
+                            IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
+                            Click="Search_Click" />
+                    <WrapPanel>
+                        <Button Content="Добавить условие" MinWidth="120"
                                 Style="{StaticResource RequiresPropertiesButtonStyle}"
                                 Click="AddCondition_Click" />
-                        <Button Content="Удалить"
+                        <Button Content="Удалить" MinWidth="120"
                                 IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
                                 Click="RemoveCondition_Click" />
-                        <Button Content="Сохранить"
+                        <Button Content="Сохранить" MinWidth="120"
                                 Style="{StaticResource RequiresPropertiesButtonStyle}"
                                 Click="SaveConditionBtn_Click" />
-                        <Button Content="XML…"
+                        <Button Content="XML…" MinWidth="120"
                                 ToolTip="Загрузить условия из наборов (selectionset) XML-файла Navisworks"
                                 Style="{StaticResource RequiresPropertiesButtonStyle}"
                                 Click="LoadConditionsXml_Click" />
-                        <Button Content="Найти"
-                                ToolTip="Найти элементы по условиям (И / ИЛИ), скрыть их и создать один набор выбора"
-                                IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
-                                Click="Search_Click" />
                         <TextBlock VerticalAlignment="Center"
                                    Margin="4,0,0,6"
                                    Foreground="Gray"
@@ -290,6 +293,7 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </WrapPanel>
+                    </DockPanel>
                     <DataGrid x:Name="ConditionDataGrid"
                               ItemsSource="{Binding Conditions}"
                               AlternationCount="100000"
