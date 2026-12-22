@@ -1065,6 +1065,15 @@ namespace ClashManager.View
                     : "Выполнены не все проверки документа. Отчёт не создан.");
             }
 
+            if (update.WasProcessingCanceled && MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    "Все проверки выполнены, но обработка результатов прервана: "
+                    + "в отчёте могут остаться дубли изоляции и несгруппированные коллизии. Создать отчёт?",
+                    "Проверка коллизий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return false;
+            }
+
             removedDuplicates = update.RemovedDuplicateCount;
             SaveUpdatedDocument(document);
             return IsCurrentDocument(document);

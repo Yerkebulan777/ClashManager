@@ -112,6 +112,21 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void ExportAllowsCompleteRunWhenOnlyProcessingWasCanceled()
+        {
+            var result = new ClashRebuildResult
+            {
+                HasEnoughModels = true,
+                WasProcessingCanceled = true,
+                PendingRunCount = 2,
+                ExecutedTestIds = new Guid[2]
+            };
+
+            Assert.True(result.CanExport(2));
+        }
+
+
+        [Fact]
         public void ClashUpdateText_WhenCanceled_MentionsHowManyRan()
         {
             ClashRebuildResult result = Result(12.34, value =>

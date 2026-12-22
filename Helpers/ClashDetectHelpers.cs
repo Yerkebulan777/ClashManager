@@ -18,6 +18,7 @@ namespace ClashManager.Helpers
     {
         public bool HasEnoughModels { get; set; }
         public bool WasCanceled { get; set; }
+        public bool WasProcessingCanceled { get; set; }
         public int AddedCount { get; set; }
         public int UpdatedCount { get; set; }
         public int RenamedCount { get; set; }
@@ -745,6 +746,12 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException("Не удалось найти все выполненные проверки для обработки результатов.");
             }
 
+            if (progress.IsCanceled)
+            {
+                result.WasProcessingCanceled = true;
+                return;
+            }
+
             bool completed = false;
             progress.BeginSubOperation(1.0, groupResults ? "Обработка результатов..." : "Удаление дублей изоляции...");
             try
@@ -753,17 +760,17 @@ namespace ClashManager.Helpers
                 {
                     ClashGroupingResult groupingResult = ClashGroupingHelpers.Group(
                         document, clashData, tests, GroupingMode.Storey, GroupingMode.DisciplineA, models, progress);
-                    result.WasCanceled = groupingResult.WasCanceled;
+                    result.WasProcessingCanceled = groupingResult.WasCanceled;
                     result.RemovedDuplicateCount = groupingResult.RemovedDuplicateCount;
                 }
                 else
                 {
                     result.RemovedDuplicateCount = ClashDuctInsulationDeduplicatorHelper.DeduplicateTests(
                         document, clashData, tests, progress, out bool canceled);
-                    result.WasCanceled = canceled;
+                    result.WasProcessingCanceled = canceled;
                 }
 
-                completed = !result.WasCanceled;
+                completed = !result.WasProcessingCanceled;
             }
             finally
             {
@@ -830,15 +837,15 @@ namespace ClashManager.Helpers
                         runTransaction?.Commit();
                     }
 
-                    if (progress.IsCanceled)
-                    {
-                        wasCanceled = true;
-                        break;
-                    }
-
                     ClashTest refreshed = ResolveClashTest(clashData, item.Guid);
                     if (refreshed == null || refreshed.Status != ClashTestStatus.Complete)
                     {
+                        if (progress.IsCanceled)
+                        {
+                            wasCanceled = true;
+                            break;
+                        }
+
                         throw new InvalidOperationException($"Navisworks не завершил проверку коллизий «{item.DisplayName}».");
                     }
 
@@ -860,7 +867,8 @@ namespace ClashManager.Helpers
 
             if (!wasCanceled)
             {
-                wasCanceled = !progress.Update(1.0);
+                // Все проверки уже выполнены: поздняя отмена не должна отбрасывать готовый запуск.
+                progress.Update(1.0);
             }
 
             return executedTestIds;
