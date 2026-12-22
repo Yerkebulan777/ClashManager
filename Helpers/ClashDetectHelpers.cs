@@ -259,52 +259,43 @@ namespace ClashManager.Helpers
                 document.StartDisableUndo();
                 try
                 {
-                    if (clearExistingTests)
+                    // Plan before deleting: an empty plan must not cost the user the existing tests.
+                    ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
+                        clearExistingTests ? new List<ClashTest>() : clashData.Tests.OfType<ClashTest>().ToList(),
+                        planGroups,
+                        modelLabels,
+                        millimetersToDocument,
+                        baseTemplate,
+                        skipComplete);
+                    totalPlanned = plan.Operations.Count;
+                    result.SkippedNonOverlappingTests = plan.SkippedNonOverlappingTests;
+                    result.PrunedTargetPairs = plan.PrunedTargetPairs;
+
+                    if (clearExistingTests && totalPlanned > 0 && !progress.IsCanceled)
                     {
-                        if (progress.IsCanceled)
-                        {
-                            wasCanceled = true;
-                        }
-                        else
-                        {
-                            result.RemovedCount += ClearAllClashTests(document, clashData);
-                        }
+                        result.RemovedCount += ClearAllClashTests(document, clashData);
                     }
+
+                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = ApplyClashTestSyncPlan(
+                        document,
+                        clashData,
+                        plan,
+                        baseTemplate,
+                        progress,
+                        result,
+                        out wasCanceled);
+
+                    result.PendingRunCount = testsToRun.Count;
 
                     if (!wasCanceled)
                     {
-                        ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
-                            clashData,
-                            planGroups,
-                            modelLabels,
-                            millimetersToDocument,
-                            baseTemplate,
-                            skipComplete);
-                        totalPlanned = plan.Operations.Count;
-                        result.SkippedNonOverlappingTests = plan.SkippedNonOverlappingTests;
-                        result.PrunedTargetPairs = plan.PrunedTargetPairs;
-
-                        List<(Guid Guid, string DisplayName, int Weight)> testsToRun = ApplyClashTestSyncPlan(
+                        result.ExecutedTestIds = ExecuteScheduledTests(
                             document,
                             clashData,
-                            plan,
-                            baseTemplate,
+                            testsToRun,
                             progress,
-                            result,
+                            groupResults,
                             out wasCanceled);
-
-                        result.PendingRunCount = testsToRun.Count;
-
-                        if (!wasCanceled)
-                        {
-                            result.ExecutedTestIds = ExecuteScheduledTests(
-                                document,
-                                clashData,
-                                testsToRun,
-                                progress,
-                                groupResults,
-                                out wasCanceled);
-                        }
                     }
                 }
                 finally
@@ -513,7 +504,7 @@ namespace ClashManager.Helpers
 
 
         private static ClashSyncPlan<ClashTest, PlannedTestSpec> PlanClashTestSync(
-            DocumentClashTests clashData,
+            List<ClashTest> existingTests,
             List<PlannedModelGroup<ItemFileModel>> planGroups,
             Dictionary<ItemFileModel, string> modelLabels,
             double millimetersToDocument,
@@ -536,7 +527,7 @@ namespace ClashManager.Helpers
             }
 
             ClashSyncPlanner<ClashTest, PlannedTestSpec> planner = new ClashSyncPlanner<ClashTest, PlannedTestSpec>(
-                clashData.Tests.OfType<ClashTest>().ToList(),
+                existingTests,
                 test => test.DisplayName,
                 test => CountClashResults(test) > 0,
                 test => test.Status == ClashTestStatus.Complete,

@@ -449,5 +449,38 @@ namespace ClashManager.Tests
         {
             Assert.False(ClashExchangeXml.TryParseUnits(code, out ExchangeUnits units));
         }
+
+
+        [Theory]
+        [InlineData("0.01", "lcop_selection_set_tree/Template", null)]
+        [InlineData("0.01", "lcop_selection_set_tree/Folder/Existing", null)]
+        [InlineData("abc", "lcop_selection_set_tree/Template", "неверный допуск «abc»")]
+        [InlineData("0.01", "lcop_selection_set_tree/Missing", "Missing» не найден")]
+        [InlineData("0.01", "lcop_selection_set_tree/A/B", "A/B» не найден")]
+        [InlineData("0.01", null, "не задана сторона выбора")]
+        public void ValidateTests_RejectsTestsThatCannotBeImported(string tolerance, string rightLocator, string expectedError)
+        {
+            XElement Side(string name, string locator) =>
+                new XElement(name, new XElement("clashselection", new XElement("locator", locator)));
+            XElement test = new XElement("clashtest",
+                new XAttribute("name", "T1"),
+                new XAttribute("tolerance", tolerance),
+                Side("left", "lcop_selection_set_tree/Template"),
+                rightLocator == null ? null : Side("right", rightLocator));
+
+            Exception error = Record.Exception(() => ClashExchangeXml.ValidateTests(
+                new[] { test },
+                new[] { "Template", "A/B" },
+                locator => locator == "lcop_selection_set_tree/Folder/Existing"));
+
+            if (expectedError == null)
+            {
+                Assert.Null(error);
+            }
+            else
+            {
+                Assert.Contains(expectedError, Assert.IsType<InvalidOperationException>(error).Message);
+            }
+        }
     }
 }

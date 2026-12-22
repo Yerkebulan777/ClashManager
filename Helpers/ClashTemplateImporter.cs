@@ -119,57 +119,71 @@ namespace ClashManager.Helpers
                 result.TestNames.Add(name);
             }
 
-            using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
+            var sets = new List<SavedItem>(setElements.Count);
+            var tests = new List<SavedItem>(testElements.Count);
+            try
             {
+                // Navisworks transactions cannot roll back, so everything checkable is checked before the first change.
                 foreach (XElement element in setElements)
                 {
-                    string name = RequiredAttribute(element, "name");
-                    using (SavedItem set = BuildSelectionSet(element, name, fileToDocument))
+                    sets.Add(BuildSelectionSet(element, RequiredAttribute(element, "name"), fileToDocument));
+                }
+
+                ClashExchangeXml.ValidateTests(
+                    testElements,
+                    sets.Select(set => set.DisplayName).ToList(),
+                    locator => ResolveSetLocator(document, locator) != null);
+
+                using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
+                {
+                    try
                     {
-                        int index = RemoveSameNamed(() => document.SelectionSets.Value, name, item => document.SelectionSets.Remove(item));
-                        if (index < 0)
+                        foreach (SavedItem set in sets)
                         {
-                            throw new InvalidOperationException($"Не удалось заменить набор «{name}».");
+                            int index = RemoveSameNamed(() => document.SelectionSets.Value, set.DisplayName, item => document.SelectionSets.Remove(item));
+                            if (index < 0)
+                            {
+                                throw new InvalidOperationException($"Не удалось заменить набор «{set.DisplayName}».");
+                            }
+
+                            document.SelectionSets.InsertCopy(index, set);
+                            result.Sets++;
                         }
 
-                        document.SelectionSets.InsertCopy(index, set);
-                        result.Sets++;
+                        // Tests reference the inserted sets, so they can only be built now.
+                        for (int i = 0; i < testElements.Count; i++)
+                        {
+                            tests.Add(BuildClashTest(document, testElements[i], result.TestNames[i], fileToDocument));
+                        }
+
+                        result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
+                        if (clashData.Tests.Count != 0)
+                        {
+                            throw new InvalidOperationException("Не удалось удалить прежние проверки.");
+                        }
+
+                        foreach (SavedItem test in tests)
+                        {
+                            clashData.TestsAddCopy((ClashTest)test);
+                        }
+
+                        if (clashData.Tests.Count != tests.Count)
+                        {
+                            throw new InvalidOperationException("Не удалось импортировать все проверки шаблона.");
+                        }
+                    }
+                    finally
+                    {
+                        transaction.Commit();
                     }
                 }
-
-                var tests = new List<SavedItem>(testElements.Count);
-                try
+            }
+            finally
+            {
+                foreach (SavedItem item in sets.Concat(tests))
                 {
-                    for (int i = 0; i < testElements.Count; i++)
-                    {
-                        tests.Add(BuildClashTest(document, testElements[i], result.TestNames[i], fileToDocument));
-                    }
-
-                    result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
-                    if (clashData.Tests.Count != 0)
-                    {
-                        throw new InvalidOperationException("Не удалось удалить прежние проверки.");
-                    }
-
-                    foreach (SavedItem test in tests)
-                    {
-                        clashData.TestsAddCopy((ClashTest)test);
-                    }
-
-                    if (clashData.Tests.Count != tests.Count)
-                    {
-                        throw new InvalidOperationException("Не удалось импортировать все проверки шаблона.");
-                    }
+                    item.Dispose();
                 }
-                finally
-                {
-                    foreach (SavedItem test in tests)
-                    {
-                        test.Dispose();
-                    }
-                }
-
-                transaction.Commit();
             }
 
             return result;

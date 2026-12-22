@@ -226,6 +226,38 @@ namespace ClashManager.Helpers
         }
 
 
+        /// <summary>Finds broken tests before the import starts changing the document.</summary>
+        public static void ValidateTests(IEnumerable<XElement> tests, ICollection<string> templateSetNames, Func<string, bool> existsInDocument)
+        {
+            foreach (XElement test in tests)
+            {
+                string testName = (string)test.Attribute("name");
+                string tolerance = (string)test.Attribute("tolerance") ?? "0";
+                if (!double.TryParse(tolerance, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                {
+                    throw new InvalidOperationException($"Проверка «{testName}»: неверный допуск «{tolerance}».");
+                }
+
+                foreach (string side in new[] { "left", "right" })
+                {
+                    XElement selection = test.Element(side)?.Element("clashselection")
+                        ?? throw new InvalidOperationException($"Проверка «{testName}»: не задана сторона выбора.");
+                    foreach (XElement locator in selection.Elements("locator"))
+                    {
+                        // Template sets are inserted at the root; a "/" in a locator always means a folder.
+                        bool isTemplateSet = locator.Value.StartsWith(SelectionSetTreePrefix, StringComparison.Ordinal)
+                            && locator.Value.IndexOf('/', SelectionSetTreePrefix.Length) < 0
+                            && templateSetNames.Contains(locator.Value.Substring(SelectionSetTreePrefix.Length));
+                        if (!isTemplateSet && !existsInDocument(locator.Value))
+                        {
+                            throw new InvalidOperationException($"Проверка «{testName}»: набор «{locator.Value}» не найден.");
+                        }
+                    }
+                }
+            }
+        }
+
+
         private static bool ParseBool(string text)
         {
             if (text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
