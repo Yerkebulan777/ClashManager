@@ -842,8 +842,11 @@ namespace ClashManager.View
         /// <summary>Called when loading models would replace an existing NWF that is not the open one.</summary>
         private static bool ConfirmNwfOverwrite(string path)
         {
-            // TODO(human): ask the user whether to replace the file at 'path'; return true only on an explicit yes.
-            return false;
+            return MessageBox.Show(NavisApplication.Gui.MainWindow,
+                $"Файл уже существует (изменён {File.GetLastWriteTime(path):g}):{Environment.NewLine}{path}"
+                + $"{Environment.NewLine}{Environment.NewLine}Заменить его? Сохранённые в нём проверки и статусы коллизий будут потеряны.",
+                "Сохранение NWF", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
 
