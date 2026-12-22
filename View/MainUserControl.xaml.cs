@@ -754,6 +754,7 @@ namespace ClashManager.View
             int initialModelCount = document.Models.Count;
             List<string> fileNames = new List<string>();
             List<string> projectModelPaths = null;
+            List<string> failedNames = null;
             bool failed = false;
             CancelSearchPropertiesLoad();
             if (!operations.TryEnter(PaneOperation.LoadingModels))
@@ -763,7 +764,7 @@ namespace ClashManager.View
 
             try
             {
-                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out projectModelPaths);
+                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out projectModelPaths, out failedNames);
             }
             catch (Exception ex)
             {
@@ -785,6 +786,19 @@ namespace ClashManager.View
                 return;
             }
 
+            List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
+            if (failedNames.Count > 0 || outdatedNames.Count > 0)
+            {
+                MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    DescribeMissingModels(failedNames, outdatedNames),
+                    "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
+            if (fileNames.Count == 0 && failedNames.Count > 0)
+            {
+                return;
+            }
+
             if (fileNames.Count == 0)
             {
                 MessageBox.Show(NavisApplication.Gui.MainWindow,
@@ -797,13 +811,39 @@ namespace ClashManager.View
             {
                 try
                 {
-                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths);
+                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths, ConfirmNwfOverwrite);
                 }
                 catch (Exception ex)
                 {
                     ShowCommandError("Сохранение NWF", ex);
                 }
             }
+        }
+
+
+        private static string DescribeMissingModels(List<string> failedNames, List<string> outdatedNames)
+        {
+            List<string> parts = new List<string>();
+            if (failedNames.Count > 0)
+            {
+                parts.Add("Не удалось загрузить:" + Environment.NewLine + string.Join(Environment.NewLine, failedNames));
+            }
+
+            if (outdatedNames.Count > 0)
+            {
+                parts.Add("Не участвуют в проверках (NWC старее исходного файла):" + Environment.NewLine
+                    + string.Join(Environment.NewLine, outdatedNames));
+            }
+
+            return string.Join(Environment.NewLine + Environment.NewLine, parts);
+        }
+
+
+        /// <summary>Called when loading models would replace an existing NWF that is not the open one.</summary>
+        private static bool ConfirmNwfOverwrite(string path)
+        {
+            // TODO(human): ask the user whether to replace the file at 'path'; return true only on an explicit yes.
+            return false;
         }
 
 
@@ -1021,6 +1061,20 @@ namespace ClashManager.View
             removedDuplicates = 0;
             DocumentClashTests clashData = document.GetClash()?.TestsData
                 ?? throw new InvalidOperationException("Проверки коллизий недоступны.");
+
+            // Only the built-in rebuild uses the item list that drops outdated models; XML templates use their own search sets.
+            if (SelectedXmlTemplate.Length == 0)
+            {
+                List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
+                if (outdatedNames.Count > 0 && MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        DescribeMissingModels(new List<string>(), outdatedNames)
+                        + Environment.NewLine + Environment.NewLine + "Создать отчёт без них?",
+                        "Проверка коллизий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    return false;
+                }
+            }
 
             int manualCount = clashData.Tests.OfType<ClashTest>()
                 .Count(test => !ClashTestOptimizationHelper.TryExtractManagedTestKey(test.DisplayName, out _, out _));
