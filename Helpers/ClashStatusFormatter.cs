@@ -121,6 +121,22 @@ namespace ClashManager.Helpers
         }
 
 
+        public static string ExportCanceledText(ClashReportBatchExportResult result, string timestamp)
+        {
+            string errors = result.Errors.Count > 0 ? $", ошибок: {result.Errors.Count}" : string.Empty;
+            return $"Экспорт отменён (файлов: {result.SavedFiles.Count}{errors}{DuplicateSummarySuffix(result)}) в {timestamp}: {result.TargetDirectory}";
+        }
+
+
+        public static string ExportCanceledMessage(ClashReportBatchExportResult result)
+        {
+            string details = result.Errors.Count > 0
+                ? ExportPartialToolTip(result)
+                : $"Сохранено файлов ({result.SavedFiles.Count}):{Environment.NewLine}{FileListPreview(result.SavedFiles, 10)}";
+            return $"{result.CancelNotice}{Environment.NewLine}{Environment.NewLine}{details}";
+        }
+
+
         private static string DuplicateSummarySuffix(ClashReportBatchExportResult result)
         {
             return result.RemovedDuplicateCount > 0 ? $", удалено дублей изоляции: {result.RemovedDuplicateCount}" : string.Empty;

@@ -5,11 +5,8 @@
 
 name: Qodana
 on:
+  # Manual runs only until the QODANA_TOKEN secret is configured.
   workflow_dispatch:
-  pull_request:
-  push:
-    branches:
-      - master
 
 jobs:
   qodana:

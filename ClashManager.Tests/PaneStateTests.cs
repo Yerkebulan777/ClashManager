@@ -287,6 +287,20 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void ExportCanceledTexts_ReportCancelWithoutCountingItAsAnError()
+        {
+            ClashReportBatchExportResult result = new ClashReportBatchExportResult(
+                "C:\\Out", new[] { "a.xlsx" }, Array.Empty<string>(), cancelNotice: "отменено");
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("Экспорт отменён (файлов: 1) в 10:00:00: C:\\Out", ClashStatusFormatter.ExportCanceledText(result, "10:00:00"));
+            Assert.Equal(
+                "отменено" + Environment.NewLine + Environment.NewLine + "Сохранено файлов (1):" + Environment.NewLine + "a.xlsx",
+                ClashStatusFormatter.ExportCanceledMessage(result));
+        }
+
+
+        [Fact]
         public void ExportFailureMessage_ShowsErrorsOrAFallback()
         {
             Assert.Equal(
