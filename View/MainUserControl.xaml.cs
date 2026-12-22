@@ -1022,6 +1022,17 @@ namespace ClashManager.View
             DocumentClashTests clashData = document.GetClash()?.TestsData
                 ?? throw new InvalidOperationException("Проверки коллизий недоступны.");
 
+            int manualCount = clashData.Tests.OfType<ClashTest>()
+                .Count(test => !ClashTestOptimizationHelper.TryExtractManagedTestKey(test.DisplayName, out _, out _));
+            if (manualCount > 0 && MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    "Перед запуском будут удалены все текущие проверки и их результаты, "
+                    + $"в том числе созданные не плагином: {manualCount}. Продолжить?",
+                    "Проверка коллизий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return false;
+            }
+
             string path = SelectedXmlTemplate;
             ClashRebuildResult update = path.Length > 0
                 ? RunXmlTemplate(document, clashData, path, AutoGroupResults)
