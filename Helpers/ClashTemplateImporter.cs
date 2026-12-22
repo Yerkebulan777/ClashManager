@@ -409,8 +409,8 @@ namespace ClashManager.Helpers
 
 
         /// <summary>
-        /// Removes every same-named set/test from the root. Returns the insert position (the first duplicate's
-        /// index, or the end if none), or -1 if a duplicate is still there so the caller skips the item.
+        /// Removes every same-named search set from the root. Returns the insert position (the first duplicate's
+        /// index, or the end if none), or -1 if a duplicate is still there; the caller then aborts the import.
         /// </summary>
         // shortcut: if only some of several duplicates are removed, the removed ones are not restored; add undo if that is ever seen.
         private static int RemoveSameNamed(Func<SavedItemCollection> getRootItems, string name, Action<SavedItem> remove)
