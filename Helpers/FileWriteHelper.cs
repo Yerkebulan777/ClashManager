@@ -2,6 +2,7 @@ using ClashManager.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 
 namespace ClashManager.Helpers
 {
@@ -145,7 +146,7 @@ namespace ClashManager.Helpers
                 : root + @"\" + string.Join(@"\", segments);
         }
 
-        /// <summary>True when the file exists and another process holds it open (sharing violation only; other errors are not "locked").</summary>
+        /// <summary>True when the file exists and another process holds it open (sharing violation only). Throws <see cref="UnauthorizedAccessException"/> when the file is read-only or not writable by the user; other I/O errors propagate too.</summary>
         public static bool IsLocked(string path)
         {
             string ioPath = ToIoPath(path);
@@ -165,6 +166,23 @@ namespace ClashManager.Helpers
             {
                 return true;
             }
+        }
+
+        /// <summary>Checks up to 3 times with a pause, so a brief lock (antivirus, sync client) is not reported. Blocks the caller for about 1 s when the file stays locked.</summary>
+        public static bool StaysLocked(string path)
+        {
+            const int attempts = 3;
+            for (int attempt = 1; IsLocked(path); attempt++)
+            {
+                if (attempt == attempts)
+                {
+                    return true;
+                }
+
+                Thread.Sleep(500);
+            }
+
+            return false;
         }
 
         public static void CopyAtomically(string sourcePath, string targetPath)

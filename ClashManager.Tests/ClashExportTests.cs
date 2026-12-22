@@ -485,6 +485,39 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void StaysLocked_IgnoresLockReleasedDuringPause()
+        {
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(target, "old");
+
+            using (FileStream holder = File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.True(FileWriteHelper.StaysLocked(target));
+
+                using (new System.Threading.Timer(_ => holder.Dispose(), null, 200, System.Threading.Timeout.Infinite))
+                {
+                    Assert.False(FileWriteHelper.StaysLocked(target));
+                }
+            }
+        }
+
+        [Fact]
+        public void IsLocked_ReadOnlyFileThrowsBeforeExport()
+        {
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(target, "old");
+            File.SetAttributes(target, FileAttributes.ReadOnly);
+            try
+            {
+                Assert.Throws<UnauthorizedAccessException>(() => FileWriteHelper.IsLocked(target));
+            }
+            finally
+            {
+                File.SetAttributes(target, FileAttributes.Normal);
+            }
+        }
+
+        [Fact]
         public void RelinkedReport_PreservesImagesWithSameNameInDifferentFolders()
         {
             string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;

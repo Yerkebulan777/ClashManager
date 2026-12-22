@@ -240,9 +240,24 @@ namespace ClashManager.Helpers
             string formatName = format.ToString();
             string extension = "." + formatName.ToLowerInvariant();
             HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (ClashReportTest test in tests)
+            // Names are assigned once, in test order, so a postponed report keeps its own file name.
+            var reports = tests
+                .Select(test => (Test: test, Stem: ClashReportFileWriter.SanitizeFileName(test.Name, usedNames)))
+                .ToList();
+            var busy = new List<(ClashReportTest Test, string Stem)>();
+            foreach ((ClashReportTest test, string stem) in reports)
             {
-                string stem = ClashReportFileWriter.SanitizeFileName(test.Name, usedNames);
+                TryExport(test, stem, isRetry: false);
+            }
+
+            // Busy reports go last: their files may have been closed while the others were exported.
+            foreach ((ClashReportTest test, string stem) in busy)
+            {
+                TryExport(test, stem, isRetry: true);
+            }
+
+            void TryExport(ClashReportTest test, string stem, bool isRetry)
+            {
                 try
                 {
                     if (!clashTestsById.TryGetValue(test.TestId, out ClashTest clashTest))
@@ -251,11 +266,18 @@ namespace ClashManager.Helpers
                     }
 
                     string targetFile = Path.Combine(targetDirectory, stem + extension);
-                    // Locked existing report: keep it and skip before the expensive export.
-                    if (FileWriteHelper.IsLocked(targetFile))
+                    // Checked before the expensive export; a read-only report throws here, before its images are touched.
+                    if (!isRetry && FileWriteHelper.IsLocked(targetFile))
+                    {
+                        busy.Add((test, stem));
+                        return;
+                    }
+
+                    if (isRetry && FileWriteHelper.StaysLocked(targetFile))
                     {
                         LogManager.Warn(nameof(NavisworksNativeReportExporter), $"Skipped {format} clash report '{targetFile}': existing file is in use.");
-                        continue;
+                        errors.Add($"{format} «{test.Name}»: файл открыт в другой программе, оставлен старый отчёт. Закройте его и повторите экспорт.");
+                        return;
                     }
 
                     ClashCurrentIssue.CurrentTest = clashTest;
