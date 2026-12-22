@@ -56,39 +56,6 @@ namespace ClashManager.Helpers
             Progress progress,
             out bool wasCanceled)
         {
-            return DeduplicateBatch(document, clashData, tests, progress, out wasCanceled);
-        }
-
-        public static int DeduplicateAllTests(Document document)
-        {
-            DocumentClashTests clashData = (document == null || document.IsDisposed) ? null : document.GetClash()?.TestsData;
-            if (clashData == null)
-            {
-                return 0;
-            }
-
-            List<ClashTest> tests = clashData.Tests.OfType<ClashTest>()
-                .Where(test => !ClashGroupingKeyReader.IsDisposed(test))
-                .ToList();
-
-            int totalRemoved = DeduplicateBatch(document, clashData, tests, null, out _);
-            if (totalRemoved > 0)
-            {
-                LogManager.Info(
-                    nameof(ClashDuctInsulationDeduplicatorHelper),
-                    $"Removed {totalRemoved} inner duct duplicate(s) across {tests.Count} clash test(s).");
-            }
-
-            return totalRemoved;
-        }
-
-        private static int DeduplicateBatch(
-            Document document,
-            DocumentClashTests clashData,
-            IList<ClashTest> tests,
-            Progress progress,
-            out bool wasCanceled)
-        {
             wasCanceled = false;
             if (document == null || document.IsDisposed || clashData == null || tests == null || tests.Count == 0)
             {
@@ -150,6 +117,7 @@ namespace ClashManager.Helpers
                     catch (Exception ex) when (progress == null)
                     {
                         LogManager.Error(nameof(ClashDuctInsulationDeduplicatorHelper), $"Failed to deduplicate clash test '{testId}'.", ex);
+                        throw;
                     }
 
                     if (progress != null && (progress.IsCanceled || !progress.Update((double)(i + 1) / testIds.Count)))

@@ -6,7 +6,6 @@ namespace ClashManager.ViewModels
     {
         None,
         LoadingModels,
-        UpdatingClashes,
         Searching,
         Exporting,
         DeletingClashTests,

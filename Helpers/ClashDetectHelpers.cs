@@ -25,6 +25,10 @@ namespace ClashManager.Helpers
         public IReadOnlyList<Guid> ExecutedTestIds { get; set; } = Array.Empty<Guid>();
         public int ExecutedCount => ExecutedTestIds.Count;
         public int PendingRunCount { get; set; }
+        public bool CanExport(int currentTestCount) =>
+            HasEnoughModels && !WasCanceled && PendingRunCount > 0
+            && ExecutedCount == PendingRunCount && ExecutedCount == currentTestCount;
+
         public int SkippedUpToDateCount { get; set; }
         public int SkippedNonOverlappingTests { get; set; }
         public int PrunedTargetPairs { get; set; }
@@ -391,9 +395,14 @@ namespace ClashManager.Helpers
             Stopwatch stopwatch = Stopwatch.StartNew();
             HashSet<string> nameSet = new HashSet<string>(names, StringComparer.Ordinal);
             List<(Guid Guid, string DisplayName, int Weight)> testsToRun = clashData.Tests.OfType<ClashTest>()
-                .Where(test => nameSet.Contains(test.DisplayName))
+                .Where(test => nameSet.Remove(test.DisplayName))
                 .Select(test => (test.Guid, test.DisplayName, 1))
                 .ToList();
+
+            if (nameSet.Count > 0 || testsToRun.Count != clashData.Tests.Count)
+            {
+                throw new InvalidOperationException("Состав проверок в документе не совпадает с XML-шаблоном.");
+            }
 
             ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true, PendingRunCount = testsToRun.Count };
             if (testsToRun.Count > 0)
@@ -739,8 +748,12 @@ namespace ClashManager.Helpers
 
             List<ClashTest> tests = result.ExecutedTestIds
                 .Select(id => ResolveClashTest(clashData, id))
-                .Where(test => test != null)
                 .ToList();
+            if (tests.Contains(null))
+            {
+                throw new InvalidOperationException("Не удалось найти все выполненные проверки для обработки результатов.");
+            }
+
             bool completed = false;
             progress.BeginSubOperation(1.0, groupResults ? "Обработка результатов..." : "Удаление дублей изоляции...");
             try
@@ -822,14 +835,8 @@ namespace ClashManager.Helpers
 
                     using (Transaction runTransaction = document.IsActiveTransaction ? null : document.BeginTransaction(item.DisplayName))
                     {
-                        try
-                        {
-                            clashData.TestsRunTest(currentTest);
-                        }
-                        finally
-                        {
-                            runTransaction?.Commit();
-                        }
+                        clashData.TestsRunTest(currentTest);
+                        runTransaction?.Commit();
                     }
 
                     if (progress.IsCanceled)

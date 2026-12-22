@@ -146,7 +146,8 @@ namespace ClashManager.Helpers
         internal static ClashReportBatchExportResult ExportNextToDocument(
             Document doc,
             ClashExportFormat format,
-            string templateName = null)
+            string templateName,
+            int removedDuplicates)
         {
             if (doc == null || doc.IsDisposed)
             {
@@ -157,7 +158,6 @@ namespace ClashManager.Helpers
             string targetDirectory = string.Empty;
             List<string> savedFiles = new List<string>();
             List<string> errors = new List<string>();
-            int removedDuplicates = 0;
             try
             {
                 documentPath = GetDocumentFilePath(doc);
@@ -167,7 +167,6 @@ namespace ClashManager.Helpers
                 }
 
                 targetDirectory = target.DirectoryPath;
-                removedDuplicates = ClashDuctInsulationDeduplicatorHelper.DeduplicateAllTests(doc);
                 IReadOnlyList<ClashReportTest> tests = ClashReportBuilder.Build(doc);
 
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.

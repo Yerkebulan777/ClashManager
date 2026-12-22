@@ -26,7 +26,7 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData = doc.GetClash()?.TestsData;
             if (clashData != null)
             {
-                var itemFileCache = new Dictionary<ModelItem, (string FileName, Discipline Discipline)>();
+                var itemFileCache = new ReportFileCache();
                 foreach (ClashTest test in clashData.Tests.OfType<ClashTest>())
                 {
                     if (!test.IsDisposed)
@@ -42,7 +42,7 @@ namespace ClashManager.Helpers
         private static ClashReportTest BuildTest(
             ClashTest test,
             double toMm,
-            Dictionary<ModelItem, (string FileName, Discipline Discipline)> itemFileCache)
+            ReportFileCache itemFileCache)
         {
             int[] totalCounts = new int[StatusCount];
             var countsByFile = new Dictionary<string, (int[] Counts, Discipline Discipline)>(StringComparer.OrdinalIgnoreCase);
@@ -106,7 +106,7 @@ namespace ClashManager.Helpers
             ClashResult result,
             int[] totalCounts,
             Dictionary<string, (int[] Counts, Discipline Discipline)> countsByFile,
-            Dictionary<ModelItem, (string FileName, Discipline Discipline)> itemFileCache)
+            ReportFileCache itemFileCache)
         {
             int statusIndex = (int)MapStatus(result.Status);
             totalCounts[statusIndex]++;
@@ -127,19 +127,19 @@ namespace ClashManager.Helpers
 
         private static (string FileName, Discipline Discipline) ResolveItem1File(
             ClashResult result,
-            Dictionary<ModelItem, (string FileName, Discipline Discipline)> itemFileCache)
+            ReportFileCache itemFileCache)
         {
-            ModelItem item1 = !ClashGroupingKeyReader.IsDisposed(result.Item1) ? result.Item1 : null;
-            var resolved = ResolveModelItemFile(item1, itemFileCache);
+            ModelItem item1 = result.Item1;
+            var resolved = ClashGroupingKeyReader.IsDisposed(item1) ? default : itemFileCache.Resolve(item1);
             if (!string.IsNullOrEmpty(resolved.FileName))
             {
                 return resolved;
             }
 
-            ModelItem composite1 = !ClashGroupingKeyReader.IsDisposed(result.CompositeItem1) ? result.CompositeItem1 : null;
-            if (composite1 != null && !Equals(composite1, item1))
+            ModelItem composite1 = result.CompositeItem1;
+            if (!ClashGroupingKeyReader.IsDisposed(composite1) && !Equals(composite1, item1))
             {
-                resolved = ResolveModelItemFile(composite1, itemFileCache);
+                resolved = itemFileCache.Resolve(composite1);
                 if (!string.IsNullOrEmpty(resolved.FileName))
                 {
                     return resolved;
@@ -149,28 +149,51 @@ namespace ClashManager.Helpers
             return (UnknownFileName, Discipline.Undefined);
         }
 
-        private static (string FileName, Discipline Discipline) ResolveModelItemFile(
-            ModelItem start,
-            Dictionary<ModelItem, (string FileName, Discipline Discipline)> itemFileCache)
+        // Keep native items and source paths only for the lifetime of one report.
+        private sealed class ReportFileCache
         {
-            if (start == null)
-            {
-                return default;
-            }
+            private readonly Dictionary<ModelItem, (string FileName, Discipline Discipline)> byItem =
+                new Dictionary<ModelItem, (string, Discipline)>();
+            private readonly SourceFileCache sources = new SourceFileCache();
 
-            if (itemFileCache.TryGetValue(start, out var cached))
+            public (string FileName, Discipline Discipline) Resolve(ModelItem item)
             {
-                return cached;
-            }
+                if (!byItem.TryGetValue(item, out var file))
+                {
+                    file = sources.ResolveSource(ClashGroupingKeyReader.FindSourceFile(item, preferFileName: true));
+                    byItem[item] = file;
+                }
 
-            string rawSource = ClashGroupingKeyReader.FindSourceFile(start, preferFileName: true);
-            string fileName = ExtractModelFileName(rawSource);
-            Discipline discipline = !string.IsNullOrEmpty(fileName)
-                ? ProjectStructureHelper.ResolveModelDiscipline(rawSource, fileName)
-                : Discipline.Undefined;
-            var resolved = (fileName, discipline);
-            itemFileCache[start] = resolved;
-            return resolved;
+                return file;
+            }
+        }
+
+        internal sealed class SourceFileCache
+        {
+            // Bound retention when every element reports a different source.
+            private const int MaxSources = 1024;
+            private readonly Dictionary<string, (string FileName, Discipline Discipline)> bySource =
+                new Dictionary<string, (string, Discipline)>(StringComparer.Ordinal);
+
+            internal (string FileName, Discipline Discipline) ResolveSource(string source)
+            {
+                if (string.IsNullOrEmpty(source))
+                {
+                    return default;
+                }
+
+                if (!bySource.TryGetValue(source, out var file))
+                {
+                    string name = ExtractModelFileName(source);
+                    file = (name, name == null ? Discipline.Undefined : ProjectStructureHelper.ResolveModelDiscipline(source, name));
+                    if (bySource.Count < MaxSources)
+                    {
+                        bySource.Add(source, file);
+                    }
+                }
+
+                return file;
+            }
         }
 
         internal static string ExtractModelFileName(string rawSourceFile)

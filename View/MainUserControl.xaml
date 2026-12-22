@@ -157,10 +157,6 @@
                 <DockPanel Margin="6">
                     <StackPanel DockPanel.Dock="Top">
                         <WrapPanel>
-                            <Button Content="Обновить проверки"
-                                    ToolTip="Удалить все текущие проверки, затем создать (или импортировать из XML-шаблона) и запустить проверки заново."
-                                    IsEnabled="{Binding CanUpdateChecks}"
-                                    Click="Update_Click" />
                             <Button Content="Удалить выделенные проверки"
                                     Click="DeleteClashTests_Click">
                                 <Button.Style>
@@ -185,7 +181,7 @@
                                     <ComboBoxItem Content="Exel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
                                 </ComboBox>
                                 <Button Content="Экспорт отчёта"
-                                        ToolTip="Сохранить отчёты рядом с файлом Navisworks (.nwf) в отдельной папке выбранного шаблона"
+                                        ToolTip="Удалить текущие проверки, создать и запустить их заново, затем сохранить отчёты рядом с файлом Navisworks."
                                         IsEnabled="{Binding CanExportReport}"
                                         Click="Export_Click" />
                             </StackPanel>

@@ -31,8 +31,6 @@ namespace ClashManager.View
         private DispatcherOperation pendingClashTestsRefresh;
         private List<ItemFileModel> itemViewModelList = new List<ItemFileModel>();
         private readonly OperationGate operations = new OperationGate();
-        private readonly Dictionary<string, HashSet<ClashExportFormat>> exportedReportFormatsByTemplate =
-            new Dictionary<string, HashSet<ClashExportFormat>>(StringComparer.OrdinalIgnoreCase);
         private bool searchPropertiesDirty = true;
         private const int MaxValueSuggestions = 2000;
         private const int MaxCachedValueLists = 200;
@@ -117,7 +115,7 @@ namespace ClashManager.View
                 // Keep the DataGrid's regular rows panel while there are no models.
                 UpdateModelGridGrouping(value != null && value.Count > 0);
                 OnPropertyChanged(nameof(ModelItemCollectionView));
-                OnPropertyChanged(nameof(CanUpdateChecks));
+                OnPropertyChanged(nameof(CanExportReport));
             }
         }
 
@@ -152,7 +150,6 @@ namespace ClashManager.View
                 clashTests = value;
                 LogManager.Debug(nameof(MainUserControl), $"ClashTests count: {clashTests.Count}");
                 OnPropertyChanged(nameof(ClashTests));
-                OnPropertyChanged(nameof(CanExportReport));
             }
         }
 
@@ -163,11 +160,9 @@ namespace ClashManager.View
                 : (ClashExportFormat?)null;
 
 
-        public bool CanExportReport => ClashTests.Count > 0
+        public bool CanExportReport => (SelectedXmlTemplate.Length > 0 || ModelItemCollectionView?.Count > 0)
             && !operations.IsActive(PaneOperation.Exporting)
-            && !operations.IsActive(PaneOperation.UpdatingClashes)
-            && SelectedExportFormat is ClashExportFormat format
-            && !HasExportedFormat(CurrentExportTemplateFolderName, format);
+            && SelectedExportFormat.HasValue;
 
 
         private string GetSelectedTemplateName()
@@ -175,35 +170,6 @@ namespace ClashManager.View
             return string.IsNullOrWhiteSpace(SelectedXmlTemplate)
                 ? null
                 : Path.GetFileNameWithoutExtension(SelectedXmlTemplate);
-        }
-
-
-        private string CurrentExportTemplateFolderName => ExportHelpers.GetTemplateFolderName(GetSelectedTemplateName());
-
-
-        private bool HasExportedFormat(string templateFolderName, ClashExportFormat format)
-        {
-            return exportedReportFormatsByTemplate.TryGetValue(templateFolderName, out HashSet<ClashExportFormat> formats)
-                && formats.Contains(format);
-        }
-
-
-        private void MarkExportedFormat(string templateFolderName, ClashExportFormat format)
-        {
-            if (!exportedReportFormatsByTemplate.TryGetValue(templateFolderName, out HashSet<ClashExportFormat> formats))
-            {
-                formats = new HashSet<ClashExportFormat>();
-                exportedReportFormatsByTemplate[templateFolderName] = formats;
-            }
-
-            formats.Add(format);
-        }
-
-
-        private void ResetExportedFormats()
-        {
-            exportedReportFormatsByTemplate.Clear();
-            OnPropertyChanged(nameof(CanExportReport));
         }
 
 
@@ -228,14 +194,9 @@ namespace ClashManager.View
             {
                 selectedXmlTemplate = value ?? string.Empty;
                 OnPropertyChanged(nameof(SelectedXmlTemplate));
-                OnPropertyChanged(nameof(CanUpdateChecks));
                 OnPropertyChanged(nameof(CanExportReport));
             }
         }
-
-
-        // An XML template needs no loaded models; the default flow does.
-        public bool CanUpdateChecks => SelectedXmlTemplate.Length > 0 || ModelItemCollectionView?.Count > 0;
 
 
         private bool autoGroupResults = true;
@@ -367,17 +328,10 @@ namespace ClashManager.View
         }
 
 
-        private void ClearExportStatus()
+        private void InvalidateExportStatus()
         {
             ExportStatusText = string.Empty;
             ExportStatusToolTip = null;
-        }
-
-
-        private void InvalidateExportStatus()
-        {
-            ResetExportedFormats();
-            ClearExportStatus();
         }
 
 
@@ -451,7 +405,7 @@ namespace ClashManager.View
         private bool OperationRefreshesClashTests()
         {
             PaneOperation operation = operations.Active;
-            return operation == PaneOperation.UpdatingClashes || operation == PaneOperation.DeletingClashTests
+            return operation == PaneOperation.DeletingClashTests
                 || OperationRefreshesModels() || operation == PaneOperation.Exporting;
         }
 
@@ -853,76 +807,6 @@ namespace ClashManager.View
         }
 
 
-        private void Update_Click(object sender, RoutedEventArgs args)
-        {
-            Document document = activeDocument;
-            DocumentClashTests clashData = document?.GetClash()?.TestsData;
-            if (clashData == null || operations.IsBusy)
-            {
-                return;
-            }
-
-            bool groupResults = AutoGroupResults;
-            string xmlTemplatePath = SelectedXmlTemplate;
-
-            PauseSearchPropertiesLoad();
-            if (!operations.TryEnter(PaneOperation.UpdatingClashes))
-            {
-                return;
-            }
-
-            OnPropertyChanged(nameof(CanExportReport));
-            try
-            {
-                ClashRebuildResult result = xmlTemplatePath.Length > 0
-                    ? RunXmlTemplate(document, clashData, xmlTemplatePath, groupResults)
-                    : ClashDetectHelpers.RebuildClashTests(
-                        document,
-                        clashData,
-                        itemViewModelList,
-                        skipComplete: false,
-                        groupResults: groupResults,
-                        clearExistingTests: true);
-
-                ResetExportedFormats();
-
-                if (!result.HasEnoughModels)
-                {
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
-                        "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                else
-                {
-                    if (result.WasCanceled)
-                    {
-                        LogManager.Info(nameof(MainUserControl), $"Clash update was canceled by user ({result.ExecutedCount}/{result.PendingRunCount}).");
-                    }
-                    else if (ReferenceEquals(document, activeDocument) && !document.IsDisposed && !document.IsClear)
-                    {
-                        SaveUpdatedDocument(document);
-                    }
-
-                    ExportStatusText = ClashStatusFormatter.ClashUpdateText(result);
-                    ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(result);
-                }
-            }
-            catch (Exception ex)
-            {
-                InvalidateExportStatus();
-                ShowCommandError("Проверка коллизий", ex);
-            }
-            finally
-            {
-                operations.Exit();
-                OnPropertyChanged(nameof(CanExportReport));
-                if (activeDocument != null && !activeDocument.IsDisposed)
-                {
-                    UploadClashTestCollectionView(activeDocument);
-                }
-            }
-        }
-
-
         private static void SaveUpdatedDocument(Document document)
         {
             try
@@ -1111,23 +995,11 @@ namespace ClashManager.View
                     $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}");
             }
 
-            ClashTemplateImporter.ImportResult imported = ClashTemplateImporter.Import(document, path, clearExistingTests: true);
-            LogManager.Info(nameof(MainUserControl), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{path}', removed {imported.RemovedTests}, skipped {imported.Skipped.Count}.");
-            if (imported.Skipped.Count > 0)
-            {
-                MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    $"Пропущено (дубль не удалён): {imported.Skipped.Count}{Environment.NewLine}{Environment.NewLine}{ClashStatusFormatter.FileListPreview(imported.Skipped, 20)}",
-                    "Импорт проверок", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-
-            if (imported.TestNames.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    $"В шаблоне «{Path.GetFileNameWithoutExtension(path)}» нет проверок для запуска (импортировано наборов: {imported.Sets}).");
-            }
+            ClashTemplateImporter.ImportResult imported = ClashTemplateImporter.Import(document, path);
+            LogManager.Info(nameof(MainUserControl), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{path}', removed {imported.RemovedTests}.");
 
             ClashRebuildResult result = ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, itemViewModelList, groupResults);
-            result.AddedCount = imported.TestNames.Distinct(StringComparer.Ordinal).Count();
+            result.AddedCount = result.PendingRunCount;
             result.RemovedCount = imported.RemovedTests;
             return result;
         }
@@ -1139,10 +1011,59 @@ namespace ClashManager.View
         }
 
 
+        private bool IsCurrentDocument(Document document) =>
+            ReferenceEquals(document, activeDocument) && !document.IsDisposed && !document.IsClear
+            && ReferenceEquals(document, NavisApplication.ActiveDocument);
+
+
+        private bool TryPrepareReport(Document document, out int removedDuplicates)
+        {
+            removedDuplicates = 0;
+            DocumentClashTests clashData = document.GetClash()?.TestsData
+                ?? throw new InvalidOperationException("Проверки коллизий недоступны.");
+
+            string path = SelectedXmlTemplate;
+            ClashRebuildResult update = path.Length > 0
+                ? RunXmlTemplate(document, clashData, path, AutoGroupResults)
+                : ClashDetectHelpers.RebuildClashTests(document, clashData, itemViewModelList,
+                    skipComplete: false, groupResults: AutoGroupResults, clearExistingTests: true);
+
+            if (!IsCurrentDocument(document))
+            {
+                return false;
+            }
+
+            if (!update.HasEnoughModels)
+            {
+                MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
+                    "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+
+            if (update.WasCanceled)
+            {
+                ExportStatusText = ClashStatusFormatter.ClashUpdateText(update);
+                ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(update);
+                return false;
+            }
+
+            if (!update.CanExport(clashData.Tests.Count))
+            {
+                throw new InvalidOperationException(update.PendingRunCount == 0
+                    ? "Нет проверок для запуска. Проверьте выбранные модели и дисциплины."
+                    : "Выполнены не все проверки документа. Отчёт не создан.");
+            }
+
+            removedDuplicates = update.RemovedDuplicateCount;
+            SaveUpdatedDocument(document);
+            return IsCurrentDocument(document);
+        }
+
+
         private void Export_Click(object sender, RoutedEventArgs args)
         {
             Document document = activeDocument;
-            if (document == null || !CanExportReport || operations.IsBusy
+            if (document == null || !IsCurrentDocument(document) || !CanExportReport
                 || !(SelectedExportFormat is ClashExportFormat format))
             {
                 return;
@@ -1153,17 +1074,31 @@ namespace ClashManager.View
                 return;
             }
 
-            OnPropertyChanged(nameof(CanExportReport));
-            string templateName = GetSelectedTemplateName();
-            string templateFolderName = ExportHelpers.GetTemplateFolderName(templateName);
-            System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
             try
             {
+                OnPropertyChanged(nameof(CanExportReport));
+                string templateName = GetSelectedTemplateName();
+                if (!ExportHelpers.TryResolveDocumentReportTarget(ExportHelpers.GetDocumentFilePath(document), templateName, out _, out string error))
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, error, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                pendingClashTestsRefresh?.Abort();
+                pendingClashTestsRefresh = null;
+                PauseSearchPropertiesLoad();
+                InvalidateExportStatus();
+                if (!TryPrepareReport(document, out int removedDuplicates))
+                {
+                    return;
+                }
+
+                System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
                 ClashReportBatchExportResult result;
                 Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
                 try
                 {
-                    result = ExportHelpers.ExportNextToDocument(document, format, templateName);
+                    result = ExportHelpers.ExportNextToDocument(document, format, templateName, removedDuplicates);
                 }
                 finally
                 {
@@ -1173,7 +1108,6 @@ namespace ClashManager.View
                 string timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
                 if (result.IsSuccess)
                 {
-                    MarkExportedFormat(templateFolderName, format);
                     ExportStatusText = ClashStatusFormatter.ExportSuccessText(result, timestamp);
                     ExportStatusToolTip = ClashStatusFormatter.FileListPreview(result.SavedFiles, 20);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
@@ -1189,14 +1123,14 @@ namespace ClashManager.View
                 }
                 else
                 {
-                    ClearExportStatus();
+                    InvalidateExportStatus();
                     MessageBox.Show(NavisApplication.Gui.MainWindow, ClashStatusFormatter.ExportFailureMessage(result),
                         "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             catch (Exception ex)
             {
-                ClearExportStatus();
+                InvalidateExportStatus();
                 ShowCommandError("Экспорт отчёта", ex);
             }
             finally

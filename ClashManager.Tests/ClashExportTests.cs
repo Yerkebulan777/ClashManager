@@ -331,6 +331,20 @@ namespace ClashManager.Tests
             }
         }
 
+        [Fact]
+        public void SourceFileCache_DistinguishesSameNameInDifferentSections()
+        {
+            var cache = new ClashReportBuilder.SourceFileCache();
+            const string structural = @"C:\Project\02_KR\05_NWC\CustomModel.nwc";
+            const string fireAlarm = @"C:\Project\07_PS\05_NWC\CustomModel.nwc";
+
+            Assert.Equal(("CustomModel", Discipline.StructuralDesign), cache.ResolveSource(structural));
+            Assert.Equal(("CustomModel", Discipline.FireAlarmSystems), cache.ResolveSource(fireAlarm));
+            Assert.Equal(("CustomModel", Discipline.StructuralDesign), cache.ResolveSource(structural));
+            Assert.Null(cache.ResolveSource(null).FileName);
+            Assert.Null(cache.ResolveSource("  ").FileName);
+        }
+
         [Theory]
         [InlineData(@"C:\Projects\AR\0671_01_01_S2_AR_01_M3.nwc", "0671_01_01_S2_AR_01_M3")]
         [InlineData(@"\\server\share\models\0671_01_01_S1_KR_01_M3.rvt", "0671_01_01_S1_KR_01_M3")]

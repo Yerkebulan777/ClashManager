@@ -25,12 +25,12 @@ namespace ClashManager.Tests
         {
             OperationGate gate = new OperationGate();
 
-            Assert.True(gate.TryEnter(PaneOperation.UpdatingClashes));
+            Assert.True(gate.TryEnter(PaneOperation.Exporting));
 
             Assert.True(gate.IsBusy);
-            Assert.Equal(PaneOperation.UpdatingClashes, gate.Active);
-            Assert.True(gate.IsActive(PaneOperation.UpdatingClashes));
-            Assert.False(gate.IsActive(PaneOperation.Exporting));
+            Assert.Equal(PaneOperation.Exporting, gate.Active);
+            Assert.True(gate.IsActive(PaneOperation.Exporting));
+            Assert.False(gate.IsActive(PaneOperation.LoadingModels));
         }
 
 
@@ -40,11 +40,11 @@ namespace ClashManager.Tests
         public void Enter_WhileAnotherOperationRuns_FailsAndKeepsTheRunningOne(bool sameOperation)
         {
             OperationGate gate = new OperationGate();
-            gate.TryEnter(PaneOperation.UpdatingClashes);
+            gate.TryEnter(PaneOperation.Exporting);
 
-            Assert.False(gate.TryEnter(sameOperation ? PaneOperation.UpdatingClashes : PaneOperation.Exporting));
+            Assert.False(gate.TryEnter(sameOperation ? PaneOperation.Exporting : PaneOperation.LoadingModels));
 
-            Assert.Equal(PaneOperation.UpdatingClashes, gate.Active);
+            Assert.Equal(PaneOperation.Exporting, gate.Active);
         }
 
 
@@ -86,6 +86,28 @@ namespace ClashManager.Tests
             ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true, Elapsed = TimeSpan.FromSeconds(seconds) };
             configure?.Invoke(result);
             return result;
+        }
+
+
+        [Theory]
+        [InlineData(true, false, 2, 2, 2, true)]
+        [InlineData(false, false, 2, 2, 2, false)]
+        [InlineData(true, true, 2, 2, 2, false)]
+        [InlineData(true, false, 0, 0, 0, false)]
+        [InlineData(true, false, 2, 1, 1, false)]
+        [InlineData(true, false, 2, 2, 3, false)]
+        [InlineData(true, false, 2, 2, 1, false)]
+        public void ExportRequiresCompleteRun(bool enoughModels, bool canceled, int pending, int executed, int current, bool expected)
+        {
+            var result = new ClashRebuildResult
+            {
+                HasEnoughModels = enoughModels,
+                WasCanceled = canceled,
+                PendingRunCount = pending,
+                ExecutedTestIds = new Guid[executed]
+            };
+
+            Assert.Equal(expected, result.CanExport(current));
         }
 
 

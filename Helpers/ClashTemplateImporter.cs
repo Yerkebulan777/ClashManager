@@ -87,12 +87,11 @@ namespace ClashManager.Helpers
         {
             public int Sets { get; set; }
             public int RemovedTests { get; set; }
-            public List<string> Skipped { get; } = new List<string>();
             public List<string> TestNames { get; } = new List<string>();
         }
 
 
-        public static ImportResult Import(Document document, string xmlPath, bool clearExistingTests = false)
+        public static ImportResult Import(Document document, string xmlPath)
         {
             XElement exchange = XDocument.Load(xmlPath).Root
                 ?? throw new InvalidOperationException("Пустой XML-файл.");
@@ -100,110 +99,80 @@ namespace ClashManager.Helpers
 
             List<XElement> setElements = exchange.Descendants("selectionset").ToList();
             List<XElement> testElements = exchange.Descendants("clashtest").ToList();
-            if (setElements.Count == 0 && testElements.Count == 0)
+            if (testElements.Count == 0)
             {
-                throw new InvalidOperationException("В файле нет наборов поиска и проверок коллизий.");
+                throw new InvalidOperationException("В XML-шаблоне нет проверок коллизий.");
             }
 
-            DocumentClashTests clashData = document.GetClash()?.TestsData;
-            if (testElements.Count > 0 && clashData == null)
-            {
-                throw new InvalidOperationException("Clash Detective недоступен для текущего документа.");
-            }
-
+            DocumentClashTests clashData = document.GetClash()?.TestsData
+                ?? throw new InvalidOperationException("Clash Detective недоступен для текущего документа.");
             ImportResult result = new ImportResult();
-            List<string> skipped = result.Skipped;
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (XElement element in testElements)
+            {
+                string name = RequiredAttribute(element, "name");
+                if (!names.Add(name))
+                {
+                    throw new InvalidOperationException($"В XML-шаблоне повторяется имя проверки «{name}».");
+                }
+
+                result.TestNames.Add(name);
+            }
+
             using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
             {
+                foreach (XElement element in setElements)
+                {
+                    string name = RequiredAttribute(element, "name");
+                    using (SavedItem set = BuildSelectionSet(element, name, fileToDocument))
+                    {
+                        int index = RemoveSameNamed(() => document.SelectionSets.Value, name, item => document.SelectionSets.Remove(item));
+                        if (index < 0)
+                        {
+                            throw new InvalidOperationException($"Не удалось заменить набор «{name}».");
+                        }
+
+                        document.SelectionSets.InsertCopy(index, set);
+                        result.Sets++;
+                    }
+                }
+
+                var tests = new List<SavedItem>(testElements.Count);
                 try
                 {
-                    result.Sets = ImportAll(setElements, "Набор", xmlPath, skipped,
-                        (element, name) => BuildSelectionSet(element, name, fileToDocument),
-                        () => document.SelectionSets.Value,
-                        item => document.SelectionSets.Remove(item),
-                        (index, item) => document.SelectionSets.InsertCopy(index, item),
-                        null);
-                    if (clashData != null && testElements.Count > 0)
+                    for (int i = 0; i < testElements.Count; i++)
                     {
-                        List<(string Name, SavedItem Test)> builtTests = new List<(string Name, SavedItem Test)>(testElements.Count);
-                        try
-                        {
-                            foreach (XElement element in testElements)
-                            {
-                                string name = RequiredAttribute(element, "name");
-                                builtTests.Add((name, BuildClashTest(document, element, name, fileToDocument)));
-                            }
+                        tests.Add(BuildClashTest(document, testElements[i], result.TestNames[i], fileToDocument));
+                    }
 
-                            if (clearExistingTests)
-                            {
-                                result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
-                            }
+                    result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
+                    if (clashData.Tests.Count != 0)
+                    {
+                        throw new InvalidOperationException("Не удалось удалить прежние проверки.");
+                    }
 
-                            foreach ((string Name, SavedItem Test) built in builtTests)
-                            {
-                                int index = RemoveSameNamed(() => clashData.Tests, built.Name, item => clashData.TestsRemove((ClashTest)item));
-                                if (index < 0)
-                                {
-                                    string message = $"Проверка «{built.Name}»: не удалось удалить существующий дубль";
-                                    skipped.Add(message);
-                                    LogManager.Warn(nameof(ClashTemplateImporter), $"Skipped on import from '{xmlPath}': {message}");
-                                    continue;
-                                }
+                    foreach (SavedItem test in tests)
+                    {
+                        clashData.TestsAddCopy((ClashTest)test);
+                    }
 
-                                clashData.TestsInsertCopy(index, (ClashTest)built.Test);
-                                result.TestNames.Add(built.Name);
-                            }
-                        }
-                        finally
-                        {
-                            for (int i = 0; i < builtTests.Count; i++)
-                            {
-                                builtTests[i].Test.Dispose();
-                            }
-                        }
+                    if (clashData.Tests.Count != tests.Count)
+                    {
+                        throw new InvalidOperationException("Не удалось импортировать все проверки шаблона.");
                     }
                 }
                 finally
                 {
-                    transaction.Commit();
+                    foreach (SavedItem test in tests)
+                    {
+                        test.Dispose();
+                    }
                 }
+
+                transaction.Commit();
             }
 
             return result;
-        }
-
-
-        /// <summary>
-        /// For each element: build the replacement first (a bad template throws before anything is deleted),
-        /// remove same-named root items, then insert at the old position. Skips and logs the item if a duplicate survives.
-        /// </summary>
-        private static int ImportAll(
-            List<XElement> elements, string label, string xmlPath, List<string> skipped,
-            Func<XElement, string, SavedItem> build, Func<SavedItemCollection> getRootItems,
-            Action<SavedItem> remove, Action<int, SavedItem> insert, List<string> importedNames)
-        {
-            int imported = 0;
-            foreach (XElement element in elements)
-            {
-                string name = RequiredAttribute(element, "name");
-                using (SavedItem replacement = build(element, name))
-                {
-                    int index = RemoveSameNamed(getRootItems, name, remove);
-                    if (index < 0)
-                    {
-                        string message = $"{label} «{name}»: не удалось удалить существующий дубль";
-                        skipped.Add(message);
-                        LogManager.Warn(nameof(ClashTemplateImporter), $"Skipped on import from '{xmlPath}': {message}");
-                        continue;
-                    }
-
-                    insert(index, replacement);
-                    importedNames?.Add(name);
-                    imported++;
-                }
-            }
-
-            return imported;
         }
 
 
