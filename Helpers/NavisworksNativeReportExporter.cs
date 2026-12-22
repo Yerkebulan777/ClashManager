@@ -5,8 +5,10 @@ using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashManager.Helpers
 {
@@ -73,8 +75,9 @@ namespace ClashManager.Helpers
         /// Each report is rendered into its own %TEMP% folder and then moved to the target; each test's assets
         /// go to a sibling &lt;test&gt;_files folder next to its report file (as in standard Navisworks export).
         /// A failing test never stops the others: its error is added to <paramref name="errors"/>.
+        /// Returns the cancel notice when the user cancelled, otherwise null.
         /// </summary>
-        internal static void ExportReports(
+        internal static string ExportReports(
             Document doc,
             ClashExportFormat format,
             DocumentReportTarget target,
@@ -90,7 +93,7 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData = doc.GetClash()?.TestsData;
             if (clashData == null)
             {
-                return;
+                return null;
             }
 
             if (!LcClClashReport.IsInitialised())
@@ -170,7 +173,7 @@ namespace ClashManager.Helpers
                     $"Writing {tests.Count} native clash report(s) via %TEMP% (driver: {driverDescription}, {format}: {formatterDescription}).");
                 LcClClashReport.SetCurrentReportFormatter(formatterIndex);
                 string reportDirectory = isHtml ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
-                ExportPass(doc, format, reportDirectory, tests, clashTestsById, savedFiles, errors);
+                return ExportPass(doc, format, reportDirectory, tests, clashTestsById, savedFiles, errors);
             }
             finally
             {
@@ -228,7 +231,7 @@ namespace ClashManager.Helpers
                 out description);
         }
 
-        private static void ExportPass(
+        private static string ExportPass(
             Document doc,
             ClashExportFormat format,
             string targetDirectory,
@@ -241,19 +244,32 @@ namespace ClashManager.Helpers
             string extension = "." + formatName.ToLowerInvariant();
             HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Names are assigned once, in test order, so a postponed report keeps its own file name.
-            var reports = tests
-                .Select(test => (Test: test, Stem: ClashReportFileWriter.SanitizeFileName(test.Name, usedNames)))
-                .ToList();
-            var busy = new List<(ClashReportTest Test, string Stem)>();
-            foreach ((ClashReportTest test, string stem) in reports)
+            var pending = new Queue<(ClashReportTest Test, string Stem, bool IsRetry)>(tests
+                .Select(test => (test, ClashReportFileWriter.SanitizeFileName(test.Name, usedNames), false)));
+            int total = pending.Count;
+            // Cancel is honoured between tests only: the native writer cannot be interrupted.
+            Progress progress = NavisApplication.BeginProgress("Экспорт отчётов", $"{formatName}: отчётов по тестам — {total}");
+            try
             {
-                TryExport(test, stem, isRetry: false);
-            }
+                // A busy report is re-queued at the tail: its file may be closed while the others are exported.
+                while (pending.Count > 0 && progress.Update((double)(total - pending.Count) / total))
+                {
+                    (ClashReportTest test, string stem, bool isRetry) = pending.Dequeue();
+                    TryExport(test, stem, isRetry);
+                }
 
-            // Busy reports go last: their files may have been closed while the others were exported.
-            foreach ((ClashReportTest test, string stem) in busy)
+                if (pending.Count > 0)
+                {
+                    string canceled = $"{format}: экспорт отменён, обработано тестов {total - pending.Count} из {total}.";
+                    LogManager.Info(nameof(NavisworksNativeReportExporter), canceled);
+                    return canceled + " Для остальных тестов в папке остались прежние отчёты (если были).";
+                }
+
+                return null;
+            }
+            finally
             {
-                TryExport(test, stem, isRetry: true);
+                NavisApplication.EndProgress();
             }
 
             void TryExport(ClashReportTest test, string stem, bool isRetry)
@@ -269,7 +285,7 @@ namespace ClashManager.Helpers
                     // Checked before the expensive export; a read-only report throws here, before its images are touched.
                     if (!isRetry && FileWriteHelper.IsLocked(targetFile))
                     {
-                        busy.Add((test, stem));
+                        pending.Enqueue((test, stem, true));
                         return;
                     }
 
@@ -288,9 +304,10 @@ namespace ClashManager.Helpers
 
                     string assetsFolderName = stem + ClashReportFileWriter.AssetsFolderSuffix;
                     string testImagesDirectory = Path.Combine(targetDirectory, assetsFolderName);
+                    Stopwatch testTimer = Stopwatch.StartNew();
                     ExportSingleReport(doc, extension, targetFile, testImagesDirectory, assetsFolderName + "/");
                     savedFiles.Add(targetFile);
-                    LogManager.Info(nameof(NavisworksNativeReportExporter), $"Exported {format} clash report to '{targetFile}'.");
+                    LogManager.Info(nameof(NavisworksNativeReportExporter), $"Exported {format} clash report to '{targetFile}' in {testTimer.ElapsedMilliseconds} ms.");
                 }
                 catch (Exception ex)
                 {

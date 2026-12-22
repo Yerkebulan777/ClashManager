@@ -1189,6 +1189,14 @@ namespace ClashManager.View
                     ExportStatusToolTip = ClashStatusFormatter.FileListPreview(result.SavedFiles, 20);
                     LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
                 }
+                else if (result.CancelNotice != null)
+                {
+                    ExportStatusText = ClashStatusFormatter.ExportCanceledText(result, timestamp);
+                    ExportStatusToolTip = ClashStatusFormatter.ExportCanceledMessage(result);
+
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, ExportStatusToolTip, "Экспорт отчёта", MessageBoxButtons.OK,
+                        result.Errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                }
                 else if (result.SavedFiles.Count > 0)
                 {
                     ExportStatusText = ClashStatusFormatter.ExportPartialText(result, timestamp);

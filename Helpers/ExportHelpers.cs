@@ -3,6 +3,7 @@ using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -14,19 +15,23 @@ namespace ClashManager.Helpers
             string targetDirectory,
             IReadOnlyList<string> savedFiles,
             IReadOnlyList<string> errors,
-            int removedDuplicateCount = 0)
+            int removedDuplicateCount = 0,
+            string cancelNotice = null)
         {
             TargetDirectory = targetDirectory ?? string.Empty;
             SavedFiles = savedFiles ?? Array.Empty<string>();
             Errors = errors ?? Array.Empty<string>();
             RemovedDuplicateCount = removedDuplicateCount;
+            CancelNotice = cancelNotice;
         }
 
         public string TargetDirectory { get; }
         public IReadOnlyList<string> SavedFiles { get; }
         public IReadOnlyList<string> Errors { get; }
         public int RemovedDuplicateCount { get; }
-        public bool IsSuccess => Errors.Count == 0 && SavedFiles.Count > 0;
+        // Set when the user cancelled the export; a cancel is not an error.
+        public string CancelNotice { get; }
+        public bool IsSuccess => CancelNotice == null && Errors.Count == 0 && SavedFiles.Count > 0;
     }
 
 
@@ -158,6 +163,7 @@ namespace ClashManager.Helpers
             string targetDirectory = string.Empty;
             List<string> savedFiles = new List<string>();
             List<string> errors = new List<string>();
+            string cancelNotice = null;
             try
             {
                 documentPath = GetDocumentFilePath(doc);
@@ -167,7 +173,9 @@ namespace ClashManager.Helpers
                 }
 
                 targetDirectory = target.DirectoryPath;
+                Stopwatch buildTimer = Stopwatch.StartNew();
                 IReadOnlyList<ClashReportTest> tests = ClashReportBuilder.Build(doc);
+                LogManager.Info(nameof(ExportHelpers), $"Built clash report data for {tests.Count} test(s) in {buildTimer.ElapsedMilliseconds} ms.");
 
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.
                 ExportExcelReport(tests, target, savedFiles, errors);
@@ -177,7 +185,7 @@ namespace ClashManager.Helpers
                     List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
                     if (testsWithClashes.Count > 0)
                     {
-                        NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, savedFiles, errors);
+                        cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, savedFiles, errors);
                     }
                 }
             }
@@ -187,7 +195,7 @@ namespace ClashManager.Helpers
                 errors.Add(ex.Message);
             }
 
-            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates);
+            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates, cancelNotice);
         }
 
         private static void ExportExcelReport(
@@ -199,9 +207,10 @@ namespace ClashManager.Helpers
             string filePath = Path.Combine(target.DirectoryPath, target.BaseFileName + ExcelClashReportExporter.DefaultExtension);
             try
             {
+                Stopwatch excelTimer = Stopwatch.StartNew();
                 ExcelExporter.Export(tests, filePath);
                 savedFiles.Add(filePath);
-                LogManager.Info(nameof(ExportHelpers), $"Exported Excel clash report to '{filePath}'.");
+                LogManager.Info(nameof(ExportHelpers), $"Exported Excel clash report to '{filePath}' in {excelTimer.ElapsedMilliseconds} ms.");
             }
             catch (Exception ex)
             {
