@@ -466,10 +466,10 @@ namespace ClashManager.Helpers
         }
 
 
-        // ClashTest derives from GroupItem, so match the concrete types; same-named folders are left alone.
+        // Match search sets only; same-named folders are left alone.
         private static bool IsSameNamed(SavedItem item, string name)
         {
-            return item.DisplayName == name && (item is SelectionSet || item is ClashTest);
+            return item.DisplayName == name && item is SelectionSet;
         }
     }
 }
