@@ -42,8 +42,10 @@ namespace ClashManager.Helpers
     {
         private const double RunFractionBeforeResultProcessing = 0.9;
 
-        public static List<string> GetNavisModels(Document document, string projectPath, out List<string> projectModelPaths)
+        public static List<string> GetNavisModels(Document document, string projectPath, out List<string> projectModelPaths,
+            out List<string> failedNames)
         {
+            failedNames = new List<string>();
             List<string> fileNames = new List<string>();
             projectModelPaths = new List<string>();
             if (!Directory.Exists(projectPath))
@@ -85,7 +87,6 @@ namespace ClashManager.Helpers
                 HashSet<string> afterPaths = new HashSet<string>(
                     document.Models.Select(model => PathHelper.GetUNCPath(model.FileName)),
                     StringComparer.OrdinalIgnoreCase);
-                List<string> failedNames = new List<string>();
                 foreach (var pending in pendingFiles)
                 {
                     if (afterPaths.Contains(pending.Path))
@@ -124,17 +125,10 @@ namespace ClashManager.Helpers
 
                 string modelPath = PathHelper.GetUNCPath(model.FileName);
                 string modelFileName = Path.GetFileName(modelPath);
-                if (!string.IsNullOrEmpty(model.SourceFileName)
-                    && !string.Equals(model.FileName, model.SourceFileName, StringComparison.OrdinalIgnoreCase))
+                if (IsOutdated(model))
                 {
-                    string sourcePath = PathHelper.GetUNCPath(model.SourceFileName);
-                    if (!string.Equals(modelPath, sourcePath, StringComparison.OrdinalIgnoreCase)
-                        && File.Exists(modelPath) && File.Exists(sourcePath)
-                        && File.GetLastWriteTimeUtc(modelPath) < File.GetLastWriteTimeUtc(sourcePath))
-                    {
-                        LogManager.Debug(nameof(ClashDetectHelpers), $"Skipped outdated model file: '{modelFileName}'");
-                        continue;
-                    }
+                    LogManager.Warn(nameof(ClashDetectHelpers), $"Skipped outdated model file: '{modelFileName}'");
+                    continue;
                 }
 
                 Discipline discipline = ProjectStructureHelper.ResolveModelDiscipline(modelPath, modelFileName);
@@ -167,6 +161,31 @@ namespace ClashManager.Helpers
             }
 
             return output;
+        }
+
+
+        /// <summary>Names of the models that <see cref="GetModelItemCollection"/> leaves out of the checks.</summary>
+        public static List<string> GetOutdatedModelNames(Document doc)
+        {
+            return doc.Models
+                .Where(model => model.RootItem != null && model.RootItem.HasModel && IsOutdated(model))
+                .Select(model => Path.GetFileName(model.FileName))
+                .ToList();
+        }
+
+
+        private static bool IsOutdated(Model model)
+        {
+            return !string.IsNullOrEmpty(model.SourceFileName)
+                && IsOlderThanSource(PathHelper.GetUNCPath(model.FileName), PathHelper.GetUNCPath(model.SourceFileName));
+        }
+
+
+        internal static bool IsOlderThanSource(string modelPath, string sourcePath)
+        {
+            return !string.Equals(modelPath, sourcePath, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(modelPath) && File.Exists(sourcePath)
+                && File.GetLastWriteTimeUtc(modelPath) < File.GetLastWriteTimeUtc(sourcePath);
         }
 
 
@@ -1192,7 +1211,8 @@ namespace ClashManager.Helpers
         }
 
 
-        public static void SaveAssemblyAsNwf(string projectPath, List<string> projectModelPaths)
+        public static void SaveAssemblyAsNwf(string projectPath, List<string> projectModelPaths,
+            Func<string, bool> confirmOverwrite)
         {
             if (!ProjectStructureHelper.TryGetProjectContentRoot(projectPath, out string projectRoot))
             {
@@ -1209,6 +1229,15 @@ namespace ClashManager.Helpers
             if (activeDocument == null)
             {
                 throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
+            }
+
+            // Re-saving the file that is already open loses nothing; any other existing file may hold tests and statuses.
+            bool isOpenFile = string.Equals(PathHelper.GetUNCPath(ExportHelpers.GetDocumentFilePath(activeDocument)),
+                PathHelper.GetUNCPath(targetFilePath), StringComparison.OrdinalIgnoreCase);
+            if (!isOpenFile && File.Exists(targetFilePath) && !confirmOverwrite(targetFilePath))
+            {
+                LogManager.Info(nameof(ClashDetectHelpers), $"Kept existing '{targetFilePath}', assembly not saved.");
+                return;
             }
 
             activeDocument.SaveFile(targetFilePath);

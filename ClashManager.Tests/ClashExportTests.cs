@@ -35,6 +35,24 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void IsOlderThanSource_TrueOnlyWhenCopyPredatesSource()
+        {
+            string source = Path.Combine(_tempDir, "model.rvt");
+            string copy = Path.Combine(_tempDir, "model.nwc");
+            File.WriteAllText(source, "s");
+            File.WriteAllText(copy, "c");
+            File.SetLastWriteTimeUtc(source, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+
+            File.SetLastWriteTimeUtc(copy, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            Assert.True(ClashDetectHelpers.IsOlderThanSource(copy, source));
+            Assert.False(ClashDetectHelpers.IsOlderThanSource(copy, source + ".missing"));
+
+            File.SetLastWriteTimeUtc(copy, new DateTime(2026, 1, 3, 0, 0, 0, DateTimeKind.Utc));
+            Assert.False(ClashDetectHelpers.IsOlderThanSource(copy, source));
+        }
+
+
+        [Fact]
         public void ExcelExporter_CreatesSummarySheetOnly()
         {
             string xlsxPath = Path.Combine(_tempDir, "report.xlsx");
