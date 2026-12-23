@@ -199,7 +199,7 @@ namespace ClashManager.Helpers
         }
 
 
-        public static List<ClashTestModel> GetClashTestModelCollection(Document document)
+        public static List<ClashTestModel> GetClashTestModelCollection(Document document, ISet<string> excludedFromReport)
         {
             DocumentClashTests clashData = document.GetClash()?.TestsData;
             if (clashData == null)
@@ -208,7 +208,7 @@ namespace ClashManager.Helpers
             }
 
             return clashData.Tests.OfType<ClashTest>()
-                .Select(test => new ClashTestModel(test))
+                .Select(test => new ClashTestModel(test, excludedFromReport))
                 .ToList();
         }
 
@@ -221,11 +221,7 @@ namespace ClashManager.Helpers
             bool groupResults = true,
             bool clearExistingTests = false)
         {
-            List<ItemFileModel> enabledModels = models
-                .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
-                    && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
-                .ToList();
-
+            List<ItemFileModel> enabledModels = GetCheckableModels(models);
             if (enabledModels.Count < 2)
             {
                 return new ClashRebuildResult();
@@ -234,13 +230,7 @@ namespace ClashManager.Helpers
             Stopwatch stopwatch = Stopwatch.StartNew();
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
 
-            ClashTest baseTemplate = new ClashTest
-            {
-                TestType = ClashTestType.Hard,
-                SimulationType = SimulationType.None,
-                SimulationStep = 0,
-                MergeComposites = true
-            };
+            ClashTest baseTemplate = CreateBaseTemplate();
 
             Progress progress = null;
             try
@@ -314,7 +304,6 @@ namespace ClashManager.Helpers
                             clashData,
                             testsToRun,
                             progress,
-                            groupResults,
                             out wasCanceled);
                     }
                 }
@@ -351,6 +340,61 @@ namespace ClashManager.Helpers
 
                 baseTemplate.Dispose();
             }
+        }
+
+
+        // Names the built-in rebuild would give its tests, without touching the document.
+        public static List<string> GetPlannedTestNames(Document document, List<ItemFileModel> models)
+        {
+            List<ItemFileModel> enabledModels = GetCheckableModels(models);
+            if (enabledModels.Count < 2)
+            {
+                return new List<string>();
+            }
+
+            double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
+            Progress progress = NavisApplication.BeginProgress("Проверка коллизий", "Подготовка списка проверок...");
+            try
+            {
+                using (ClashTest baseTemplate = CreateBaseTemplate())
+                {
+                    List<PlannedModelGroup<ItemFileModel>> planGroups = PrepareClashPlan(enabledModels, baseTemplate,
+                        millimetersToDocument, progress, out Dictionary<ItemFileModel, string> modelLabels, out bool wasCanceled);
+                    if (wasCanceled || planGroups == null)
+                    {
+                        return null;
+                    }
+
+                    return PlanClashTestSync(new List<ClashTest>(), planGroups, modelLabels, millimetersToDocument, baseTemplate, false)
+                        .Operations.Select(operation => operation.Spec.DisplayName)
+                        .ToList();
+                }
+            }
+            finally
+            {
+                NavisApplication.EndProgress();
+            }
+        }
+
+
+        private static List<ItemFileModel> GetCheckableModels(List<ItemFileModel> models)
+        {
+            return models
+                .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
+                    && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
+                .ToList();
+        }
+
+
+        private static ClashTest CreateBaseTemplate()
+        {
+            return new ClashTest
+            {
+                TestType = ClashTestType.Hard,
+                SimulationType = SimulationType.None,
+                SimulationStep = 0,
+                MergeComposites = true
+            };
         }
 
 
@@ -426,7 +470,7 @@ namespace ClashManager.Helpers
                     try
                     {
                         result.ExecutedTestIds = ExecuteScheduledTests(
-                            document, clashData, testsToRun, progress, groupResults, out bool wasCanceled);
+                            document, clashData, testsToRun, progress, out bool wasCanceled);
                         result.WasCanceled = wasCanceled;
                     }
                     finally
@@ -724,7 +768,6 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData,
             List<(Guid Guid, string DisplayName, int Weight)> testsToRun,
             Progress progress,
-            bool groupResults,
             out bool wasCanceled)
         {
             bool completed = false;
@@ -778,7 +821,7 @@ namespace ClashManager.Helpers
                 if (groupResults)
                 {
                     ClashGroupingResult groupingResult = ClashGroupingHelpers.Group(
-                        document, clashData, tests, GroupingMode.Storey, GroupingMode.DisciplineA, models, progress);
+                        document, clashData, tests, models, progress);
                     result.WasProcessingCanceled = groupingResult.WasCanceled;
                     result.RemovedDuplicateCount = groupingResult.RemovedDuplicateCount;
                 }

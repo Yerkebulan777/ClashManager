@@ -268,9 +268,9 @@ namespace ClashManager.Tests
         {
             Dictionary<string, ClashGroupingKey> crossings = new Dictionary<string, ClashGroupingKey>
             {
-                ["r1"] = ClashGroupingRules.LocationKey(0, "01 Этаж", "А-1 : 01 Этаж", "А", "1", 10, 20, false, keepSeparate: true),
-                ["r2"] = ClashGroupingRules.LocationKey(1, "02 Этаж", "А-1 : 02 Этаж", "А", "1", 10, 20, false, keepSeparate: true),
-                ["r3"] = ClashGroupingRules.LocationKey(0, "01 Этаж", "А-1 : 01 Этаж", "А", "1", 30, 20, false, keepSeparate: true)
+                ["r1"] = ClashGroupingRules.LocationKey("А-1 : 01 Этаж", "А", "1", 10, 20),
+                ["r2"] = ClashGroupingRules.LocationKey("А-1 : 02 Этаж", "А", "1", 10, 20),
+                ["r3"] = ClashGroupingRules.LocationKey("А-1 : 01 Этаж", "А", "1", 30, 20)
             };
 
             ClashGroupingPlan<string> plan = ClashGroupingPlanner.Plan(
@@ -279,23 +279,6 @@ namespace ClashManager.Tests
                 Keys(crossings));
 
             Assert.Equal("01 Этаж_А-1=r1,r2 / loose: r3", Describe(plan));
-        }
-
-
-        [Fact]
-        public void Plan_WithoutFirstKeySource_LeavesEveryItemLoose()
-        {
-            ClashGroupingPlan<string> plan = ClashGroupingPlanner.Plan(
-                new[] { "r1", "r2" },
-                null,
-                Keys(new Dictionary<string, ClashGroupingKey>
-                {
-                    ["r1"] = Key("a1", "A-1"),
-                    ["r2"] = Key("a1", "A-1")
-                }));
-
-            Assert.Empty(plan.Groups);
-            Assert.Equal(new[] { "r1", "r2" }, plan.LooseItems);
         }
 
 
@@ -353,16 +336,16 @@ namespace ClashManager.Tests
             };
             Dictionary<string, ClashGroupingKey> crossings = new Dictionary<string, ClashGroupingKey>
             {
-                ["r1"] = Crossing("Б-2", "Б", "2", 20, 30),
-                ["r2"] = Crossing("Б-2", "Б", "2", 20, 30),
-                ["r3"] = Crossing("A-1", "A", "1", 10, 20),
-                ["r4"] = Crossing("A-1", "A", "1", 10, 20),
-                ["r5"] = Crossing("A-2", "A", "2", 10, 30),
-                ["r6"] = Crossing("A-1", "A", "1", 10, 20),
-                ["r7"] = Crossing("A-1", "A", "1", 10, 20),
-                ["r8"] = Crossing("Б-2", "Б", "2", 20, 30),
-                ["r9"] = Crossing("Б-2", "Б", "2", 20, 30),
-                ["r10"] = Crossing("В-3", "В", "3", 30, 40)
+                ["r1"] = Crossing("Б-2", 20, 30),
+                ["r2"] = Crossing("Б-2", 20, 30),
+                ["r3"] = Crossing("A-1", 10, 20),
+                ["r4"] = Crossing("A-1", 10, 20),
+                ["r5"] = Crossing("A-2", 10, 30),
+                ["r6"] = Crossing("A-1", 10, 20),
+                ["r7"] = Crossing("A-1", 10, 20),
+                ["r8"] = Crossing("Б-2", 20, 30),
+                ["r9"] = Crossing("Б-2", 20, 30),
+                ["r10"] = Crossing("В-3", 30, 40)
             };
 
             ClashGroupingPlan<string> plan = ClashGroupingPlanner.Plan(
@@ -375,9 +358,9 @@ namespace ClashManager.Tests
         }
 
 
-        private static ClashGroupingKey Crossing(string name, string firstAxis, string secondAxis, double x, double y)
+        private static ClashGroupingKey Crossing(string name, double x, double y)
         {
-            return ClashGroupingRules.LocationKey(0, "01 Этаж", name, firstAxis, secondAxis, x, y, false);
+            return ClashGroupingKey.Create(name, name, ClashGroupingRules.SortableNumber(y) + ClashGroupingRules.SortableNumber(x));
         }
     }
 
@@ -457,39 +440,10 @@ namespace ClashManager.Tests
 
 
         [Fact]
-        public void LocationKey_NamesTheLevelOnlyWhenTheLocationIsTheWholeGroupName()
-        {
-            ClashGroupingKey top = ClashGroupingRules.LocationKey(1, "02 Этаж", "A-1", "A", "1", 10, 20, true);
-            ClashGroupingKey inner = ClashGroupingRules.LocationKey(1, "02 Этаж", "A-1", "A", "1", 10, 20, false);
-
-            Assert.Equal("A-1 : 02 Этаж", top.Label);
-            Assert.Equal("A-1", inner.Label);
-            Assert.Equal(top.Id, inner.Id);
-        }
-
-
-        [Fact]
-        public void LocationKey_SeparatesTheCrossingsOfDifferentLevels_AndSortsByLevelThenByPlace()
-        {
-            ClashGroupingKey ground = ClashGroupingRules.LocationKey(0, "01 Этаж", "A-1", "A", "1", 10, 20, true);
-            ClashGroupingKey upper = ClashGroupingRules.LocationKey(1, "02 Этаж", "A-1", "A", "1", 10, 20, true);
-            ClashGroupingKey east = ClashGroupingRules.LocationKey(0, "01 Этаж", "Б-1", "Б", "1", 30, 20, true);
-            ClashGroupingKey north = ClashGroupingRules.LocationKey(0, "01 Этаж", "A-2", "A", "2", 10, 40, true);
-
-            Assert.NotEqual(ground.Id, upper.Id);
-
-            List<ClashGroupingKey> sorted = new List<ClashGroupingKey> { north, upper, ground, east }
-                .OrderBy(key => key.SortKey, StringComparer.Ordinal)
-                .ToList();
-            Assert.Equal(new[] { ground, east, north, upper }, sorted);
-        }
-
-
-        [Fact]
         public void LocationKey_WithoutTheNameOfTheCrossing_JoinsTheAxes()
         {
-            Assert.Equal("A-1 : 01 Этаж", ClashGroupingRules.LocationKey(0, "01 Этаж", null, "A", "1", 0, 0, true).Label);
-            Assert.Equal("Без имени", ClashGroupingRules.LocationKey(0, null, null, null, null, 0, 0, false).Label);
+            Assert.Equal("A-1", ClashGroupingRules.LocationKey(null, "A", "1", 0, 0).Label);
+            Assert.Equal("Без имени", ClashGroupingRules.LocationKey(null, null, null, 0, 0).Label);
         }
 
 
@@ -520,35 +474,6 @@ namespace ClashManager.Tests
             // Negative zero is the number zero, so it shares its code.
             Assert.Equal(codes.Length - 1, codes.Distinct().Count());
             Assert.Equal(ClashGroupingRules.SortableNumber(0), ClashGroupingRules.SortableNumber(double.NaN));
-        }
-
-
-        [Theory]
-        [InlineData(GroupingMode.None, "нет")]
-        [InlineData(GroupingMode.Storey, "Этаж")]
-        [InlineData(GroupingMode.Location, "Пересечение осей")]
-        [InlineData(GroupingMode.ClashElement, "Элемент АР/КЖ")]
-        [InlineData(GroupingMode.ElementCategory, "Категория АР/КЖ")]
-        [InlineData(GroupingMode.MepSystem, "Система ВК/ОВ")]
-        [InlineData(GroupingMode.ElementA, "Элемент A")]
-        [InlineData(GroupingMode.DisciplineA, "По разделу A или расположению")]
-        public void ModeLabel_UsesRussianNames(GroupingMode mode, string expected)
-        {
-            Assert.Equal(expected, ClashGroupingRules.ModeLabel(mode));
-        }
-
-
-        [Theory]
-        [InlineData(GroupingMode.Storey, "Без этажа")]
-        [InlineData(GroupingMode.Location, "Вне осей")]
-        [InlineData(GroupingMode.ClashElement, null)]
-        [InlineData(GroupingMode.ElementA, null)]
-        [InlineData(GroupingMode.DisciplineA, null)]
-        [InlineData(GroupingMode.ElementCategory, null)]
-        [InlineData(GroupingMode.MepSystem, null)]
-        public void UnclassifiedLabel_OnlySpatialModesGroupResultsWithoutAKey(GroupingMode mode, string expected)
-        {
-            Assert.Equal(expected, ClashGroupingRules.UnclassifiedLabel(mode));
         }
 
 
@@ -592,7 +517,6 @@ namespace ClashManager.Tests
             ClashGroupingSide element = new ClashGroupingSide { HasElement = true, NodeKey = "node1" };
 
             Assert.Equal("Без имени", element.ElementKey().Label);
-            Assert.Null(element.CategoryKey());
             Assert.Null(element.SystemKey());
         }
 
@@ -616,7 +540,6 @@ namespace ClashManager.Tests
             };
 
             Assert.NotNull(element.ElementKey());
-            Assert.Null(element.CategoryKey());
             Assert.Null(element.SystemKey());
         }
 
@@ -643,7 +566,6 @@ namespace ClashManager.Tests
 
             Assert.NotNull(element.ElementKey());
             Assert.Equal(isArchitectureOrStructure ? "node1" : null, element.ArchitectureOrStructureElementKey()?.Id);
-            Assert.Equal(isArchitectureOrStructure ? element.Category : null, element.CategoryKey()?.Label);
             Assert.Equal(isPlumbingOrHvac ? element.System : null, element.SystemKey()?.Label);
         }
 
@@ -715,117 +637,4 @@ namespace ClashManager.Tests
         }
     }
 
-
-    public sealed class ClashGroupingStatusTests
-    {
-        private static ClashGroupingResult Result(GroupingMode first, GroupingMode second, Action<ClashGroupingResult> configure = null)
-        {
-            ClashGroupingResult result = new ClashGroupingResult { First = first, Second = second, IsUngroup = first == GroupingMode.None };
-            configure?.Invoke(result);
-            return result;
-        }
-
-
-        [Fact]
-        public void GroupingText_WithTwoLevels_NamesThemAndCountsTheGroups()
-        {
-            ClashGroupingResult result = Result(GroupingMode.Storey, GroupingMode.Location, value =>
-            {
-                value.TestCount = 2;
-                value.ResultCount = 120;
-                value.GroupCount = 14;
-                value.LooseCount = 3;
-            });
-
-            Assert.Equal("Группировка «Этаж → Пересечение осей»: 120 результатов в 14 групп, 3 вне групп.", ClashStatusFormatter.GroupingText(result));
-        }
-
-
-        [Fact]
-        public void GroupingText_WithoutLooseResults_LeavesThatPartOut()
-        {
-            ClashGroupingResult result = Result(GroupingMode.MepSystem, GroupingMode.None, value =>
-            {
-                value.TestCount = 1;
-                value.ResultCount = 40;
-                value.GroupCount = 6;
-            });
-
-            Assert.Equal("Группировка «Система ВК/ОВ»: 40 результатов в 6 групп.", ClashStatusFormatter.GroupingText(result));
-        }
-
-
-        [Fact]
-        public void GroupingText_WhenNoGroupWasFormed_SaysSo()
-        {
-            ClashGroupingResult result = Result(GroupingMode.Storey, GroupingMode.None);
-
-            Assert.Equal("Группировка «Этаж»: группы не образовались.", ClashStatusFormatter.GroupingText(result));
-        }
-
-
-        [Fact]
-        public void GroupingText_WhenCanceled_CountsWhatWasDone()
-        {
-            ClashGroupingResult result = Result(GroupingMode.Storey, GroupingMode.None, value =>
-            {
-                value.WasCanceled = true;
-                value.TestCount = 2;
-                value.ResultCount = 120;
-            });
-
-            Assert.Equal("Группировка «Этаж» отменена: обработано проверок 2, результатов 120.", ClashStatusFormatter.GroupingText(result));
-        }
-
-
-        [Fact]
-        public void UngroupingText_CountsTheResultsOfTheTests()
-        {
-            ClashGroupingResult result = Result(GroupingMode.None, GroupingMode.None, value =>
-            {
-                value.TestCount = 2;
-                value.ResultCount = 120;
-            });
-
-            Assert.Equal("Разгруппировка: 120 результатов в 2 проверках.", ClashStatusFormatter.GroupingText(result));
-            Assert.Equal(
-                "В выбранных проверках нет групп.",
-                ClashStatusFormatter.GroupingText(Result(GroupingMode.None, GroupingMode.None)));
-            Assert.Equal(
-                "Разгруппировка отменена: обработано проверок 1.",
-                ClashStatusFormatter.GroupingText(Result(GroupingMode.None, GroupingMode.None, value =>
-                {
-                    value.WasCanceled = true;
-                    value.TestCount = 1;
-                })));
-        }
-
-
-        [Fact]
-        public void GroupingToolTip_CountsEverythingOnItsOwnLine()
-        {
-            ClashGroupingResult result = Result(GroupingMode.Storey, GroupingMode.Location, value =>
-            {
-                value.TestCount = 2;
-                value.ResultCount = 120;
-                value.GroupCount = 14;
-                value.LooseCount = 3;
-                value.Elapsed = TimeSpan.FromSeconds(1.234);
-            });
-
-            string[] lines = ClashStatusFormatter.GroupingToolTip(result)
-                .Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-
-            Assert.Equal(
-                new[]
-                {
-                    "Проверок: 2",
-                    "Результатов: 120",
-                    "Групп: 14",
-                    "Вне групп: 3",
-                    $"Время: {(1.234).ToString("F2", System.Globalization.CultureInfo.CurrentCulture)} с"
-                },
-                lines);
-        }
-    }
 }

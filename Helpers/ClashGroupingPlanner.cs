@@ -152,23 +152,15 @@ namespace ClashManager.Helpers
 
 
         // Groups the items by the first mode and, inside every group, by the second one.
-        // A null first key source leaves every item outside the groups.
         public static ClashGroupingPlan<T> Plan<T>(IEnumerable<T> items, ClashGroupingKeySource<T> first, ClashGroupingKeySource<T> second)
         {
             List<ClashGroupingBucket<T>> groups = new List<ClashGroupingBucket<T>>();
             List<T> looseItems = new List<T>();
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
 
-            if (first == null)
+            foreach (ClashGroupingBucket<T> bucket in Bucket(items, first.KeyOf, first.UnclassifiedLabel))
             {
-                looseItems.AddRange(items);
-            }
-            else
-            {
-                foreach (ClashGroupingBucket<T> bucket in Bucket(items, first.KeyOf, first.UnclassifiedLabel))
-                {
-                    PlanBucket(bucket, second, groups, looseItems, names);
-                }
+                PlanBucket(bucket, second, groups, looseItems, names);
             }
 
             return new ClashGroupingPlan<T>(groups, looseItems);

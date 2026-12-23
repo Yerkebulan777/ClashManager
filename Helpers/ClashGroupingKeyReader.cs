@@ -57,8 +57,6 @@ namespace ClashManager.Helpers
         private const double FrameTolerance = 1e-6;
 
         private readonly Document document;
-        private readonly bool readDiscipline;
-        private readonly bool readSystem;
         private readonly Dictionary<ModelItem, Discipline> disciplinesByModel = new Dictionary<ModelItem, Discipline>();
         private readonly Dictionary<ModelItem, ClashGroupingSide> firstSides = new Dictionary<ModelItem, ClashGroupingSide>();
         private readonly Dictionary<ModelItem, int> elementOrdinals = new Dictionary<ModelItem, int>();
@@ -77,16 +75,9 @@ namespace ClashManager.Helpers
         private FrameState frameState = FrameState.NotChecked;
 
 
-        public ClashGroupingKeyReader(Document document, IEnumerable<ItemFileModel> models, GroupingMode first, GroupingMode second)
+        public ClashGroupingKeyReader(Document document, IEnumerable<ItemFileModel> models)
         {
             this.document = document;
-            readSystem = NeedsSystem(first) || NeedsSystem(second);
-            readDiscipline = NeedsDiscipline(first) || NeedsDiscipline(second);
-            if (!readDiscipline)
-            {
-                return;
-            }
-
             foreach (ItemFileModel model in models ?? Enumerable.Empty<ItemFileModel>())
             {
                 ModelItem item = model.GetModelItem();
@@ -98,52 +89,18 @@ namespace ClashManager.Helpers
         }
 
 
-        private static bool NeedsDiscipline(GroupingMode mode)
+        public ClashGroupingKeySource<ClashResult> StoreyKeys()
         {
-            return mode == GroupingMode.ClashElement || mode == GroupingMode.ElementCategory || NeedsSystem(mode);
+            return new ClashGroupingKeySource<ClashResult>(StoreyKey, ClashGroupingRules.StoreyUnclassified);
         }
 
 
-        private static bool NeedsSystem(GroupingMode mode)
+        // The system for plumbing/HVAC, the element for architecture/structure, else the place of the clash.
+        public ClashGroupingKeySource<ClashResult> DisciplineKeys()
         {
-            return mode == GroupingMode.MepSystem || mode == GroupingMode.DisciplineA;
+            return new ClashGroupingKeySource<ClashResult>(
+                result => FirstSide(result).DisciplineKey() ?? SpatialKey(result.Center), null);
         }
-
-
-        // isTopLevel tells the location mode that its groups have no group above them, so they name their level too.
-        public ClashGroupingKeySource<ClashResult> KeysFor(GroupingMode mode, bool isTopLevel)
-        {
-            Func<ClashResult, ClashGroupingKey> keyOf;
-            switch (mode)
-            {
-                case GroupingMode.Storey:
-                    keyOf = StoreyKey;
-                    break;
-                case GroupingMode.Location:
-                    keyOf = result => LocationKey(result.Center, isTopLevel);
-                    break;
-                case GroupingMode.ClashElement:
-                    keyOf = result => FirstSide(result).ArchitectureOrStructureElementKey();
-                    break;
-                case GroupingMode.ElementA:
-                    keyOf = result => FirstSide(result).ElementKey();
-                    break;
-                case GroupingMode.DisciplineA:
-                    keyOf = result => FirstSide(result).DisciplineKey() ?? SpatialKey(result.Center, isTopLevel);
-                    break;
-                case GroupingMode.ElementCategory:
-                    keyOf = result => FirstSide(result).CategoryKey();
-                    break;
-                case GroupingMode.MepSystem:
-                    keyOf = result => FirstSide(result).SystemKey();
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(mode), mode, "Not a grouping mode.");
-            }
-
-            return new ClashGroupingKeySource<ClashResult>(keyOf, ClashGroupingRules.UnclassifiedLabel(mode));
-        }
-
 
 
         private ClashGroupingKey StoreyKey(ClashResult result)
@@ -339,14 +296,14 @@ namespace ClashManager.Helpers
         }
 
 
-        private ClashGroupingKey SpatialKey(Point3D center, bool withLevel)
+        private ClashGroupingKey SpatialKey(Point3D center)
         {
             if (IsDisposed(center))
             {
                 return null;
             }
 
-            ClashGroupingKey location = LocationKey(center, withLevel, keepSeparate: true);
+            ClashGroupingKey location = LocationKey(center);
             if (location != null)
             {
                 return location;
@@ -357,39 +314,26 @@ namespace ClashManager.Helpers
         }
 
 
-        private ClashGroupingKey LocationKey(Point3D center, bool withLevel, bool keepSeparate = false)
+        private ClashGroupingKey LocationKey(Point3D center)
         {
-            if (IsDisposed(center) || !ReadGrid() || IsDisposed(gridSystem))
+            if (!ReadGrid() || IsDisposed(gridSystem))
             {
                 return null;
             }
 
             GridIntersection intersection = gridSystem.ClosestIntersection(center);
-            if (IsDisposed(intersection))
-            {
-                return null;
-            }
-
-            // The level the intersection reports, as its place among the levels by height.
-            GridLevel level = intersection.Level;
-            bool hasLevel = !IsDisposed(level);
-            Point3D position = intersection.Position;
-            bool hasPosition = !IsDisposed(position);
-            if (keepSeparate && !hasPosition)
+            Point3D position = IsDisposed(intersection) ? null : intersection.Position;
+            if (IsDisposed(position))
             {
                 return null;
             }
 
             return ClashGroupingRules.LocationKey(
-                hasLevel ? ClashGroupingRules.FindNearestIndex(levelElevations, level.Elevation) : 0,
-                hasLevel ? level.DisplayName : null,
                 intersection.DisplayName,
                 IsDisposed(intersection.Line1) ? null : intersection.Line1.DisplayName,
                 IsDisposed(intersection.Line2) ? null : intersection.Line2.DisplayName,
-                hasPosition ? position.X : 0,
-                hasPosition ? position.Y : 0,
-                withLevel,
-                keepSeparate);
+                position.X,
+                position.Y);
         }
 
 
@@ -465,7 +409,7 @@ namespace ClashManager.Helpers
         {
             ModelItem composite;
             ModelItem element = FindElement(start, out composite);
-            Discipline discipline = readDiscipline ? FindModelDiscipline(start) : Discipline.Undefined;
+            Discipline discipline = FindModelDiscipline(start);
             string sourceFile = FindSourceFile(start);
             string id = FindIdentity(start);
             string nodeKey = null;
@@ -491,7 +435,7 @@ namespace ClashManager.Helpers
                     FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
                     element.ClassDisplayName,
                     null),
-                System = readSystem && ClashGroupingSide.UsesSystem(discipline) ? FindSystem(element) : null,
+                System = ClashGroupingSide.UsesSystem(discipline) ? FindSystem(element) : null,
                 ModelDiscipline = discipline
             };
         }

@@ -1,10 +1,13 @@
 using ClashManager.Logging;
 using System;
+using ClashManager.Models;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace ClashManager.Helpers
 {
@@ -38,13 +41,14 @@ namespace ClashManager.Helpers
 
             Dictionary<string, string> links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> writtenAssetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<(string Source, string Destination)> copies = new List<(string, string)>(assets.Count);
             foreach (string asset in assets)
             {
                 string relativePath = asset.Substring(workDirectory.Length).TrimStart('\\', '/');
                 string targetRelativePath = asset.Substring(assetRoot.Length).TrimStart('\\', '/');
                 string newLink = EscapeRelativeReportLink(linkPrefix + targetRelativePath.Replace('\\', '/'));
                 string destinationPath = Path.Combine(testImagesDirectory, targetRelativePath);
-                FileWriteHelper.CopyAtomically(asset, destinationPath);
+                copies.Add((asset, destinationPath));
                 writtenAssetPaths.Add(FileWriteHelper.NormalizePath(destinationPath));
 
                 foreach (string oldLink in new[] { asset, relativePath })
@@ -52,6 +56,20 @@ namespace ClashManager.Helpers
                     links[oldLink] = newLink;
                     links[oldLink.Replace('\\', '/')] = newLink;
                 }
+            }
+
+            try
+            {
+                // Small files on a network share: the time goes to round trips, so copy several at once.
+                Parallel.ForEach(
+                    copies,
+                    new ParallelOptions { MaxDegreeOfParallelism = 8 },
+                    copy => FileWriteHelper.CopyAtomically(copy.Source, copy.Destination));
+            }
+            catch (AggregateException ex)
+            {
+                // The user sees the message, so report the real I/O error.
+                ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
             }
 
             byte[] bytes = File.ReadAllBytes(FileWriteHelper.ToIoPath(reportFile));
@@ -165,6 +183,13 @@ namespace ClashManager.Helpers
         public static string EscapeRelativeReportLink(string path)
         {
             return string.Join("/", path.Split('/').Select(segment => Uri.EscapeDataString(segment).Replace("'", "%27")));
+        }
+
+        // Called with every test of the document, so unchecking one never moves another onto its file name.
+        public static Dictionary<ClashReportTest, string> AssignFileStems(IReadOnlyList<ClashReportTest> allTests)
+        {
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return allTests.ToDictionary(test => test, test => SanitizeFileName(test.Name, usedNames));
         }
 
         public static string SanitizeFileName(string name, ISet<string> usedNames, string fallbackName = "ClashTest")

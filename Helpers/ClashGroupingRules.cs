@@ -49,14 +49,6 @@ namespace ClashManager.Helpers
         }
 
 
-        public ClashGroupingKey CategoryKey()
-        {
-            return HasElement && IsArchitectureOrStructure && !string.IsNullOrEmpty(Category)
-                ? ClashGroupingKey.Create("category" + Category, Category, string.Empty)
-                : null;
-        }
-
-
         public ClashGroupingKey SystemKey()
         {
             return HasElement && UsesSystem(ModelDiscipline) && !string.IsNullOrWhiteSpace(System)
@@ -88,12 +80,11 @@ namespace ClashManager.Helpers
     }
 
 
-    // Grouping mode names and keys for storeys and grid intersections.
+    // Keys for storeys, grid intersections and coordinate zones.
     internal static class ClashGroupingRules
     {
         public const string StoreyUnclassified = "Без этажа";
-        public const string LocationUnclassified = "Вне осей";
-        // Joins the two modes in the name of a group.
+        // Joins the two levels of grouping in the name of a group.
         public const string LevelSeparator = "_";
         internal const string UnnamedElement = "Без имени";
 
@@ -101,54 +92,6 @@ namespace ClashManager.Helpers
         private const double CoordinateZoneSizeMeters = 5;
         // The lowest bit pattern of a sortable number is that of the most negative double.
         private const ulong SignBit = 0x8000000000000000UL;
-
-        // The modes of both levels of grouping with their names, as the pane lists them.
-        public static string ModeLabel(GroupingMode mode)
-        {
-            switch (mode)
-            {
-                case GroupingMode.None:
-                    return "нет";
-                case GroupingMode.Storey:
-                    return "Этаж";
-                case GroupingMode.Location:
-                    return "Пересечение осей";
-                case GroupingMode.ClashElement:
-                    return "Элемент АР/КЖ";
-                case GroupingMode.ElementA:
-                    return "Элемент A";
-                case GroupingMode.DisciplineA:
-                    return "По разделу A или расположению";
-                case GroupingMode.ElementCategory:
-                    return "Категория АР/КЖ";
-                case GroupingMode.MepSystem:
-                    return "Система ВК/ОВ";
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(mode), mode, "Not a grouping mode.");
-            }
-        }
-
-
-        // Name of the group for results without a key, or null to keep them separate.
-        public static string UnclassifiedLabel(GroupingMode mode)
-        {
-            switch (mode)
-            {
-                case GroupingMode.Storey:
-                    return StoreyUnclassified;
-                case GroupingMode.Location:
-                    return LocationUnclassified;
-                case GroupingMode.ClashElement:
-                case GroupingMode.ElementA:
-                case GroupingMode.DisciplineA:
-                case GroupingMode.ElementCategory:
-                case GroupingMode.MepSystem:
-                    return null;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(mode), mode, "Not a grouping mode.");
-            }
-        }
-
 
         // The storey is the level the clash lies on or above: a clash under a ceiling stays on its own floor,
         // whereas the nearest level would send it to the floor above. The elevations are sorted by height.
@@ -248,27 +191,13 @@ namespace ClashManager.Helpers
         }
 
 
-        // A location is one crossing of grid axes at one level. Its groups go by level, then by the place of the
-        // crossing in the plan; the crossing is named by its level too when the location is all the group says.
-        public static ClashGroupingKey LocationKey(
-            int levelIndex,
-            string levelName,
-            string crossingName,
-            string firstAxis,
-            string secondAxis,
-            double x,
-            double y,
-            bool withLevel,
-            bool keepSeparate = false)
+        // One crossing of grid axes. The storey key already names the level, and the same crossing in plan can be
+        // reported from an adjacent grid level when a clash is near the ceiling, so the level is not part of the key.
+        public static ClashGroupingKey LocationKey(string crossingName, string firstAxis, string secondAxis, double x, double y)
         {
             string crossing = FirstNonEmpty(JoinAxes(firstAxis, secondAxis), crossingName, UnnamedLevel);
-            string label = withLevel && !string.IsNullOrEmpty(levelName) ? crossing + " : " + levelName : crossing;
-            // In the spatial fallback the first grouping key already sets the storey. The same crossing in plan
-            // can be reported from an adjacent grid level when a clash is near the ceiling.
-            string level = keepSeparate && !withLevel ? string.Empty : LevelSortKey(levelIndex);
             string position = SortableNumber(y) + SortableNumber(x);
-            string id = "location|" + level + "|" + position + "|" + crossing;
-            return ClashGroupingKey.Create(id, label, level + position, keepSeparate);
+            return ClashGroupingKey.Create("location|" + position + "|" + crossing, crossing, position, keepSeparate: true);
         }
 
 

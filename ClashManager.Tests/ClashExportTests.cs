@@ -113,6 +113,31 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void SelectReportTests_DropsExcludedAndKeepsOrder()
+        {
+            var tests = new[] { "A", "B", "C" }
+                .Select(name => new ClashReportTest(name, 0.0, null, 0, 0, 0, 0, 0, 0))
+                .ToArray();
+
+            Assert.Equal(new[] { "A", "C" },
+                ExportHelpers.SelectReportTests(tests, new HashSet<string> { "B", "Gone" }).Select(test => test.Name));
+            Assert.Equal(3, ExportHelpers.SelectReportTests(tests, new HashSet<string>()).Count);
+        }
+
+        [Fact]
+        public void AssignFileStems_KeepsSuffixWhenAnEarlierTestIsExcluded()
+        {
+            var tests = new[] { "A/B", "A:B" }
+                .Select(name => new ClashReportTest(name, 0.0, null, 0, 0, 0, 0, 0, 0))
+                .ToArray();
+
+            var stems = ClashReportFileWriter.AssignFileStems(tests);
+            var selected = ExportHelpers.SelectReportTests(tests, new HashSet<string> { "A/B" });
+
+            Assert.Equal("A_B (2)", stems[selected.Single()]);
+        }
+
+        [Fact]
         public void ExcelExporter_ValidatesArguments()
         {
             Assert.Throws<ArgumentException>(() => new ExcelClashReportExporter().Export(CreateSampleTests(), "   "));
@@ -552,6 +577,21 @@ namespace ClashManager.Tests
             Assert.Equal("<img src=\"Images/a/view.jpg\"><img src=\"Images/b/view.jpg\">", File.ReadAllText(target));
             Assert.Equal("first image", File.ReadAllText(Path.Combine(images, "a", "view.jpg")));
             Assert.Equal("second image", File.ReadAllText(Path.Combine(images, "b", "view.jpg")));
+        }
+
+        [Fact]
+        public void RelinkedReport_FailedImageCopyReportsTheIoErrorAndKeepsTheOldReport()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string report = Path.Combine(work, "report.html");
+            File.WriteAllText(report, "new");
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(target, "old");
+
+            Assert.Throws<FileNotFoundException>(() => ClashReportFileWriter.WriteRelinkedReport(
+                report, target, work, new[] { Path.Combine(work, "missing.jpg") }, Path.Combine(_tempDir, "Images"), "Images/"));
+
+            Assert.Equal("old", File.ReadAllText(target));
         }
 
         [Fact]

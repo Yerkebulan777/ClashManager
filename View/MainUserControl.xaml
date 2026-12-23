@@ -87,19 +87,10 @@
                                       Padding="8,3"
                                       Content="Редактировать модели"
                                       IsChecked="{Binding IsEditing, Mode=TwoWay}" />
-                        <ComboBox MinWidth="144"
-                                  Margin="0,0,0,6"
-                                  AutomationProperties.Name="Дисциплина выбранных моделей"
-                                  ToolTip="Назначить дисциплину выбранным моделям"
-                                  ItemsSource="{Binding Disciplines}"
-                                  SelectionChanged="Discipline_SelectionChanged">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Converter={StaticResource DisciplineNameConverter}}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                            <ComboBox.Style>
-                                <Style TargetType="ComboBox">
+                        <!-- Both act on the selected models and share one enabled state. -->
+                        <StackPanel Orientation="Horizontal">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsEditing}" Value="False">
                                             <Setter Property="IsEnabled" Value="False" />
@@ -109,24 +100,24 @@
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </ComboBox.Style>
-                        </ComboBox>
-                        <Button Content="Удалить модель"
-                                ToolTip="Удалить выбранные модели из набора и удалить их NWC-файлы с диска"
-                                Click="DeleteModels_Click">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsEditing}" Value="False">
-                                            <Setter Property="IsEnabled" Value="False" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding SelectedItem, ElementName=ModelDataGrid}" Value="{x:Null}">
-                                            <Setter Property="IsEnabled" Value="False" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
+                            </StackPanel.Style>
+                            <ComboBox MinWidth="144"
+                                      Margin="0,0,0,6"
+                                      AutomationProperties.Name="Дисциплина выбранных моделей"
+                                      ToolTip="Назначить дисциплину выбранным моделям"
+                                      ItemsSource="{Binding Disciplines}"
+                                      SelectionChanged="Discipline_SelectionChanged">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Converter={StaticResource DisciplineNameConverter}}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Content="Удалить модель"
+                                    ToolTip="Удалить выбранные модели из набора и удалить их NWC-файлы с диска"
+                                    Click="DeleteModels_Click">
+                            </Button>
+                        </StackPanel>
                     </WrapPanel>
                     <DataGrid x:Name="ModelDataGrid"
                               ItemsSource="{Binding ModelItemCollectionView}"
@@ -157,18 +148,6 @@
                 <DockPanel Margin="6">
                     <StackPanel DockPanel.Dock="Top">
                         <WrapPanel>
-                            <Button Content="Удалить выделенные проверки"
-                                    Click="DeleteClashTests_Click">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SelectedItem, ElementName=ClashTestsListBox}" Value="{x:Null}">
-                                                <Setter Property="IsEnabled" Value="False" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
                             <StackPanel Orientation="Horizontal">
                                 <ComboBox x:Name="ExportFormatComboBox"
                                           AutomationProperties.Name="Формат отчёта"
@@ -210,6 +189,22 @@
                                       DisplayMemberPath="Value"
                                       DropDownOpened="XmlTemplates_DropDownOpened" />
                         </DockPanel>
+                        <WrapPanel>
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,6,6" Text="В отчёт:" />
+                            <Button Content="Выбрать все" Tag="True" Click="ReportSelectionAll_Click" />
+                            <Button Content="Снять все" Tag="False" Click="ReportSelectionAll_Click" />
+                        </WrapPanel>
+                        <TextBlock Margin="0,0,0,6" Foreground="Gray" TextWrapping="Wrap" Text="{Binding TestListNotice}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TestListNotice}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Bottom"
                                Margin="0,6,0,0"
@@ -233,11 +228,16 @@
                     </TextBlock>
                     <ListBox x:Name="ClashTestsListBox"
                              ItemsSource="{Binding ClashTests}"
-                             SelectionMode="Extended"
                              HorizontalContentAlignment="Stretch">
                         <ListBox.ItemTemplate>
                             <DataTemplate d:DataContext="{d:DesignInstance Type=models:ClashTestModel, IsDesignTimeCreatable=False}">
                                 <DockPanel Margin="2">
+                                    <CheckBox DockPanel.Dock="Left"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,6,0"
+                                              AutomationProperties.Name="{Binding DisplayName, StringFormat='Включить в отчёт: {0}'}"
+                                              ToolTip="Включить проверку в отчёт"
+                                              IsChecked="{Binding IsInReport}" />
                                     <TextBlock DockPanel.Dock="Right"
                                                Margin="8,0,0,0"
                                                Text="{Binding ResultCount, StringFormat='Результаты: {0}'}" />

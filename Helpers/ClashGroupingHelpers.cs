@@ -7,17 +7,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
-using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashManager.Helpers
 {
     // Outcome of grouping, or ungrouping, the results of a few clash tests.
     internal sealed class ClashGroupingResult
     {
-        public GroupingMode First { get; set; }
-        public GroupingMode Second { get; set; }
-        // true when the groups were removed instead of being created.
-        public bool IsUngroup { get; set; }
         // Tests whose groups were changed.
         public int TestCount { get; set; }
         public int ResultCount { get; set; }
@@ -42,32 +37,6 @@ namespace ClashManager.Helpers
             Document document,
             DocumentClashTests clashData,
             IList<ClashTest> tests,
-            GroupingMode first,
-            GroupingMode second,
-            IReadOnlyList<ItemFileModel> models,
-            Progress progress)
-        {
-            if (first == GroupingMode.None)
-            {
-                throw new ArgumentException("The first level of grouping is required.", nameof(first));
-            }
-
-            return Run(document, clashData, tests, first, second, models, progress);
-        }
-
-
-        public static ClashGroupingResult Ungroup(Document document, DocumentClashTests clashData, IList<ClashTest> tests)
-        {
-            return Run(document, clashData, tests, GroupingMode.None, GroupingMode.None, null, null);
-        }
-
-
-        private static ClashGroupingResult Run(
-            Document document,
-            DocumentClashTests clashData,
-            IList<ClashTest> tests,
-            GroupingMode first,
-            GroupingMode second,
             IReadOnlyList<ItemFileModel> models,
             Progress progress)
         {
@@ -87,12 +56,7 @@ namespace ClashManager.Helpers
             }
 
             Stopwatch stopwatch = Stopwatch.StartNew();
-            ClashGroupingResult result = new ClashGroupingResult
-            {
-                First = first,
-                Second = first == GroupingMode.None ? GroupingMode.None : second,
-                IsUngroup = first == GroupingMode.None
-            };
+            ClashGroupingResult result = new ClashGroupingResult();
 
             List<ClashTest> liveTests = tests.Where(test => !test.IsDisposed).ToList();
             if (liveTests.Count == 0)
@@ -100,52 +64,35 @@ namespace ClashManager.Helpers
                 return result;
             }
 
-            bool ownsProgress = progress == null;
-            try
+            for (int i = 0; i < liveTests.Count; i++)
             {
-                if (ownsProgress)
+                ClashTest test = liveTests[i];
+                bool completed = false;
+                progress.BeginSubOperation(1.0 / (liveTests.Count - i), $"Проверка {i + 1} из {liveTests.Count}: {test.DisplayName}");
+                try
                 {
-                    progress = NavisApplication.BeginProgress("Проверка коллизий", "Обработка результатов...");
-                }
-
-                for (int i = 0; i < liveTests.Count; i++)
-                {
-                    ClashTest test = liveTests[i];
-                    bool completed = false;
-                    progress.BeginSubOperation(1.0 / (liveTests.Count - i), $"Проверка {i + 1} из {liveTests.Count}: {test.DisplayName}");
-                    try
+                    if (progress.Update(0.0))
                     {
-                        if (progress.Update(0.0))
-                        {
-                            completed = GroupTest(document, clashData, test, first, second, models, progress, result);
-                        }
-                    }
-                    finally
-                    {
-                        progress.EndSubOperation(completed);
-                    }
-
-                    if (!completed)
-                    {
-                        result.WasCanceled = true;
-                        break;
+                        completed = GroupTest(document, clashData, test, models, progress, result);
                     }
                 }
-            }
-            finally
-            {
-                if (ownsProgress && progress != null)
+                finally
                 {
-                    NavisApplication.EndProgress();
+                    progress.EndSubOperation(completed);
+                }
+
+                if (!completed)
+                {
+                    result.WasCanceled = true;
+                    break;
                 }
             }
 
             stopwatch.Stop();
             result.Elapsed = stopwatch.Elapsed;
-            string by = result.IsUngroup ? string.Empty : $" by {ClashGroupingRules.ModeLabel(first)} then {ClashGroupingRules.ModeLabel(result.Second)}";
             LogManager.Info(
                 nameof(ClashGroupingHelpers),
-                (result.IsUngroup ? "Ungrouped " : "Grouped ") + $"{result.ResultCount} result(s) of {result.TestCount} test(s){by}: "
+                $"Grouped {result.ResultCount} result(s) of {result.TestCount} test(s): "
                 + $"{result.GroupCount} group(s), {result.LooseCount} outside in {result.Elapsed.TotalSeconds:F2}s"
                 + (result.WasCanceled ? " [CANCELED]." : "."));
 
@@ -158,8 +105,6 @@ namespace ClashManager.Helpers
             Document document,
             DocumentClashTests clashData,
             ClashTest test,
-            GroupingMode first,
-            GroupingMode second,
             IReadOnlyList<ItemFileModel> models,
             Progress progress,
             ClashGroupingResult result)
@@ -167,30 +112,23 @@ namespace ClashManager.Helpers
             List<ClashResult> results = ClashDetectHelpers.EnumerateClashResults(test)
                 .Where(item => !item.IsDisposed)
                 .ToList();
-            int removedDuplicates = 0;
-            if (first != GroupingMode.None)
+            results = ClashDuctInsulationDeduplicatorHelper.FilterOutDuplicates(document, results, out int removedDuplicates, progress);
+            if (progress.IsCanceled)
             {
-                results = ClashDuctInsulationDeduplicatorHelper.FilterOutDuplicates(document, results, out removedDuplicates, progress);
-                if (progress != null && progress.IsCanceled)
-                {
-                    return false;
-                }
+                return false;
             }
 
             bool hasGroups = test.Children.Any(child => child is GroupItem);
 
-            ProgressKeys keys = new ProgressKeys(progress, results.Count * (second == GroupingMode.None ? 1 : 2));
-            ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models, first, second);
-            ClashGroupingPlan<ClashResult> plan = first == GroupingMode.None
-                ? ClashGroupingPlanner.Plan(results, null, null)
-                : ClashGroupingPlanner.Plan(
-                    results,
-                    keys.Guard(reader.KeysFor(first, true)),
-                    second == GroupingMode.None ? null : keys.Guard(reader.KeysFor(second, false)));
+            ProgressKeys keys = new ProgressKeys(progress, results.Count * 2);
+            ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models);
+            ClashGroupingPlan<ClashResult> plan = ClashGroupingPlanner.Plan(
+                results,
+                keys.Guard(reader.StoreyKeys()),
+                keys.Guard(reader.DisciplineKeys()));
             bool canceled = keys.Canceled || progress.IsCanceled;
             string storeys = reader.DescribeStoreyDecisions();
-            string modes = first == GroupingMode.None ? "ungroup" : $"{first} → {second}";
-            string log = $"Grouping plan '{test.DisplayName}' ({modes}): {results.Count} result(s), "
+            string log = $"Grouping plan '{test.DisplayName}': {results.Count} result(s), "
                 + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside"
                 + (removedDuplicates > 0 ? $", {removedDuplicates} inner duct duplicate(s) removed" : string.Empty);
             if (plan.Groups.Count > 0)

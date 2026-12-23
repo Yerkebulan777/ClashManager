@@ -192,7 +192,14 @@ namespace ClashManager.View
             get => selectedXmlTemplate;
             set
             {
+                bool changed = selectedXmlTemplate != (value ?? string.Empty);
                 selectedXmlTemplate = value ?? string.Empty;
+                if (changed)
+                {
+                    // Deferred: reloading the template list clears and restores the selection in one go.
+                    Dispatcher.InvokeAsync(RefreshListForTemplate, DispatcherPriority.Background);
+                }
+
                 OnPropertyChanged(nameof(SelectedXmlTemplate));
                 OnPropertyChanged(nameof(CanExportReport));
             }
@@ -405,8 +412,7 @@ namespace ClashManager.View
         private bool OperationRefreshesClashTests()
         {
             PaneOperation operation = operations.Active;
-            return operation == PaneOperation.DeletingClashTests
-                || OperationRefreshesModels() || operation == PaneOperation.Exporting;
+            return OperationRefreshesModels() || operation == PaneOperation.Exporting;
         }
 
 
@@ -445,13 +451,8 @@ namespace ClashManager.View
                     return;
                 }
 
-                HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
                 InvalidateExportStatus();
                 UploadClashTestCollectionView(document);
-                foreach (ClashTestModel test in ClashTests.Where(test => selectedTestIds.Contains(test.TestId)))
-                {
-                    ClashTestsListBox.SelectedItems.Add(test);
-                }
             }, DispatcherPriority.Background);
         }
 
@@ -469,13 +470,14 @@ namespace ClashManager.View
 
         private void UploadClashTestCollectionView(Document document)
         {
+            ResetReportSelectionForAnotherFile(document);
             List<ClashTestModel> tests = document != null && !document.IsClear
-                ? ClashDetectHelpers.GetClashTestModelCollection(document)
+                ? ClashDetectHelpers.GetClashTestModelCollection(document, excludedReportTests)
                     .OrderBy(test => test.DisplayName, StringComparer.CurrentCulture)
                     .ToList()
                 : new List<ClashTestModel>();
 
-            ClashTests = tests;
+            ClashTests = WithUpcomingTests(document, tests);
         }
 
 
@@ -499,6 +501,7 @@ namespace ClashManager.View
             }
 
             itemViewModelList = updatedModels;
+            upcomingTestsKey = null;
             modelListDocument = document;
             ModelItemCollectionView = new ListCollectionView(itemViewModelList);
             CancelSearchPropertiesLoad();
@@ -876,94 +879,6 @@ namespace ClashManager.View
         }
 
 
-        private void DeleteClashTests_Click(object sender, RoutedEventArgs args)
-        {
-            Document document = activeDocument;
-            if (document == null || document.IsDisposed || operations.IsBusy)
-            {
-                return;
-            }
-
-            HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
-            if (selectedTestIds.Count == 0)
-            {
-                return;
-            }
-
-            const string caption = "Удаление проверок коллизий";
-            DialogResult choice = MessageBox.Show(NavisApplication.Gui.MainWindow,
-                $"Удалить выделенные проверки и их результаты? Выделено: {selectedTestIds.Count}.",
-                caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            if (choice == DialogResult.Yes)
-            {
-                DeleteClashTests(document, selectedTestIds, caption);
-            }
-        }
-
-
-        private void DeleteClashTests(Document document, HashSet<Guid> selectedTestIds, string caption)
-        {
-            if (!ReferenceEquals(document, activeDocument) || document.IsDisposed
-                || !operations.TryEnter(PaneOperation.DeletingClashTests))
-            {
-                return;
-            }
-
-            bool removedAny = false;
-            try
-            {
-                DocumentClashTests clashData = document.GetClash()?.TestsData;
-                if (clashData == null)
-                {
-                    return;
-                }
-
-                SavedItemCollection tests = clashData.Tests;
-                using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction(caption))
-                {
-                    try
-                    {
-                        for (int i = tests.Count - 1; i >= 0; i--)
-                        {
-                            if (tests[i] is ClashTest test && selectedTestIds.Contains(test.Guid))
-                            {
-                                clashData.TestsRemoveAt(i);
-                                removedAny = true;
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        transaction?.Commit();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError(caption, ex);
-            }
-            finally
-            {
-                operations.Exit();
-                if (removedAny)
-                {
-                    InvalidateExportStatus();
-                }
-
-                if (ReferenceEquals(document, activeDocument) && !document.IsDisposed)
-                {
-                    UploadClashTestCollectionView(document);
-                }
-            }
-        }
-
-
-        private HashSet<Guid> GetSelectedClashTestIds()
-        {
-            return new HashSet<Guid>(ClashTestsListBox.SelectedItems.OfType<ClashTestModel>().Select(test => test.TestId));
-        }
-
-
         private void ReloadXmlTemplates()
         {
             string previous = SelectedXmlTemplate;
@@ -1146,6 +1061,27 @@ namespace ClashManager.View
                 return;
             }
 
+            // Checked before the rebuild, which deletes the current tests.
+            UploadClashTestCollectionView(document);
+            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport))
+            {
+                // With the upcoming tests listed, nothing checked means an empty report; otherwise new ones may appear.
+                if (TestListNotice.Length == 0)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Отметьте хотя бы одну проверку для отчёта.",
+                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                if (MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        "Все показанные проверки сняты с отчёта, в него попадут только новые. Продолжить?",
+                        "Экспорт отчёта", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    return;
+                }
+            }
+
             if (!operations.TryEnter(PaneOperation.Exporting))
             {
                 return;
@@ -1175,7 +1111,7 @@ namespace ClashManager.View
                 Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
                 try
                 {
-                    result = ExportHelpers.ExportNextToDocument(document, format, templateName, removedDuplicates);
+                    result = ExportHelpers.ExportNextToDocument(document, format, templateName, removedDuplicates, excludedReportTests);
                 }
                 finally
                 {
