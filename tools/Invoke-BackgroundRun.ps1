@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Path $work | Out-Null
 $task = Join-Path $work 'task.xml'
 $result = Join-Path $work 'result.xml'
 $escape = { [System.Security.SecurityElement]::Escape($args[0]) }
-$options = if ($ModelNames) { "<options><modelNames>$(-join ($ModelNames | ForEach-Object { "<modelName>$(& $escape $_)</modelName>" }))</modelNames></options>" }
+$options = if ($PSBoundParameters.ContainsKey('ModelNames')) { "<options><modelNames>$(-join ($ModelNames | ForEach-Object { "<modelName>$(& $escape $_)</modelName>" }))</modelNames></options>" }
 [System.IO.File]::WriteAllText($task, "<taskFile><commandText>CLASH</commandText><filePath>$(& $escape $ProjectPath)</filePath><resultFilePath>$(& $escape $result)</resultFilePath>$options</taskFile>")
 
 $info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $NavisworksDir 'Roamer.exe'), '-NoGui -ExecuteAddInPlugin ClashManager.BackgroundRunAddin.IBIM -Exit'

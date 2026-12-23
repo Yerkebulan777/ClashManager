@@ -13,7 +13,9 @@
 > **Изменено при выполнении (23.12.2026).** Заказчик уточнил: запускать по очереди шаблоны «Высокая» и «Средняя критичность»,
 > полностью перезаписывая проверки, без дублирования кода. Задача 2 свелась к общему `ClashTemplateImporter.ImportAndRun`
 > и `GetAssemblyNwfPath`. `RunExistingTests`, `CountForeignTests`, `RebuildError`, `BackgroundSummary`, `MissingModels` и `GetStamp`
-> не понадобились; ограничение про чужие проверки снято. Причина отказа передаётся исключением. Действует дизайн.
+> не понадобились; ограничение про чужие проверки снято. Причина отказа передаётся исключением.
+> Позже: старый NWF не открывается, новый собирается из выбранных (`options/modelNames`) или всех NWC и заменяет его.
+> Незагруженная модель — отказ. Где план расходится с дизайном, действует дизайн.
 
 План охватывает только ClashManager. Для TelegramBot нужен отдельный план: это другой репозиторий.
 
@@ -146,8 +148,8 @@ Run_ReadOnlyNwf_FailsAndKeepsFile // начинается с "Файл NWF за�
 - [ ] **Step 2: Запустить тесты.** Ожидается ошибка компиляции.
 - [ ] **Step 3: Реализовать `Run`** в таком порядке:
   1. Путь через `PathHelper.GetUNCPath`; проверить `01_PROJECT` и наличие NWC (`ProjectStructureHelper.GetInfoList`).
-  2. Если NWF есть: `StaysLocked` или `UnauthorizedAccessException` → отказ; запомнить `GetStamp`; `TryOpenFile`, при `false` → отказ.
-  3. `GetNavisModels`; незагруженные и устаревшие модели → `WarningMessage` через `MissingModels`.
+  2. Если NWF есть: `StaysLocked` или `UnauthorizedAccessException` → отказ; запомнить время записи. Сам файл не открывать.
+  3. `GetNavisModels` в пустой документ; незагруженная модель → отказ, устаревшие → `WarningMessage`.
   4. `CountForeignTests > 0` → `RunExistingTests`. Иначе `RebuildClashTests(document, clashData, models, skipComplete: false, groupResults: true, clearExistingTests: true)`.
   5. `RebuildError != null` → отказ без сохранения.
   6. NWF появился или его `GetStamp` изменился → отказ «Файл NWF изменён другим пользователем во время проверки.» Затем создать `X_BIM` и вызвать `SaveFile`.
@@ -155,7 +157,7 @@ Run_ReadOnlyNwf_FailsAndKeepsFile // начинается с "Файл NWF за�
   8. `done`: путь к Excel в `OutputFiles`, `BackgroundSummary(ClashReportBuilder.Build(document))` в `SummaryMessage`.
 
   При отказе после открытия или добавления моделей вызвать `document.Clear()`.
-  Проверки до `TryOpenFile` держать в `Run`, а работу с `Document` — в отдельном методе с `NoInlining`: тесты из шага 1 идут без запущенного Navisworks.
+  Проверки до загрузки моделей держать в `Run`, а работу с `Document` — в отдельном методе с `NoInlining`: тесты из шага 1 идут без запущенного Navisworks.
 - [ ] **Step 4: Реализовать `BackgroundRunAddin.Execute`.** `AssemblyResolver.Initialize()`, затем работа в отдельном методе с `NoInlining`. Нет переменной или TaskFile не читается → запись в журнал и код 1. Любое исключение из `Run` → `BackgroundResult.Failed("Непредвиденная ошибка: " + ex.Message, ex.ToString())`. После записи ResultFile код 0. В `finally` — `LogManager.Shutdown()`.
 - [ ] **Step 5: Запустить тесты.** Ожидается: все проходят.
 - [ ] **Step 6: Коммит** `feat(background): run clash tests without the Navisworks window`

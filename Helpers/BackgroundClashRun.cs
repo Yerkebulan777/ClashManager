@@ -95,15 +95,18 @@ namespace ClashManager.Helpers
             Document document = NavisApplication.ActiveDocument;
             // The old NWF is not opened: a new one is built from the NWC files and takes its place.
             ClashDetectHelpers.GetNavisModels(document, projectPath, out _, out List<string> failedNames, selectedPaths);
-            if (document.Models.Count == 0)
+            if (failedNames.Count > 0 || document.Models.Count == 0)
             {
-                throw new InvalidOperationException("Не удалось загрузить ни одной модели NWC.");
+                // Navisworks stops at the first file it cannot read, so the names after it are not to blame.
+                throw new InvalidOperationException("Не удалось загрузить модель NWC: " + (failedNames.FirstOrDefault() ?? "файлы не найдены"));
             }
+
+            List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
 
             List<ItemFileModel> models = ClashDetectHelpers.GetModelItemCollection(document);
             DocumentClashTests clashData = document.GetClash().TestsData;
             List<string> reports = new List<string>();
-            List<string> summary = new List<string>();
+            List<string> summary = new List<string> { $"Моделей: {document.Models.Count} из {modelPaths.Count}" };
             foreach (string template in templates)
             {
                 string name = Path.GetFileNameWithoutExtension(template);
@@ -135,7 +138,7 @@ namespace ClashManager.Helpers
             return new BackgroundResult
             {
                 Status = BackgroundResult.DoneStatus,
-                WarningMessage = failedNames.Count > 0 ? "Не удалось загрузить: " + string.Join(", ", failedNames) : null,
+                WarningMessage = outdatedNames.Count > 0 ? "NWC старше исходного файла: " + string.Join(", ", outdatedNames) : null,
                 OutputFiles = string.Join("\n", reports),
                 SummaryMessage = string.Join("\n", summary)
             };
