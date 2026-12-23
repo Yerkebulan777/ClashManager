@@ -32,6 +32,14 @@ namespace ClashManager.Models
 
         private readonly ISet<string> _excludedFromReport;
 
+        // A test the next export will create; the document does not have it yet.
+        internal ClashTestModel(string displayName, ISet<string> excludedFromReport)
+        {
+            _excludedFromReport = excludedFromReport;
+            DisplayName = displayName;
+            Status = ClashTestStatus.New;
+        }
+
         internal ClashTestModel(ClashTest test, ISet<string> excludedFromReport)
         {
             _excludedFromReport = excludedFromReport;

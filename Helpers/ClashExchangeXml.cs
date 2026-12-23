@@ -227,6 +227,15 @@ namespace ClashManager.Helpers
 
 
         /// <summary>Finds broken tests before the import starts changing the document.</summary>
+        // The names the imported tests will get, in file order.
+        public static List<string> ReadTestNames(XElement root)
+        {
+            return root.Descendants("clashtest")
+                .Select(test => (string)test.Attribute("name"))
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .ToList();
+        }
+
         public static void ValidateTests(IEnumerable<XElement> tests, ICollection<string> templateSetNames, Func<string, bool> existsInDocument)
         {
             foreach (XElement test in tests)

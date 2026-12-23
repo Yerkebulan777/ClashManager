@@ -221,11 +221,7 @@ namespace ClashManager.Helpers
             bool groupResults = true,
             bool clearExistingTests = false)
         {
-            List<ItemFileModel> enabledModels = models
-                .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
-                    && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
-                .ToList();
-
+            List<ItemFileModel> enabledModels = GetCheckableModels(models);
             if (enabledModels.Count < 2)
             {
                 return new ClashRebuildResult();
@@ -234,13 +230,7 @@ namespace ClashManager.Helpers
             Stopwatch stopwatch = Stopwatch.StartNew();
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
 
-            ClashTest baseTemplate = new ClashTest
-            {
-                TestType = ClashTestType.Hard,
-                SimulationType = SimulationType.None,
-                SimulationStep = 0,
-                MergeComposites = true
-            };
+            ClashTest baseTemplate = CreateBaseTemplate();
 
             Progress progress = null;
             try
@@ -350,6 +340,61 @@ namespace ClashManager.Helpers
 
                 baseTemplate.Dispose();
             }
+        }
+
+
+        // Names the built-in rebuild would give its tests, without touching the document.
+        public static List<string> GetPlannedTestNames(Document document, List<ItemFileModel> models)
+        {
+            List<ItemFileModel> enabledModels = GetCheckableModels(models);
+            if (enabledModels.Count < 2)
+            {
+                return new List<string>();
+            }
+
+            double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
+            Progress progress = NavisApplication.BeginProgress("Проверка коллизий", "Подготовка списка проверок...");
+            try
+            {
+                using (ClashTest baseTemplate = CreateBaseTemplate())
+                {
+                    List<PlannedModelGroup<ItemFileModel>> planGroups = PrepareClashPlan(enabledModels, baseTemplate,
+                        millimetersToDocument, progress, out Dictionary<ItemFileModel, string> modelLabels, out bool wasCanceled);
+                    if (wasCanceled || planGroups == null)
+                    {
+                        return null;
+                    }
+
+                    return PlanClashTestSync(new List<ClashTest>(), planGroups, modelLabels, millimetersToDocument, baseTemplate, false)
+                        .Operations.Select(operation => operation.Spec.DisplayName)
+                        .ToList();
+                }
+            }
+            finally
+            {
+                NavisApplication.EndProgress();
+            }
+        }
+
+
+        private static List<ItemFileModel> GetCheckableModels(List<ItemFileModel> models)
+        {
+            return models
+                .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
+                    && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
+                .ToList();
+        }
+
+
+        private static ClashTest CreateBaseTemplate()
+        {
+            return new ClashTest
+            {
+                TestType = ClashTestType.Hard,
+                SimulationType = SimulationType.None,
+                SimulationStep = 0,
+                MergeComposites = true
+            };
         }
 
 

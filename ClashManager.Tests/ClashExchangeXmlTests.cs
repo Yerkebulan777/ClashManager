@@ -10,6 +10,15 @@ namespace ClashManager.Tests
 {
     public sealed class ClashExchangeXmlTests
     {
+        [Fact]
+        public void ReadTestNames_ReturnsNamedTestsInFileOrder()
+        {
+            var root = System.Xml.Linq.XElement.Parse(
+                "<exchange><batchtest><clashtests><clashtest name='B'/><clashtest/><clashtest name='A'/></clashtests></batchtest></exchange>");
+
+            Assert.Equal(new[] { "B", "A" }, ClashExchangeXml.ReadTestNames(root));
+        }
+
         private const string ElementCategory = "LcRevitData_Element";
 
 

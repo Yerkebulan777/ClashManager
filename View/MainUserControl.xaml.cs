@@ -192,7 +192,14 @@ namespace ClashManager.View
             get => selectedXmlTemplate;
             set
             {
+                bool changed = selectedXmlTemplate != (value ?? string.Empty);
                 selectedXmlTemplate = value ?? string.Empty;
+                if (changed)
+                {
+                    // Deferred: reloading the template list clears and restores the selection in one go.
+                    Dispatcher.InvokeAsync(RefreshListForTemplate, DispatcherPriority.Background);
+                }
+
                 OnPropertyChanged(nameof(SelectedXmlTemplate));
                 OnPropertyChanged(nameof(CanExportReport));
             }
@@ -476,7 +483,7 @@ namespace ClashManager.View
                     .ToList()
                 : new List<ClashTestModel>();
 
-            ClashTests = tests;
+            ClashTests = WithUpcomingTests(document, tests);
         }
 
 
@@ -500,6 +507,7 @@ namespace ClashManager.View
             }
 
             itemViewModelList = updatedModels;
+            upcomingTestsKey = null;
             modelListDocument = document;
             ModelItemCollectionView = new ListCollectionView(itemViewModelList);
             CancelSearchPropertiesLoad();
@@ -961,7 +969,7 @@ namespace ClashManager.View
 
         private HashSet<Guid> GetSelectedClashTestIds()
         {
-            return new HashSet<Guid>(ClashTestsListBox.SelectedItems.OfType<ClashTestModel>().Select(test => test.TestId));
+            return new HashSet<Guid>(ClashTestsListBox.SelectedItems.OfType<ClashTestModel>().Select(test => test.TestId).Where(id => id != Guid.Empty));
         }
 
 
