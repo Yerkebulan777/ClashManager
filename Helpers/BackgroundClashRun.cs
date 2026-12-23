@@ -10,7 +10,7 @@ using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashManager.Helpers
 {
-    // The clash check of one project without the pane: no windows, a failure is an exception with a text for the user.
+    // The clash check of one project without the pane or interactive prompts.
     internal static class BackgroundClashRun
     {
         // Run in this order; each one replaces all tests of the document, as the pane does.
@@ -90,6 +90,12 @@ namespace ClashManager.Helpers
         private static BackgroundResult RunTemplates(
             string projectPath, List<string> modelPaths, HashSet<string> selectedPaths, string nwfPath, List<string> templates)
         {
+            // Native HTML reports render images and crash in Navisworks started with -NoGui.
+            if (NavisApplication.Gui == null)
+            {
+                throw new InvalidOperationException("Для выгрузки HTML запустите Navisworks без параметра -NoGui.");
+            }
+
             // Navisworks does not lock an open NWF, so a colleague's save shows only in the file time.
             DateTime knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
             Document document = NavisApplication.ActiveDocument;
@@ -105,7 +111,7 @@ namespace ClashManager.Helpers
 
             List<ItemFileModel> models = ClashDetectHelpers.GetModelItemCollection(document);
             DocumentClashTests clashData = document.GetClash().TestsData;
-            List<string> reports = new List<string>();
+            List<string> excelReports = new List<string>();
             List<string> summary = new List<string> { $"Моделей: {document.Models.Count} из {modelPaths.Count}" };
             foreach (string template in templates)
             {
@@ -125,13 +131,20 @@ namespace ClashManager.Helpers
                 knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
 
                 ClashReportBatchExportResult export = ExportHelpers.ExportNextToDocument(
-                    document, ClashExportFormat.ExcelOnly, name, run.RemovedDuplicateCount, Array.Empty<string>());
+                    document, ClashExportFormat.Html, name, run.RemovedDuplicateCount, Array.Empty<string>());
                 if (!export.IsSuccess)
                 {
-                    throw new InvalidOperationException("NWF сохранён, но отчёт не создан. " + ClashStatusFormatter.ExportFailureMessage(export));
+                    string message = export.CancelNotice != null
+                        ? ClashStatusFormatter.ExportCanceledMessage(export)
+                        : export.SavedFiles.Count > 0
+                            ? ClashStatusFormatter.ExportPartialMessage(export)
+                            : ClashStatusFormatter.ExportFailureMessage(export);
+                    throw new InvalidOperationException("NWF сохранён. " + message);
                 }
 
-                reports.AddRange(export.SavedFiles);
+                // The bot sends Excel attachments; HTML reports and their images are available in the project folder.
+                excelReports.AddRange(export.SavedFiles.Where(path =>
+                    string.Equals(Path.GetExtension(path), ExcelClashReportExporter.DefaultExtension, StringComparison.OrdinalIgnoreCase)));
                 summary.Add($"{name}: проверок {run.ExecutedCount}, коллизий {clashData.Tests.OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
             }
 
@@ -139,7 +152,7 @@ namespace ClashManager.Helpers
             {
                 Status = BackgroundResult.DoneStatus,
                 WarningMessage = outdatedNames.Count > 0 ? "NWC старше исходного файла: " + string.Join(", ", outdatedNames) : null,
-                OutputFiles = string.Join("\n", reports),
+                OutputFiles = string.Join("\n", excelReports),
                 SummaryMessage = string.Join("\n", summary)
             };
         }

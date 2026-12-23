@@ -14,8 +14,10 @@ $escape = { [System.Security.SecurityElement]::Escape($args[0]) }
 $options = if ($PSBoundParameters.ContainsKey('ModelNames')) { "<options><modelNames>$(-join ($ModelNames | ForEach-Object { "<modelName>$(& $escape $_)</modelName>" }))</modelNames></options>" }
 [System.IO.File]::WriteAllText($task, "<taskFile><commandText>CLASH</commandText><filePath>$(& $escape $ProjectPath)</filePath><resultFilePath>$(& $escape $result)</resultFilePath>$options</taskFile>")
 
-$info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $NavisworksDir 'Roamer.exe'), '-NoGui -ExecuteAddInPlugin ClashManager.BackgroundRunAddin.IBIM -Exit'
+$info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $NavisworksDir 'Roamer.exe'), '-ExecuteAddInPlugin ClashManager.BackgroundRunAddin.IBIM -Exit'
 $info.UseShellExecute = $false
+$info.CreateNoWindow = $true
+$info.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
 $info.EnvironmentVariables['CLASHMANAGER_TASK_FILE'] = $task
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $process = [System.Diagnostics.Process]::Start($info)

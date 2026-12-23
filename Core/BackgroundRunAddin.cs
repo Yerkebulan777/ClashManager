@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 
 namespace ClashManager.Core
 {
-    // Started by TelegramBot.Worker: Roamer.exe -NoGui -ExecuteAddInPlugin ClashManager.BackgroundRunAddin.IBIM -Exit
+    // Started by TelegramBot.Worker: Roamer.exe -ExecuteAddInPlugin ClashManager.BackgroundRunAddin.IBIM -Exit
     [Plugin("ClashManager.BackgroundRunAddin", "IBIM", DisplayName = "ClashManager background run")]
     [AddInPlugin(AddInLocation.None)]
     public class BackgroundRunAddin : AddInPlugin
