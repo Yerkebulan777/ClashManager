@@ -469,8 +469,9 @@ namespace ClashManager.View
 
         private void UploadClashTestCollectionView(Document document)
         {
+            ResetReportSelectionForAnotherFile(document);
             List<ClashTestModel> tests = document != null && !document.IsClear
-                ? ClashDetectHelpers.GetClashTestModelCollection(document)
+                ? ClashDetectHelpers.GetClashTestModelCollection(document, excludedReportTests)
                     .OrderBy(test => test.DisplayName, StringComparer.CurrentCulture)
                     .ToList()
                 : new List<ClashTestModel>();
@@ -1146,6 +1147,14 @@ namespace ClashManager.View
                 return;
             }
 
+            // Checked before the rebuild, which deletes the current tests.
+            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport))
+            {
+                MessageBox.Show(NavisApplication.Gui.MainWindow, "Отметьте хотя бы одну проверку для отчёта.",
+                    "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
             if (!operations.TryEnter(PaneOperation.Exporting))
             {
                 return;
@@ -1175,7 +1184,7 @@ namespace ClashManager.View
                 Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
                 try
                 {
-                    result = ExportHelpers.ExportNextToDocument(document, format, templateName, removedDuplicates);
+                    result = ExportHelpers.ExportNextToDocument(document, format, templateName, removedDuplicates, excludedReportTests);
                 }
                 finally
                 {

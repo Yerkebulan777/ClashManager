@@ -199,7 +199,7 @@ namespace ClashManager.Helpers
         }
 
 
-        public static List<ClashTestModel> GetClashTestModelCollection(Document document)
+        public static List<ClashTestModel> GetClashTestModelCollection(Document document, ISet<string> excludedFromReport)
         {
             DocumentClashTests clashData = document.GetClash()?.TestsData;
             if (clashData == null)
@@ -208,7 +208,7 @@ namespace ClashManager.Helpers
             }
 
             return clashData.Tests.OfType<ClashTest>()
-                .Select(test => new ClashTestModel(test))
+                .Select(test => new ClashTestModel(test, excludedFromReport))
                 .ToList();
         }
 

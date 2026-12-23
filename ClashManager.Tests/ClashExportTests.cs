@@ -113,6 +113,18 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void SelectReportTests_DropsExcludedAndKeepsOrder()
+        {
+            var tests = new[] { "A", "B", "C" }
+                .Select(name => new ClashReportTest(name, 0.0, null, 0, 0, 0, 0, 0, 0))
+                .ToArray();
+
+            Assert.Equal(new[] { "A", "C" },
+                ExportHelpers.SelectReportTests(tests, new HashSet<string> { "B", "Gone" }).Select(test => test.Name));
+            Assert.Equal(3, ExportHelpers.SelectReportTests(tests, new HashSet<string>()).Count);
+        }
+
+        [Fact]
         public void ExcelExporter_ValidatesArguments()
         {
             Assert.Throws<ArgumentException>(() => new ExcelClashReportExporter().Export(CreateSampleTests(), "   "));

@@ -152,7 +152,8 @@ namespace ClashManager.Helpers
             Document doc,
             ClashExportFormat format,
             string templateName,
-            int removedDuplicates)
+            int removedDuplicates,
+            ICollection<string> excludedTestNames)
         {
             if (doc == null || doc.IsDisposed)
             {
@@ -174,8 +175,16 @@ namespace ClashManager.Helpers
 
                 targetDirectory = target.DirectoryPath;
                 Stopwatch buildTimer = Stopwatch.StartNew();
-                IReadOnlyList<ClashReportTest> tests = ClashReportBuilder.Build(doc);
-                LogManager.Info(nameof(ExportHelpers), $"Built clash report data for {tests.Count} test(s) in {buildTimer.ElapsedMilliseconds} ms.");
+                IReadOnlyList<ClashReportTest> allTests = ClashReportBuilder.Build(doc);
+                IReadOnlyList<ClashReportTest> tests = SelectReportTests(allTests, excludedTestNames);
+                LogManager.Info(nameof(ExportHelpers), $"Built clash report data for {allTests.Count} test(s) in {buildTimer.ElapsedMilliseconds} ms.");
+
+                // The rebuild can leave only unchecked names; an empty report must not replace the previous one.
+                if (tests.Count == 0 && allTests.Count > 0)
+                {
+                    errors.Add("Все созданные проверки сняты с отчёта. Прежние отчёты не изменены.");
+                    return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates);
+                }
 
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.
                 ExportExcelReport(tests, target, savedFiles, errors);
@@ -196,6 +205,13 @@ namespace ClashManager.Helpers
             }
 
             return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates, cancelNotice);
+        }
+
+        public static IReadOnlyList<ClashReportTest> SelectReportTests(
+            IReadOnlyList<ClashReportTest> tests,
+            ICollection<string> excludedTestNames)
+        {
+            return tests.Where(test => !excludedTestNames.Contains(test.Name)).ToList();
         }
 
         private static void ExportExcelReport(

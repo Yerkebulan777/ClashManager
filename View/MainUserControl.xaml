@@ -201,6 +201,11 @@
                                       DisplayMemberPath="Value"
                                       DropDownOpened="XmlTemplates_DropDownOpened" />
                         </DockPanel>
+                        <WrapPanel>
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,6,6" Text="В отчёт:" />
+                            <Button Content="Выбрать все" Tag="True" Click="ReportSelectionAll_Click" />
+                            <Button Content="Снять все" Tag="False" Click="ReportSelectionAll_Click" />
+                        </WrapPanel>
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Bottom"
                                Margin="0,6,0,0"
@@ -229,6 +234,12 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate d:DataContext="{d:DesignInstance Type=models:ClashTestModel, IsDesignTimeCreatable=False}">
                                 <DockPanel Margin="2">
+                                    <CheckBox DockPanel.Dock="Left"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,6,0"
+                                              AutomationProperties.Name="{Binding DisplayName, StringFormat='Включить в отчёт: {0}'}"
+                                              ToolTip="Включить проверку в отчёт"
+                                              IsChecked="{Binding IsInReport}" />
                                     <TextBlock DockPanel.Dock="Right"
                                                Margin="8,0,0,0"
                                                Text="{Binding ResultCount, StringFormat='Результаты: {0}'}" />

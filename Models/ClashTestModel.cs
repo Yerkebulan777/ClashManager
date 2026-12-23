@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Helpers;
 
@@ -12,8 +13,28 @@ namespace ClashManager.Models
         public ClashTestStatus Status { get; }
         public int ResultCount { get; }
 
-        internal ClashTestModel(ClashTest test)
+        // Reads and writes the shared set, so the choice survives the list being rebuilt.
+        public bool IsInReport
         {
+            get => !_excludedFromReport.Contains(DisplayName);
+            set
+            {
+                if (value)
+                {
+                    _excludedFromReport.Remove(DisplayName);
+                }
+                else
+                {
+                    _excludedFromReport.Add(DisplayName);
+                }
+            }
+        }
+
+        private readonly ISet<string> _excludedFromReport;
+
+        internal ClashTestModel(ClashTest test, ISet<string> excludedFromReport)
+        {
+            _excludedFromReport = excludedFromReport;
             TestId = test.Guid;
             DisplayName = test.DisplayName;
             Status = test.Status;
