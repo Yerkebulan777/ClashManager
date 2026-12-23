@@ -44,7 +44,7 @@ namespace ClashManager.Core
             BackgroundResult result;
             try
             {
-                result = BackgroundClashRun.Run(task.FilePath);
+                result = BackgroundClashRun.Run(task.FilePath, task.Options?.ModelNames);
             }
             catch (Exception ex)
             {

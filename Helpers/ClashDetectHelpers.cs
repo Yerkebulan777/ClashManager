@@ -43,7 +43,7 @@ namespace ClashManager.Helpers
         private const double RunFractionBeforeResultProcessing = 0.9;
 
         public static List<string> GetNavisModels(Document document, string projectPath, out List<string> projectModelPaths,
-            out List<string> failedNames)
+            out List<string> failedNames, ICollection<string> onlyPaths = null)
         {
             failedNames = new List<string>();
             List<string> fileNames = new List<string>();
@@ -60,6 +60,11 @@ namespace ClashManager.Helpers
             List<(string Path, string Name)> pendingFiles = new List<(string Path, string Name)>();
             foreach (FileInfo file in ProjectStructureHelper.GetInfoList(projectPath, "NWC", "*.nwc"))
             {
+                if (onlyPaths != null && !onlyPaths.Contains(file.FullName))
+                {
+                    continue;
+                }
+
                 projectModelPaths.Add(file.FullName);
                 string path = PathHelper.GetUNCPath(file.FullName);
                 if (loadedPaths.Add(path))

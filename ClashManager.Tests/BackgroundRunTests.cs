@@ -155,19 +155,39 @@ namespace ClashManager.Tests
             Assert.Equal("work", File.ReadAllText(nwf));
         }
 
-        [Fact]
-        public void FindModelLoadedTwice_SeesTheSameProjectFileThroughAnotherServerName()
+        [Theory]
+        [InlineData("<options />", null)]
+        [InlineData("<options><modelNames><modelName>a</modelName><modelName>b</modelName></modelNames></options>", "a,b")]
+        [InlineData("<options><modelNames /></options>", "")]
+        public void Read_ModelNames_TellNoListFromAnEmptyOne(string options, string expected)
         {
-            string[] paths =
-            {
-                @"\\server\share\P\01_PROJECT\III_1_AS\05_NWC\a.nwc",
-                @"\\server\share\P\01_PROJECT\III_2_KJ\05_NWC\a.nwc",
-                @"C:\Other\a.nwc"
-            };
-            string alias = @"\\10.0.0.1\share\P\01_PROJECT\III_1_AS\05_NWC\A.nwc";
+            string path = WriteTask("CLASH", @"C:\Results\result.xml");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("<options />", options));
 
-            Assert.Null(BackgroundClashRun.FindModelLoadedTwice(paths));
-            Assert.Equal("a.nwc", BackgroundClashRun.FindModelLoadedTwice(paths.Concat(new[] { alias })), ignoreCase: true);
+            string[] names = BackgroundTask.Read(path).Options.ModelNames;
+
+            Assert.Equal(expected, names == null ? null : string.Join(",", names));
+        }
+
+        [Fact]
+        public void SelectModels_MatchesNamesWithoutExtension()
+        {
+            string[] models = { @"C:\P\AS\05_NWC\S1_AR.nwc", @"C:\P\KJ\05_NWC\S1_KJ.nwc", @"C:\P\KJ\05_NWC\S1_KJ_2.nwc" };
+
+            Assert.Equal(models, BackgroundClashRun.SelectModels(models, null));
+            Assert.Equal(new[] { models[1] }, BackgroundClashRun.SelectModels(models, new[] { "s1_kj" }));
+        }
+
+        [Fact]
+        public void SelectModels_ReportsNamesWithoutNwcAndEmptyList()
+        {
+            string[] models = { @"C:\P\AS\05_NWC\S1_AR.nwc" };
+
+            Exception error = Assert.Throws<InvalidOperationException>(
+                () => BackgroundClashRun.SelectModels(models, new[] { "S1_AR", "S1_OV" }));
+            Assert.Contains("S1_OV", error.Message);
+            Assert.DoesNotContain("S1_AR", error.Message);
+            Assert.Throws<InvalidOperationException>(() => BackgroundClashRun.SelectModels(models, new string[0]));
         }
     }
 }

@@ -24,6 +24,9 @@ namespace ClashManager.Helpers
         [XmlElement("resultFilePath")]
         public string ResultFilePath { get; set; }
 
+        [XmlElement("options")]
+        public BackgroundTaskOptions Options { get; set; }
+
         // Throws when the file is unreadable or is not a clash task.
         public static BackgroundTask Read(string path)
         {
@@ -45,6 +48,15 @@ namespace ClashManager.Helpers
 
             return task;
         }
+    }
+
+
+    public sealed class BackgroundTaskOptions
+    {
+        // Names without an extension, the same for an RVT and its NWC; null means the whole project.
+        [XmlArray("modelNames")]
+        [XmlArrayItem("modelName")]
+        public string[] ModelNames { get; set; }
     }
 
 
