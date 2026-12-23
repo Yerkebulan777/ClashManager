@@ -314,7 +314,6 @@ namespace ClashManager.Helpers
                             clashData,
                             testsToRun,
                             progress,
-                            groupResults,
                             out wasCanceled);
                     }
                 }
@@ -426,7 +425,7 @@ namespace ClashManager.Helpers
                     try
                     {
                         result.ExecutedTestIds = ExecuteScheduledTests(
-                            document, clashData, testsToRun, progress, groupResults, out bool wasCanceled);
+                            document, clashData, testsToRun, progress, out bool wasCanceled);
                         result.WasCanceled = wasCanceled;
                     }
                     finally
@@ -724,7 +723,6 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData,
             List<(Guid Guid, string DisplayName, int Weight)> testsToRun,
             Progress progress,
-            bool groupResults,
             out bool wasCanceled)
         {
             bool completed = false;
@@ -778,7 +776,7 @@ namespace ClashManager.Helpers
                 if (groupResults)
                 {
                     ClashGroupingResult groupingResult = ClashGroupingHelpers.Group(
-                        document, clashData, tests, GroupingMode.Storey, GroupingMode.DisciplineA, models, progress);
+                        document, clashData, tests, models, progress);
                     result.WasProcessingCanceled = groupingResult.WasCanceled;
                     result.RemovedDuplicateCount = groupingResult.RemovedDuplicateCount;
                 }

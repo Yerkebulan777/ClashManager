@@ -555,6 +555,21 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void RelinkedReport_FailedImageCopyReportsTheIoErrorAndKeepsTheOldReport()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string report = Path.Combine(work, "report.html");
+            File.WriteAllText(report, "new");
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(target, "old");
+
+            Assert.Throws<FileNotFoundException>(() => ClashReportFileWriter.WriteRelinkedReport(
+                report, target, work, new[] { Path.Combine(work, "missing.jpg") }, Path.Combine(_tempDir, "Images"), "Images/"));
+
+            Assert.Equal("old", File.ReadAllText(target));
+        }
+
+        [Fact]
         public void RelinkedReport_FlattensNativeReportFilesFolderIntoSiblingTestFilesFolder()
         {
             string stem = ClashReportFileWriter.SanitizeFileName("AR vs КР #1 & 'Test'", FreshNames());

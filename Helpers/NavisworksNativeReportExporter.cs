@@ -106,6 +106,11 @@ namespace ClashManager.Helpers
                 ClashCurrentIssue.Initialise();
             }
 
+            if (!LcClClashResultHighlighter.IsInitialised())
+            {
+                LcClClashResultHighlighter.Initialise();
+            }
+
             Dictionary<Guid, ClashTest> clashTestsById = clashData.Tests.OfType<ClashTest>()
                 .Where(test => !test.IsDisposed)
                 .ToDictionary(test => test.Guid);
@@ -142,9 +147,13 @@ namespace ClashManager.Helpers
             ClashTest originalCurrentTest = ClashCurrentIssue.CurrentTest;
             List<bool> originalStatusFlags = null;
             List<bool> originalReportFields = null;
+            LcClClashDisplaySettings displaySettings = LcClClashResultHighlighter.GetInstance(doc.State).DisplaySettings;
+            bool originalHideOther = displaySettings.HideOther;
 
             try
             {
+                // Each image otherwise draws the whole model see-through, which takes minutes per image on models with rebar.
+                displaySettings.HideOther = true;
                 LcClClashReport.SetCurrentReportDriver(driverIndex);
                 LcClClashReport.SetCurrentFilterMode(false);
                 int? everythingGroupModeIndex = FindEverythingGroupModeIndex();
@@ -199,6 +208,7 @@ namespace ClashManager.Helpers
                         "status flags");
                 }
 
+                TryRestore(() => displaySettings.HideOther = originalHideOther, "hide other");
                 TryRestore(() => LcClClashReport.SetCurrentGroupMode(originalGroupMode), "group mode");
                 TryRestore(() => LcClClashReport.SetCurrentFilterMode(originalFilterMode), "filter mode");
                 TryRestore(() => LcClClashReport.SetCurrentReportFormatter(originalFormatter), "formatter");
