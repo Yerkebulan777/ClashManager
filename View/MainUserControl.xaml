@@ -206,6 +206,17 @@
                             <Button Content="Выбрать все" Tag="True" Click="ReportSelectionAll_Click" />
                             <Button Content="Снять все" Tag="False" Click="ReportSelectionAll_Click" />
                         </WrapPanel>
+                        <TextBlock Margin="0,0,0,6" Foreground="Gray" TextWrapping="Wrap" Text="{Binding TestListNotice}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TestListNotice}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Bottom"
                                Margin="0,6,0,0"

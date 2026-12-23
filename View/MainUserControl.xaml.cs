@@ -894,12 +894,18 @@ namespace ClashManager.View
             }
 
             HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
+            const string caption = "Удаление проверок коллизий";
             if (selectedTestIds.Count == 0)
             {
+                if (ClashTestsListBox.SelectedItems.Count > 0)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Выделенные проверки ещё не созданы, удалять нечего.",
+                        caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+
                 return;
             }
 
-            const string caption = "Удаление проверок коллизий";
             DialogResult choice = MessageBox.Show(NavisApplication.Gui.MainWindow,
                 $"Удалить выделенные проверки и их результаты? Выделено: {selectedTestIds.Count}.",
                 caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
@@ -1155,14 +1161,25 @@ namespace ClashManager.View
                 return;
             }
 
-            // Asked before the rebuild, which deletes the current tests. Not a block: the rebuild may add new ones.
-            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport)
-                && MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    "Все текущие проверки сняты с отчёта, в него попадут только новые. Продолжить?",
-                    "Экспорт отчёта", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            // Checked before the rebuild, which deletes the current tests.
+            UploadClashTestCollectionView(document);
+            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport))
             {
-                return;
+                // With the upcoming tests listed, nothing checked means an empty report; otherwise new ones may appear.
+                if (TestListNotice.Length == 0)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Отметьте хотя бы одну проверку для отчёта.",
+                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                if (MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        "Все показанные проверки сняты с отчёта, в него попадут только новые. Продолжить?",
+                        "Экспорт отчёта", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    return;
+                }
             }
 
             if (!operations.TryEnter(PaneOperation.Exporting))

@@ -19,6 +19,19 @@ namespace ClashManager.View
         private string reportSelectionFile = string.Empty;
         private string upcomingTestsKey;
         private List<string> upcomingTestNames;
+        private string testListNotice = string.Empty;
+
+
+        // Why the list shows the document's tests instead of the upcoming ones; empty when it shows the latter.
+        public string TestListNotice
+        {
+            get => testListNotice;
+            private set
+            {
+                testListNotice = value;
+                OnPropertyChanged(nameof(TestListNotice));
+            }
+        }
 
 
         private void RefreshListForTemplate()
@@ -33,6 +46,7 @@ namespace ClashManager.View
         // Export recreates the tests, so the list offers the ones the chosen template will create.
         private List<ClashTestModel> WithUpcomingTests(Document document, List<ClashTestModel> documentTests)
         {
+            TestListNotice = string.Empty;
             if (document == null || document.IsClear)
             {
                 return documentTests;
@@ -50,18 +64,22 @@ namespace ClashManager.View
                     upcomingTestNames = path.Length > 0
                         ? ClashExchangeXml.ReadTestNames(XDocument.Load(path).Root)
                         : ClashDetectHelpers.GetPlannedTestNames(document, itemViewModelList);
-                    upcomingTestsKey = key;
+                    // A canceled plan is not cached, so the next refresh tries again.
+                    upcomingTestsKey = upcomingTestNames == null ? null : key;
                 }
             }
             catch (Exception ex)
             {
                 LogManager.Error(nameof(MainUserControl), "Failed to list the tests of the selected template.", ex);
+                TestListNotice = "Не удалось прочитать проверки шаблона. Показаны проверки документа.";
                 return documentTests;
             }
 
-            // Canceled, or not enough models: show what the document has.
             if (upcomingTestNames == null || upcomingTestNames.Count == 0)
             {
+                TestListNotice = upcomingTestNames == null
+                    ? "Подготовка списка отменена. Показаны проверки документа."
+                    : "Нет проверок для выбранного шаблона (нужны минимум две модели с дисциплинами). Показаны проверки документа.";
                 return documentTests;
             }
 
