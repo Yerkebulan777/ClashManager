@@ -1,5 +1,6 @@
 using ClashManager.Logging;
 using System;
+using ClashManager.Models;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -182,6 +183,13 @@ namespace ClashManager.Helpers
         public static string EscapeRelativeReportLink(string path)
         {
             return string.Join("/", path.Split('/').Select(segment => Uri.EscapeDataString(segment).Replace("'", "%27")));
+        }
+
+        // Called with every test of the document, so unchecking one never moves another onto its file name.
+        public static Dictionary<ClashReportTest, string> AssignFileStems(IReadOnlyList<ClashReportTest> allTests)
+        {
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return allTests.ToDictionary(test => test, test => SanitizeFileName(test.Name, usedNames));
         }
 
         public static string SanitizeFileName(string name, ISet<string> usedNames, string fallbackName = "ClashTest")

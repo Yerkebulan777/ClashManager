@@ -82,6 +82,7 @@ namespace ClashManager.Helpers
             ClashExportFormat format,
             DocumentReportTarget target,
             IReadOnlyList<ClashReportTest> tests,
+            IReadOnlyDictionary<ClashReportTest, string> fileStems,
             List<string> savedFiles,
             List<string> errors)
         {
@@ -182,7 +183,7 @@ namespace ClashManager.Helpers
                     $"Writing {tests.Count} native clash report(s) via %TEMP% (driver: {driverDescription}, {format}: {formatterDescription}).");
                 LcClClashReport.SetCurrentReportFormatter(formatterIndex);
                 string reportDirectory = isHtml ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
-                return ExportPass(doc, format, reportDirectory, tests, clashTestsById, savedFiles, errors);
+                return ExportPass(doc, format, reportDirectory, tests, fileStems, clashTestsById, savedFiles, errors);
             }
             finally
             {
@@ -246,16 +247,16 @@ namespace ClashManager.Helpers
             ClashExportFormat format,
             string targetDirectory,
             IReadOnlyList<ClashReportTest> tests,
+            IReadOnlyDictionary<ClashReportTest, string> fileStems,
             IReadOnlyDictionary<Guid, ClashTest> clashTestsById,
             List<string> savedFiles,
             List<string> errors)
         {
             string formatName = format.ToString();
             string extension = "." + formatName.ToLowerInvariant();
-            HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Names are assigned once, in test order, so a postponed report keeps its own file name.
             var pending = new Queue<(ClashReportTest Test, string Stem, bool IsRetry)>(tests
-                .Select(test => (test, ClashReportFileWriter.SanitizeFileName(test.Name, usedNames), false)));
+                .Select(test => (test, fileStems[test], false)));
             int total = pending.Count;
             // Cancel is honoured between tests only: the native writer cannot be interrupted.
             Progress progress = NavisApplication.BeginProgress("Экспорт отчётов", $"{formatName}: отчётов по тестам — {total}");

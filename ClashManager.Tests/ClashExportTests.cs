@@ -125,6 +125,19 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void AssignFileStems_KeepsSuffixWhenAnEarlierTestIsExcluded()
+        {
+            var tests = new[] { "A/B", "A:B" }
+                .Select(name => new ClashReportTest(name, 0.0, null, 0, 0, 0, 0, 0, 0))
+                .ToArray();
+
+            var stems = ClashReportFileWriter.AssignFileStems(tests);
+            var selected = ExportHelpers.SelectReportTests(tests, new HashSet<string> { "A/B" });
+
+            Assert.Equal("A_B (2)", stems[selected.Single()]);
+        }
+
+        [Fact]
         public void ExcelExporter_ValidatesArguments()
         {
             Assert.Throws<ArgumentException>(() => new ExcelClashReportExporter().Export(CreateSampleTests(), "   "));

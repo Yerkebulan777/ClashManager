@@ -194,7 +194,7 @@ namespace ClashManager.Helpers
                     List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
                     if (testsWithClashes.Count > 0)
                     {
-                        cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, savedFiles, errors);
+                        cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, ClashReportFileWriter.AssignFileStems(allTests), savedFiles, errors);
                     }
                 }
             }

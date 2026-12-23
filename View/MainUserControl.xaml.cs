@@ -1147,11 +1147,13 @@ namespace ClashManager.View
                 return;
             }
 
-            // Checked before the rebuild, which deletes the current tests.
-            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport))
+            // Asked before the rebuild, which deletes the current tests. Not a block: the rebuild may add new ones.
+            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport)
+                && MessageBox.Show(NavisApplication.Gui.MainWindow,
+                    "Все текущие проверки сняты с отчёта, в него попадут только новые. Продолжить?",
+                    "Экспорт отчёта", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
-                MessageBox.Show(NavisApplication.Gui.MainWindow, "Отметьте хотя бы одну проверку для отчёта.",
-                    "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
