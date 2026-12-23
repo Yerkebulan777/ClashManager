@@ -91,6 +91,20 @@ namespace ClashManager.Helpers
         }
 
 
+        /// <summary>Replaces all clash tests with those of the template and runs them.</summary>
+        public static ClashRebuildResult ImportAndRun(
+            Document document, DocumentClashTests clashData, string xmlPath, IReadOnlyList<ItemFileModel> models, bool groupResults)
+        {
+            ImportResult imported = Import(document, xmlPath);
+            LogManager.Info(nameof(ClashTemplateImporter), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{xmlPath}', removed {imported.RemovedTests}.");
+
+            ClashRebuildResult result = ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, models, groupResults);
+            result.AddedCount = result.PendingRunCount;
+            result.RemovedCount = imported.RemovedTests;
+            return result;
+        }
+
+
         public static ImportResult Import(Document document, string xmlPath)
         {
             XElement exchange = XDocument.Load(xmlPath).Root

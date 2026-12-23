@@ -953,13 +953,7 @@ namespace ClashManager.View
                     $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}");
             }
 
-            ClashTemplateImporter.ImportResult imported = ClashTemplateImporter.Import(document, path);
-            LogManager.Info(nameof(MainUserControl), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{path}', removed {imported.RemovedTests}.");
-
-            ClashRebuildResult result = ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, itemViewModelList, groupResults);
-            result.AddedCount = result.PendingRunCount;
-            result.RemovedCount = imported.RemovedTests;
-            return result;
+            return ClashTemplateImporter.ImportAndRun(document, clashData, path, itemViewModelList, groupResults);
         }
 
 

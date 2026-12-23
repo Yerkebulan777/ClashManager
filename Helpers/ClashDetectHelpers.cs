@@ -1254,6 +1254,12 @@ namespace ClashManager.Helpers
         }
 
 
+        internal static string GetAssemblyNwfPath(string projectRoot, List<string> projectModelPaths)
+        {
+            return Path.Combine(projectRoot, "X_BIM", FileNameHelper.GetAssemblyFileName(projectModelPaths));
+        }
+
+
         public static void SaveAssemblyAsNwf(string projectPath, List<string> projectModelPaths,
             Func<string, bool> confirmOverwrite)
         {
@@ -1262,11 +1268,8 @@ namespace ClashManager.Helpers
                 return;
             }
 
-            string saveFileName = FileNameHelper.GetAssemblyFileName(projectModelPaths);
-            string saveDirectory = Path.Combine(projectRoot, "X_BIM");
-            string targetFilePath = Path.Combine(saveDirectory, saveFileName);
-
-            Directory.CreateDirectory(saveDirectory);
+            string targetFilePath = GetAssemblyNwfPath(projectRoot, projectModelPaths);
+            Directory.CreateDirectory(Path.GetDirectoryName(targetFilePath));
 
             Document activeDocument = NavisApplication.ActiveDocument;
             if (activeDocument == null)

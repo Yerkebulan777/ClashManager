@@ -10,6 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-23-telegram-background-run-design.md`
 
+> **Изменено при выполнении (23.12.2026).** Заказчик уточнил: запускать по очереди шаблоны «Высокая» и «Средняя критичность»,
+> полностью перезаписывая проверки, без дублирования кода. Задача 2 свелась к общему `ClashTemplateImporter.ImportAndRun`
+> и `GetAssemblyNwfPath`. `RunExistingTests`, `CountForeignTests`, `RebuildError`, `BackgroundSummary`, `MissingModels` и `GetStamp`
+> не понадобились; ограничение про чужие проверки снято. Причина отказа передаётся исключением. Действует дизайн.
+
 План охватывает только ClashManager. Для TelegramBot нужен отдельный план: это другой репозиторий.
 
 ## Что показала проба (23.12.2026, `3240_00_M3.nwf`)

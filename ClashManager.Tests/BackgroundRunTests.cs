@@ -102,5 +102,57 @@ namespace ClashManager.Tests
             Assert.Equal("новый", XDocument.Load(path).Root.Element("errorMessage").Value);
             Assert.Equal(new[] { path }, Directory.GetFiles(_tempDir));
         }
+
+        [Fact]
+        public void SelectTemplates_TakesHighAndMediumOnly()
+        {
+            string[] files = { @"C:\T\Мой.xml", @"C:\T\Настройки_Средняя_критичность_1.xml", @"C:\T\Настройки_Высокая_критичность_1.xml" };
+
+            Assert.Equal(new[] { files[2], files[1] }, BackgroundClashRun.SelectTemplates(files));
+        }
+
+        [Fact]
+        public void SelectTemplates_MissingTemplate_Throws()
+        {
+            FileNotFoundException error = Assert.Throws<FileNotFoundException>(
+                () => BackgroundClashRun.SelectTemplates(new[] { @"C:\T\Высокая_критичность.xml" }));
+
+            Assert.Contains("Средняя_критичность", error.Message);
+        }
+
+        [Fact]
+        public void Run_WithoutProjectFolder_Throws()
+        {
+            Exception error = Assert.Throws<InvalidOperationException>(() => BackgroundClashRun.Run(_tempDir));
+
+            Assert.Contains("01_PROJECT", error.Message);
+        }
+
+        [Fact]
+        public void Run_WithoutModels_Throws()
+        {
+            Directory.CreateDirectory(Path.Combine(_tempDir, "01_PROJECT"));
+
+            Exception error = Assert.Throws<InvalidOperationException>(() => BackgroundClashRun.Run(_tempDir));
+
+            Assert.Contains("NWC", error.Message);
+        }
+
+        [Fact]
+        public void Run_ReadOnlyNwf_ThrowsAndKeepsFile()
+        {
+            string models = Path.Combine(_tempDir, "01_PROJECT", "III_1_AS", "05_NWC");
+            Directory.CreateDirectory(models);
+            File.WriteAllText(Path.Combine(models, "3240_01_03_S1_AR_01_M3.nwc"), "m");
+            string nwf = Path.Combine(_tempDir, "01_PROJECT", "X_BIM", "3240_00_M3.nwf");
+            Directory.CreateDirectory(Path.GetDirectoryName(nwf));
+            File.WriteAllText(nwf, "work");
+            File.SetAttributes(nwf, FileAttributes.ReadOnly);
+
+            Exception error = Assert.Throws<InvalidOperationException>(() => BackgroundClashRun.Run(_tempDir));
+
+            Assert.Contains("занят", error.Message);
+            Assert.Equal("work", File.ReadAllText(nwf));
+        }
     }
 }
