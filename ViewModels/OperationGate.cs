@@ -8,7 +8,6 @@ namespace ClashManager.ViewModels
         LoadingModels,
         Searching,
         Exporting,
-        DeletingClashTests,
         DeletingModels
     }
 

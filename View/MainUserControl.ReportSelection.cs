@@ -116,7 +116,7 @@ namespace ClashManager.View
                 test.IsInReport = include;
             }
 
-            // Repaints the checkboxes and keeps the row selection.
+            // Repaints the checkboxes.
             ClashTestsListBox.Items.Refresh();
         }
     }

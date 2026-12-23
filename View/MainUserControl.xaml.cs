@@ -412,8 +412,7 @@ namespace ClashManager.View
         private bool OperationRefreshesClashTests()
         {
             PaneOperation operation = operations.Active;
-            return operation == PaneOperation.DeletingClashTests
-                || OperationRefreshesModels() || operation == PaneOperation.Exporting;
+            return OperationRefreshesModels() || operation == PaneOperation.Exporting;
         }
 
 
@@ -452,13 +451,8 @@ namespace ClashManager.View
                     return;
                 }
 
-                HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
                 InvalidateExportStatus();
                 UploadClashTestCollectionView(document);
-                foreach (ClashTestModel test in ClashTests.Where(test => selectedTestIds.Contains(test.TestId)))
-                {
-                    ClashTestsListBox.SelectedItems.Add(test);
-                }
             }, DispatcherPriority.Background);
         }
 
@@ -882,100 +876,6 @@ namespace ClashManager.View
             {
                 ShowCommandError("Автосохранение файла Navisworks", ex);
             }
-        }
-
-
-        private void DeleteClashTests_Click(object sender, RoutedEventArgs args)
-        {
-            Document document = activeDocument;
-            if (document == null || document.IsDisposed || operations.IsBusy)
-            {
-                return;
-            }
-
-            HashSet<Guid> selectedTestIds = GetSelectedClashTestIds();
-            const string caption = "Удаление проверок коллизий";
-            if (selectedTestIds.Count == 0)
-            {
-                if (ClashTestsListBox.SelectedItems.Count > 0)
-                {
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Выделенные проверки ещё не созданы, удалять нечего.",
-                        caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-
-                return;
-            }
-
-            DialogResult choice = MessageBox.Show(NavisApplication.Gui.MainWindow,
-                $"Удалить выделенные проверки и их результаты? Выделено: {selectedTestIds.Count}.",
-                caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            if (choice == DialogResult.Yes)
-            {
-                DeleteClashTests(document, selectedTestIds, caption);
-            }
-        }
-
-
-        private void DeleteClashTests(Document document, HashSet<Guid> selectedTestIds, string caption)
-        {
-            if (!ReferenceEquals(document, activeDocument) || document.IsDisposed
-                || !operations.TryEnter(PaneOperation.DeletingClashTests))
-            {
-                return;
-            }
-
-            bool removedAny = false;
-            try
-            {
-                DocumentClashTests clashData = document.GetClash()?.TestsData;
-                if (clashData == null)
-                {
-                    return;
-                }
-
-                SavedItemCollection tests = clashData.Tests;
-                using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction(caption))
-                {
-                    try
-                    {
-                        for (int i = tests.Count - 1; i >= 0; i--)
-                        {
-                            if (tests[i] is ClashTest test && selectedTestIds.Contains(test.Guid))
-                            {
-                                clashData.TestsRemoveAt(i);
-                                removedAny = true;
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        transaction?.Commit();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError(caption, ex);
-            }
-            finally
-            {
-                operations.Exit();
-                if (removedAny)
-                {
-                    InvalidateExportStatus();
-                }
-
-                if (ReferenceEquals(document, activeDocument) && !document.IsDisposed)
-                {
-                    UploadClashTestCollectionView(document);
-                }
-            }
-        }
-
-
-        private HashSet<Guid> GetSelectedClashTestIds()
-        {
-            return new HashSet<Guid>(ClashTestsListBox.SelectedItems.OfType<ClashTestModel>().Select(test => test.TestId).Where(id => id != Guid.Empty));
         }
 
 

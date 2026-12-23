@@ -148,18 +148,6 @@
                 <DockPanel Margin="6">
                     <StackPanel DockPanel.Dock="Top">
                         <WrapPanel>
-                            <Button Content="Удалить выделенные проверки"
-                                    Click="DeleteClashTests_Click">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SelectedItem, ElementName=ClashTestsListBox}" Value="{x:Null}">
-                                                <Setter Property="IsEnabled" Value="False" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
                             <StackPanel Orientation="Horizontal">
                                 <ComboBox x:Name="ExportFormatComboBox"
                                           AutomationProperties.Name="Формат отчёта"
@@ -240,7 +228,6 @@
                     </TextBlock>
                     <ListBox x:Name="ClashTestsListBox"
                              ItemsSource="{Binding ClashTests}"
-                             SelectionMode="Extended"
                              HorizontalContentAlignment="Stretch">
                         <ListBox.ItemTemplate>
                             <DataTemplate d:DataContext="{d:DesignInstance Type=models:ClashTestModel, IsDesignTimeCreatable=False}">
