@@ -154,5 +154,20 @@ namespace ClashManager.Tests
             Assert.Contains("занят", error.Message);
             Assert.Equal("work", File.ReadAllText(nwf));
         }
+
+        [Fact]
+        public void FindModelLoadedTwice_SeesTheSameProjectFileThroughAnotherServerName()
+        {
+            string[] paths =
+            {
+                @"\\server\share\P\01_PROJECT\III_1_AS\05_NWC\a.nwc",
+                @"\\server\share\P\01_PROJECT\III_2_KJ\05_NWC\a.nwc",
+                @"C:\Other\a.nwc"
+            };
+            string alias = @"\\10.0.0.1\share\P\01_PROJECT\III_1_AS\05_NWC\A.nwc";
+
+            Assert.Null(BackgroundClashRun.FindModelLoadedTwice(paths));
+            Assert.Equal("a.nwc", BackgroundClashRun.FindModelLoadedTwice(paths.Concat(new[] { alias })), ignoreCase: true);
+        }
     }
 }

@@ -37,7 +37,7 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException($"Файл NWF занят или доступен только для чтения: {nwfPath}");
             }
 
-            return RunTemplates(projectPath, nwfPath, SelectTemplates(ClashTemplateImporter.GetTemplateFiles()));
+            return RunTemplates(projectPath, modelPaths, nwfPath, SelectTemplates(ClashTemplateImporter.GetTemplateFiles()));
         }
 
 
@@ -64,19 +64,67 @@ namespace ClashManager.Helpers
         }
 
 
+        // The same file under two server names (host name and IP) counts as two models for Navisworks.
+        internal static string FindModelLoadedTwice(IEnumerable<string> modelPaths)
+        {
+            const string projectFolder = @"\" + ProjectStructureHelper.RequiredProjectFolderName + @"\";
+            string repeated = modelPaths
+                .Select(path => (Path: path, Start: path.LastIndexOf(projectFolder, StringComparison.OrdinalIgnoreCase)))
+                .Where(model => model.Start >= 0)
+                .GroupBy(model => model.Path.Substring(model.Start), StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(group => group.Count() > 1)?.Key;
+            return Path.GetFileName(repeated);
+        }
+
+
+        // Navisworks opens an NWF without the models it cannot find and says so only through this event.
+        private static bool TryOpen(Document document, string path, List<string> missingNames)
+        {
+            EventHandler<FileResolvedEventArgs> onResolved = (sender, args) =>
+            {
+                if (args.ResolvedFileReference == null && !string.IsNullOrEmpty(args.FileReference))
+                {
+                    missingNames.Add(Path.GetFileName(args.FileReference));
+                }
+            };
+            NavisApplication.FileResolved += onResolved;
+            try
+            {
+                return document.TryOpenFile(path);
+            }
+            finally
+            {
+                NavisApplication.FileResolved -= onResolved;
+            }
+        }
+
+
         // Kept apart so that the checks above need no Navisworks.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static BackgroundResult RunTemplates(string projectPath, string nwfPath, List<string> templates)
+        private static BackgroundResult RunTemplates(string projectPath, List<string> modelPaths, string nwfPath, List<string> templates)
         {
             // Navisworks does not lock an open NWF, so a colleague's save shows only in the file time.
             DateTime knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
             Document document = NavisApplication.ActiveDocument;
-            if (File.Exists(nwfPath) && !document.TryOpenFile(nwfPath))
+            List<string> missingNames = new List<string>();
+            if (File.Exists(nwfPath) && !TryOpen(document, nwfPath, missingNames))
             {
                 throw new InvalidOperationException($"Не удалось открыть файл NWF: {nwfPath}");
             }
 
-            ClashDetectHelpers.GetNavisModels(document, projectPath, out List<string> modelPaths, out List<string> failedNames);
+            ClashDetectHelpers.GetNavisModels(document, projectPath, out _, out List<string> failedNames);
+            missingNames.AddRange(failedNames);
+            if (document.Models.Count == 0)
+            {
+                throw new InvalidOperationException("Не удалось загрузить ни одной модели NWC.");
+            }
+
+            string duplicate = FindModelLoadedTwice(document.Models.Select(model => model.FileName));
+            if (duplicate != null)
+            {
+                throw new InvalidOperationException($"Модель «{duplicate}» загружена дважды: в NWF у неё другой сетевой путь. Пересохраните NWF с путём этого проекта.");
+            }
+
             List<ItemFileModel> models = ClashDetectHelpers.GetModelItemCollection(document);
             DocumentClashTests clashData = document.GetClash().TestsData;
             List<string> reports = new List<string>();
@@ -112,7 +160,7 @@ namespace ClashManager.Helpers
             return new BackgroundResult
             {
                 Status = BackgroundResult.DoneStatus,
-                WarningMessage = failedNames.Count > 0 ? "Не удалось загрузить: " + string.Join(", ", failedNames) : null,
+                WarningMessage = missingNames.Count > 0 ? "Не удалось загрузить: " + string.Join(", ", missingNames.Distinct()) : null,
                 OutputFiles = string.Join("\n", reports),
                 SummaryMessage = string.Join("\n", summary)
             };
