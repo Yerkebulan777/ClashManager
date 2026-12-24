@@ -9,8 +9,8 @@ using System.Linq;
 
 namespace ClashManager.Helpers
 {
-    // Reads the grouping keys of the results of one clash test from the document: the levels and the grid,
-    // and for both sides of a result the element that stands for it with its properties.
+    // Reads the grouping keys of clash results from the document: the levels and the grid, and for both sides of a
+    // result the element that stands for it with its properties. Elements are cached across the tests of one run.
     internal sealed class ClashGroupingKeyReader
     {
         // Internal names, which do not depend on the UI language: the Revit category of the element, and the
@@ -86,6 +86,16 @@ namespace ClashManager.Helpers
                     disciplinesByModel[item] = model.ProjectDiscipline;
                 }
             }
+        }
+
+
+        // The elements stay cached; the statistics, the grid and the check of its frame belong to one test.
+        public void BeginTest()
+        {
+            storeyDecisions.Clear();
+            gridRead = false;
+            levels.Clear();
+            frameState = FrameState.NotChecked;
         }
 
 

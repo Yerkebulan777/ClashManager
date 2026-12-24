@@ -64,6 +64,9 @@ namespace ClashManager.Helpers
                 return result;
             }
 
+            // One pair of readers for all tests: the same elements clash in several of them.
+            ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models);
+            var snapshots = new ClashDuctInsulationDeduplicatorHelper.SnapshotReader(document);
             for (int i = 0; i < liveTests.Count; i++)
             {
                 ClashTest test = liveTests[i];
@@ -73,7 +76,7 @@ namespace ClashManager.Helpers
                 {
                     if (progress.Update(0.0))
                     {
-                        completed = GroupTest(document, clashData, test, models, progress, result);
+                        completed = GroupTest(document, clashData, test, reader, snapshots, progress, result);
                     }
                 }
                 finally
@@ -105,14 +108,17 @@ namespace ClashManager.Helpers
             Document document,
             DocumentClashTests clashData,
             ClashTest test,
-            IReadOnlyList<ItemFileModel> models,
+            ClashGroupingKeyReader reader,
+            ClashDuctInsulationDeduplicatorHelper.SnapshotReader snapshots,
             Progress progress,
             ClashGroupingResult result)
         {
+            Stopwatch step = Stopwatch.StartNew();
             List<ClashResult> results = ClashDetectHelpers.EnumerateClashResults(test)
                 .Where(item => !item.IsDisposed)
                 .ToList();
-            results = ClashDuctInsulationDeduplicatorHelper.FilterOutDuplicates(document, results, out int removedDuplicates, progress);
+            results = ClashDuctInsulationDeduplicatorHelper.FilterOutDuplicates(results, snapshots, out int removedDuplicates, progress);
+            long duplicatesMs = step.ElapsedMilliseconds;
             if (progress.IsCanceled)
             {
                 return false;
@@ -121,16 +127,19 @@ namespace ClashManager.Helpers
             bool hasGroups = test.Children.Any(child => child is GroupItem);
 
             ProgressKeys keys = new ProgressKeys(progress, results.Count * 2);
-            ClashGroupingKeyReader reader = new ClashGroupingKeyReader(document, models);
+            reader.BeginTest();
+            step.Restart();
             ClashGroupingPlan<ClashResult> plan = ClashGroupingPlanner.Plan(
                 results,
                 keys.Guard(reader.StoreyKeys()),
                 keys.Guard(reader.DisciplineKeys()));
+            long keysMs = step.ElapsedMilliseconds;
             bool canceled = keys.Canceled || progress.IsCanceled;
             string storeys = reader.DescribeStoreyDecisions();
             string log = $"Grouping plan '{test.DisplayName}': {results.Count} result(s), "
                 + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside"
-                + (removedDuplicates > 0 ? $", {removedDuplicates} inner duct duplicate(s) removed" : string.Empty);
+                + (removedDuplicates > 0 ? $", {removedDuplicates} inner duct duplicate(s) removed" : string.Empty)
+                + $" | duplicates {duplicatesMs} ms, keys {keysMs} ms";
             if (plan.Groups.Count > 0)
             {
                 log += " | group examples: " + string.Join(", ", plan.Groups.Take(3)
@@ -182,6 +191,8 @@ namespace ClashManager.Helpers
             int totalResults,
             Progress progress)
         {
+            string testName = test.DisplayName;
+            Stopwatch step = Stopwatch.StartNew();
             using (ClashTest replacement = (ClashTest)test.CreateCopyWithoutChildren())
             {
                 SavedItemCollection children = replacement.Children;
@@ -215,6 +226,8 @@ namespace ClashManager.Helpers
                     return false;
                 }
 
+                long copyMs = step.ElapsedMilliseconds;
+                step.Restart();
                 int index = clashData.Tests.IndexOf(test);
                 if (index < 0)
                 {
@@ -233,6 +246,7 @@ namespace ClashManager.Helpers
                     }
                 }
 
+                LogManager.Info(nameof(ClashGroupingHelpers), $"Replaced '{testName}': copy {copyMs} ms, replace {step.ElapsedMilliseconds} ms.");
                 return true;
             }
         }

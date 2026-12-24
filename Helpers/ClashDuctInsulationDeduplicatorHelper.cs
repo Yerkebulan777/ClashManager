@@ -19,18 +19,18 @@ namespace ClashManager.Helpers
         private static readonly string[] SystemAbbreviationProperties = { "Сокращение системы", "System Abbreviation" };
 
         public static List<ClashResult> FilterOutDuplicates(
-            Document document,
             List<ClashResult> results,
+            SnapshotReader reader,
             out int removedCount,
             Progress progress = null)
         {
             removedCount = 0;
-            if (document == null || document.IsDisposed || results == null || results.Count < 2)
+            if (results == null || results.Count < 2)
             {
                 return results;
             }
 
-            HashSet<int> duplicates = FindDuplicateIndices(document, results, progress);
+            HashSet<int> duplicates = FindDuplicateIndices(results, reader, progress);
             if ((progress != null && progress.IsCanceled) || duplicates.Count == 0)
             {
                 return results;
@@ -72,6 +72,7 @@ namespace ClashManager.Helpers
             }
 
             int totalRemoved = 0;
+            SnapshotReader reader = new SnapshotReader(document);
             Transaction batchTransaction = null;
             try
             {
@@ -89,7 +90,7 @@ namespace ClashManager.Helpers
                         ClashTest resolved = ClashDetectHelpers.ResolveClashTest(clashData, testId);
                         if (!ClashGroupingKeyReader.IsDisposed(resolved))
                         {
-                            using (ClashTest replacement = BuildDeduplicatedReplacement(document, resolved, progress, out int removed))
+                            using (ClashTest replacement = BuildDeduplicatedReplacement(resolved, reader, progress, out int removed))
                             {
                                 if (replacement != null)
                                 {
@@ -146,8 +147,8 @@ namespace ClashManager.Helpers
         }
 
         private static ClashTest BuildDeduplicatedReplacement(
-            Document document,
             ClashTest test,
+            SnapshotReader reader,
             Progress progress,
             out int removedCount)
         {
@@ -160,7 +161,7 @@ namespace ClashManager.Helpers
                 return null;
             }
 
-            HashSet<int> duplicates = FindDuplicateIndices(document, results, progress);
+            HashSet<int> duplicates = FindDuplicateIndices(results, reader, progress);
             if ((progress != null && progress.IsCanceled) || duplicates.Count == 0)
             {
                 return null;
@@ -250,10 +251,8 @@ namespace ClashManager.Helpers
             }
         }
 
-        private static HashSet<int> FindDuplicateIndices(Document document, List<ClashResult> results, Progress progress = null)
+        private static HashSet<int> FindDuplicateIndices(List<ClashResult> results, SnapshotReader reader, Progress progress)
         {
-            double toMm = UnitConversion.ScaleFactor(document.Units, Units.Millimeters);
-            SnapshotReader reader = new SnapshotReader(toMm);
             List<ClashPairSnapshot> pairs = new List<ClashPairSnapshot>(results.Count);
 
             for (int i = 0; i < results.Count; i++)
@@ -278,15 +277,16 @@ namespace ClashManager.Helpers
             return DuctInsulationDeduplicator.FindDuplicateIndices(pairs);
         }
 
-        private sealed class SnapshotReader
+        // Shared by all tests of one run: the same elements clash in several tests.
+        internal sealed class SnapshotReader
         {
             private readonly double toMm;
-            private readonly Dictionary<ModelItem, ClashElementSnapshot> elementCache = new Dictionary<ModelItem, ClashElementSnapshot>();
+            private readonly Dictionary<ModelItem, ClashElementSnapshot> snapshots = new Dictionary<ModelItem, ClashElementSnapshot>();
             private readonly Dictionary<ModelItem, int> nodeOrdinals = new Dictionary<ModelItem, int>();
 
-            public SnapshotReader(double toMm)
+            public SnapshotReader(Document document)
             {
-                this.toMm = toMm;
+                toMm = UnitConversion.ScaleFactor(document.Units, Units.Millimeters);
             }
 
             public ClashElementSnapshot GetSnapshot(ModelItem start)
@@ -296,12 +296,24 @@ namespace ClashManager.Helpers
                     return null;
                 }
 
-                ModelItem element = ClashGroupingKeyReader.FindElement(start, out _);
-                if (elementCache.TryGetValue(element, out ClashElementSnapshot cached))
+                // Kept for the clashing item and for its element, so a repeated item climbs the tree only once.
+                if (!snapshots.TryGetValue(start, out ClashElementSnapshot snapshot))
                 {
-                    return cached;
+                    ModelItem element = ClashGroupingKeyReader.FindElement(start, out _);
+                    if (!snapshots.TryGetValue(element, out snapshot))
+                    {
+                        snapshot = ReadSnapshot(start, element);
+                        snapshots[element] = snapshot;
+                    }
+
+                    snapshots[start] = snapshot;
                 }
 
+                return snapshot;
+            }
+
+            private ClashElementSnapshot ReadSnapshot(ModelItem start, ModelItem element)
+            {
                 string sourceFile = ClashGroupingKeyReader.FindSourceFile(start, preferFileName: true);
                 string id = ClashGroupingKeyReader.FindIdentity(start);
                 string elementKey;
@@ -334,7 +346,7 @@ namespace ClashManager.Helpers
                     }
                 }
 
-                ClashElementSnapshot snapshot = new ClashElementSnapshot
+                return new ClashElementSnapshot
                 {
                     ElementKey = elementKey,
                     SourceFile = sourceFile,
@@ -343,9 +355,6 @@ namespace ClashManager.Helpers
                     SystemAbbreviation = systemAbbreviation,
                     Bounds = bounds
                 };
-
-                elementCache[element] = snapshot;
-                return snapshot;
             }
         }
 
