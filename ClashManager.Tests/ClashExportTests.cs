@@ -528,20 +528,106 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void StaysLocked_IgnoresLockReleasedDuringPause()
+        public void ProcessWithRetry_WaitsForARealLockToBeReleased()
         {
             string target = Path.Combine(_tempDir, "report.html");
             File.WriteAllText(target, "old");
 
             using (FileStream holder = File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                Assert.True(FileWriteHelper.StaysLocked(target));
+                Assert.Single(Wait(TimeSpan.Zero));
 
                 using (new System.Threading.Timer(_ => holder.Dispose(), null, 200, System.Threading.Timeout.Infinite))
                 {
-                    Assert.False(FileWriteHelper.StaysLocked(target));
+                    Assert.Empty(Wait(TimeSpan.FromSeconds(30)));
                 }
             }
+
+            IReadOnlyCollection<string> Wait(TimeSpan timeout) =>
+                FileWriteHelper.ProcessWithRetry(new[] { target }, path => !FileWriteHelper.IsLocked(path), _ => true, timeout);
+        }
+
+        [Fact]
+        public void ExcelReport_WhenTargetIsOpen_KeepsOldFileAndNamesIt()
+        {
+            DocumentReportTarget target = new DocumentReportTarget(_tempDir, "Model");
+            string filePath = target.ExcelFilePath;
+            File.WriteAllText(filePath, "old");
+            List<string> savedFiles = new List<string>();
+            List<string> errors = new List<string>();
+
+            using (File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.False(ExportHelpers.TryExportExcelReport(CreateSampleTests(), target, savedFiles, errors));
+                Assert.Empty(errors);
+                ExportHelpers.RetryExcelReport(CreateSampleTests(), target, savedFiles, errors, TimeSpan.Zero);
+            }
+
+            Assert.Empty(savedFiles);
+            string error = Assert.Single(errors);
+            Assert.Contains(Path.GetFileName(filePath), error);
+            Assert.Contains("файл открыт в другой программе", error);
+            Assert.Equal("old", File.ReadAllText(filePath));
+
+            errors.Clear();
+            ExportHelpers.RetryExcelReport(CreateSampleTests(), target, savedFiles, errors, TimeSpan.Zero);
+            Assert.Empty(errors);
+            Assert.Equal(filePath, Assert.Single(savedFiles));
+        }
+
+        [Fact]
+        public void ExcelReport_WhenHolderAllowsReplacing_IsSavedAtOnce()
+        {
+            DocumentReportTarget target = new DocumentReportTarget(_tempDir, "Model");
+            string filePath = Path.Combine(_tempDir, "Model Total ClashData.xlsx");
+            File.WriteAllText(filePath, "old");
+            List<string> savedFiles = new List<string>();
+            List<string> errors = new List<string>();
+
+            using (File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                Assert.True(ExportHelpers.TryExportExcelReport(CreateSampleTests(), target, savedFiles, errors));
+            }
+
+            Assert.Empty(errors);
+            Assert.Equal(filePath, Assert.Single(savedFiles));
+        }
+
+        [Fact]
+        public void ProcessWithRetry_MovesBusyItemToTheTailAndWaitsForIt()
+        {
+            List<string> calls = new List<string>();
+            int busyChecks = 0;
+
+            var left = FileWriteHelper.ProcessWithRetry(
+                new[] { "busy", "a", "b" },
+                item => { calls.Add(item); return item != "busy" || ++busyChecks == 3; },
+                _ => true,
+                TimeSpan.FromSeconds(30));
+
+            Assert.Empty(left);
+            Assert.Equal(new[] { "busy", "a", "b", "busy", "busy" }, calls);
+        }
+
+        [Fact]
+        public void ProcessWithRetry_SharesOneTimeoutBetweenBusyItems()
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var left = FileWriteHelper.ProcessWithRetry(Enumerable.Range(0, 50), _ => false, _ => true, TimeSpan.FromMilliseconds(500));
+
+            Assert.Equal(50, left.Count);
+            // Waiting for each item in turn would take at least 25 s.
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), timer.Elapsed.ToString());
+        }
+
+        [Fact]
+        public void ProcessWithRetry_CancelStopsTheWait()
+        {
+            int checks = 0;
+            var left = FileWriteHelper.ProcessWithRetry(new[] { "busy" }, _ => false, _ => ++checks < 3, TimeSpan.FromMinutes(5));
+
+            Assert.Equal("busy", Assert.Single(left));
+            Assert.Equal(3, checks);
         }
 
         [Fact]
@@ -592,6 +678,34 @@ namespace ClashManager.Tests
                 report, target, work, new[] { Path.Combine(work, "missing.jpg") }, Path.Combine(_tempDir, "Images"), "Images/"));
 
             Assert.Equal("old", File.ReadAllText(target));
+        }
+
+        [Fact]
+        public void RelinkedReport_BusyImageIsReportedAsBusyAndSucceedsOnRetry()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string report = Path.Combine(work, "report.html");
+            string image = Path.Combine(work, "view.jpg");
+            File.WriteAllText(report, "new");
+            File.WriteAllText(image, "new image");
+            string target = Path.Combine(_tempDir, "report.html");
+            string images = Directory.CreateDirectory(Path.Combine(_tempDir, "Images")).FullName;
+            string targetImage = Path.Combine(images, "view.jpg");
+            File.WriteAllText(target, "old");
+            File.WriteAllText(targetImage, "old image");
+
+            using (File.Open(targetImage, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                // The exporter retries a report only on this kind of error.
+                Assert.True(FileWriteHelper.IsSharingViolation(Assert.Throws<IOException>(Write)));
+                Assert.Equal("old", File.ReadAllText(target));
+            }
+
+            Write();
+            Assert.Equal("new", File.ReadAllText(target));
+            Assert.Equal("new image", File.ReadAllText(targetImage));
+
+            void Write() => ClashReportFileWriter.WriteRelinkedReport(report, target, work, new[] { image }, images, "Images/");
         }
 
         [Fact]
@@ -771,7 +885,7 @@ namespace ClashManager.Tests
 
             Assert.True(resolved);
             Assert.Equal(expectedDirectory, target.DirectoryPath);
-            Assert.Equal(expectedBaseName, target.BaseFileName);
+            Assert.Equal(Path.Combine(expectedDirectory, expectedBaseName + ".xlsx"), target.ExcelFilePath);
             Assert.Null(error);
         }
 
@@ -904,7 +1018,7 @@ namespace ClashManager.Tests
             Assert.Null(error);
             Assert.False(Directory.Exists(target.DirectoryPath));
 
-            string xlsxPath = Path.Combine(target.DirectoryPath, target.BaseFileName + ExcelClashReportExporter.DefaultExtension);
+            string xlsxPath = target.ExcelFilePath;
             new ExcelClashReportExporter().Export(CreateSampleTests(), xlsxPath);
 
             Assert.True(Directory.Exists(target.DirectoryPath));
@@ -951,7 +1065,7 @@ namespace ClashManager.Tests
             Assert.True(resolved);
             Assert.Null(error);
 
-            string xlsxPath = Path.Combine(target.DirectoryPath, target.BaseFileName + ExcelClashReportExporter.DefaultExtension);
+            string xlsxPath = target.ExcelFilePath;
             Assert.True(xlsxPath.Length > 270, $"Expected path > 270 chars, got {xlsxPath.Length}");
 
             ExcelClashReportExporter exporter = new ExcelClashReportExporter();

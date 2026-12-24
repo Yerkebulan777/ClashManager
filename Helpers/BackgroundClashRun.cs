@@ -76,7 +76,9 @@ namespace ClashManager.Helpers
         {
             try
             {
-                return !FileWriteHelper.StaysLocked(path);
+                // Waits a little, so a brief lock (antivirus, sync client) does not refuse the run.
+                return FileWriteHelper.ProcessWithRetry(
+                    new[] { path }, item => !FileWriteHelper.IsLocked(item), _ => true, TimeSpan.FromSeconds(1)).Count == 0;
             }
             catch (UnauthorizedAccessException)
             {

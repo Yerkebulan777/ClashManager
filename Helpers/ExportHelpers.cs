@@ -41,13 +41,13 @@ namespace ClashManager.Helpers
         public DocumentReportTarget(string directoryPath, string title)
         {
             DirectoryPath = directoryPath;
-            BaseFileName = $"{title} Total ClashData";
+            ExcelFilePath = Path.Combine(directoryPath, $"{title} Total ClashData{ExcelClashReportExporter.DefaultExtension}");
             HtmlDirectoryPath = Path.Combine(directoryPath, $"{title} HTML Reports");
             XmlDirectoryPath = Path.Combine(directoryPath, $"{title} XML Reports");
         }
 
         public string DirectoryPath { get; }
-        public string BaseFileName { get; }
+        public string ExcelFilePath { get; }
         public string HtmlDirectoryPath { get; }
         public string XmlDirectoryPath { get; }
     }
@@ -187,14 +187,24 @@ namespace ClashManager.Helpers
                 }
 
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.
-                ExportExcelReport(tests, target, savedFiles, errors);
-
-                if (format != ClashExportFormat.ExcelOnly)
+                bool isExcelBusy = !TryExportExcelReport(tests, target, savedFiles, errors);
+                try
                 {
-                    List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
-                    if (testsWithClashes.Count > 0)
+                    if (format != ClashExportFormat.ExcelOnly)
                     {
-                        cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, ClashReportFileWriter.AssignFileStems(allTests), savedFiles, errors);
+                        List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
+                        if (testsWithClashes.Count > 0)
+                        {
+                            cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, ClashReportFileWriter.AssignFileStems(allTests), savedFiles, errors);
+                        }
+                    }
+                }
+                finally
+                {
+                    if (isExcelBusy)
+                    {
+                        // After a cancel the user is not kept waiting: one last attempt only.
+                        RetryExcelReport(tests, target, savedFiles, errors, cancelNotice == null ? FileWriteHelper.BusyFileTimeout : TimeSpan.Zero);
                     }
                 }
             }
@@ -214,25 +224,55 @@ namespace ClashManager.Helpers
             return tests.Where(test => !excludedTestNames.Contains(test.Name)).ToList();
         }
 
-        private static void ExportExcelReport(
+        internal static void RetryExcelReport(
             IReadOnlyList<ClashReportTest> tests,
             DocumentReportTarget target,
             List<string> savedFiles,
-            List<string> errors)
+            List<string> errors,
+            TimeSpan timeout)
         {
-            string filePath = Path.Combine(target.DirectoryPath, target.BaseFileName + ExcelClashReportExporter.DefaultExtension);
+            if (FileWriteHelper.ProcessWithRetry(
+                    new[] { target }, item => TryExportExcelReport(tests, item, savedFiles, errors, skipIfOpen: true), _ => true, timeout).Count > 0)
+            {
+                LogManager.Warn(nameof(ExportHelpers), $"Skipped Excel clash report '{target.ExcelFilePath}': existing file is in use.");
+                errors.Add($"Excel «{Path.GetFileName(target.ExcelFilePath)}»: файл открыт в другой программе, оставлен старый отчёт. Закройте его и повторите экспорт.");
+            }
+        }
+
+        // False when the existing file is busy; any other failure is final and goes to the errors.
+        // The first attempt goes straight to the write: some programs hold the file open but allow replacing it.
+        // Retries set skipIfOpen, so the workbook is not rebuilt on every check.
+        internal static bool TryExportExcelReport(
+            IReadOnlyList<ClashReportTest> tests,
+            DocumentReportTarget target,
+            List<string> savedFiles,
+            List<string> errors,
+            bool skipIfOpen = false)
+        {
+            string filePath = target.ExcelFilePath;
             try
             {
+                if (skipIfOpen && FileWriteHelper.IsLocked(filePath))
+                {
+                    return false;
+                }
+
                 Stopwatch excelTimer = Stopwatch.StartNew();
                 ExcelExporter.Export(tests, filePath);
                 savedFiles.Add(filePath);
                 LogManager.Info(nameof(ExportHelpers), $"Exported Excel clash report to '{filePath}' in {excelTimer.ElapsedMilliseconds} ms.");
+            }
+            catch (IOException ex) when (FileWriteHelper.IsSharingViolation(ex))
+            {
+                return false;
             }
             catch (Exception ex)
             {
                 LogManager.Error(nameof(ExportHelpers), $"Failed to export Excel clash report to '{filePath}'.", ex);
                 errors.Add($"Excel: {ex.Message}");
             }
+
+            return true;
         }
     }
 }

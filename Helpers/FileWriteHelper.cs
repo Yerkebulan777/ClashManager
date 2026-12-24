@@ -1,6 +1,7 @@
 using ClashManager.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
@@ -162,27 +163,54 @@ namespace ClashManager.Helpers
                     return false;
                 }
             }
-            catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32 || (ex.HResult & 0xFFFF) == 33)
+            catch (IOException ex) when (IsSharingViolation(ex))
             {
                 return true;
             }
         }
 
-        /// <summary>Checks up to 3 times with a pause, so a brief lock (antivirus, sync client) is not reported. Blocks the caller for about 1 s when the file stays locked.</summary>
-        public static bool StaysLocked(string path)
+        // Shared by all busy files of one pass, not spent on each of them.
+        public static readonly TimeSpan BusyFileTimeout = TimeSpan.FromSeconds(5);
+
+        public static bool IsSharingViolation(IOException ex) => (ex.HResult & 0xFFFF) == 32 || (ex.HResult & 0xFFFF) == 33;
+
+        /// <summary>
+        /// Processes the items in order; one whose file is busy (<paramref name="tryProcess"/> returns false) goes to the tail.
+        /// Waits only when every remaining item is busy, and gives up once <paramref name="timeout"/> has passed since the first such wait.
+        /// Returns the items left: busy ones, or all unprocessed ones when <paramref name="shouldContinue"/> (given the remaining count) stopped the run.
+        /// </summary>
+        public static IReadOnlyCollection<T> ProcessWithRetry<T>(
+            IEnumerable<T> items, Func<T, bool> tryProcess, Func<int, bool> shouldContinue, TimeSpan timeout)
         {
-            const int attempts = 3;
-            for (int attempt = 1; IsLocked(path); attempt++)
+            Queue<T> pending = new Queue<T>(items);
+            Stopwatch waiting = new Stopwatch();
+            int busyInARow = 0;
+            while (pending.Count > 0 && shouldContinue(pending.Count))
             {
-                if (attempt == attempts)
+                T item = pending.Dequeue();
+                if (tryProcess(item))
                 {
-                    return true;
+                    busyInARow = 0;
+                    continue;
                 }
 
-                Thread.Sleep(500);
+                pending.Enqueue(item);
+                if (++busyInARow < pending.Count)
+                {
+                    continue;
+                }
+
+                if (waiting.Elapsed >= timeout)
+                {
+                    break;
+                }
+
+                waiting.Start();
+                Thread.Sleep(250);
+                busyInARow = 0;
             }
 
-            return false;
+            return pending;
         }
 
         public static void CopyAtomically(string sourcePath, string targetPath)
