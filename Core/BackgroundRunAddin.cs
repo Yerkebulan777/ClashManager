@@ -39,7 +39,13 @@ namespace ClashManager.Core
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RunTask(string taskPath)
         {
+            LogManager.Info(nameof(BackgroundRunAddin), $"Starting background task from '{taskPath}'.");
             BackgroundTask task = BackgroundTask.Read(taskPath);
+            string modelFilter = task.Options?.ModelNames == null
+                ? "all"
+                : task.Options.ModelNames.Length.ToString();
+            LogManager.Info(nameof(BackgroundRunAddin),
+                $"Loaded task id={task.CommandId}, cmd='{task.CommandText}', project='{task.FilePath}', resultFile='{task.ResultFilePath}', models={modelFilter}.");
             Stopwatch stopwatch = Stopwatch.StartNew();
             BackgroundResult result;
             try
@@ -54,6 +60,14 @@ namespace ClashManager.Core
 
             result.ExecutionTimeMilliseconds = stopwatch.ElapsedMilliseconds;
             result.Write(task.ResultFilePath);
+
+            string outputs = string.IsNullOrWhiteSpace(result.OutputFiles)
+                ? "none"
+                : string.Join("; ", result.OutputFiles.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+            string warningPart = string.IsNullOrWhiteSpace(result.WarningMessage) ? string.Empty : $", warning='{result.WarningMessage}'";
+            string errorPart = string.IsNullOrWhiteSpace(result.ErrorMessage) ? string.Empty : $", error='{result.ErrorMessage}'";
+            LogManager.Info(nameof(BackgroundRunAddin),
+                $"Finished task id={task.CommandId}: status='{result.Status}', elapsed={result.ExecutionTimeMilliseconds} ms, outputs=[{outputs}]{warningPart}{errorPart}, resultFile='{task.ResultFilePath}'.");
         }
     }
 }

@@ -157,9 +157,11 @@ namespace ClashManager.Helpers
         {
             if (doc == null || doc.IsDisposed)
             {
+                LogManager.Warn(nameof(ExportHelpers), "Report export aborted: no active Navisworks document.");
                 return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { "Нет активного документа Navisworks." });
             }
 
+            Stopwatch exportTimer = Stopwatch.StartNew();
             string documentPath = string.Empty;
             string targetDirectory = string.Empty;
             List<string> savedFiles = new List<string>();
@@ -170,10 +172,13 @@ namespace ClashManager.Helpers
                 documentPath = GetDocumentFilePath(doc);
                 if (!TryResolveDocumentReportTarget(documentPath, templateName, out DocumentReportTarget target, out string error))
                 {
+                    LogManager.Warn(nameof(ExportHelpers), $"Report export aborted: invalid document target for docPath='{documentPath}', template='{templateName ?? string.Empty}'.");
                     return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
                 }
 
                 targetDirectory = target.DirectoryPath;
+                LogManager.Info(nameof(ExportHelpers),
+                    $"Starting report export: format={format}, template='{templateName ?? DefaultTemplateFolderName}', docPath='{documentPath}', targetDir='{targetDirectory}', excluded={excludedTestNames?.Count ?? 0}.");
                 Stopwatch buildTimer = Stopwatch.StartNew();
                 IReadOnlyList<ClashReportTest> allTests = ClashReportBuilder.Build(doc);
                 IReadOnlyList<ClashReportTest> tests = SelectReportTests(allTests, excludedTestNames);
@@ -182,20 +187,38 @@ namespace ClashManager.Helpers
                 // The rebuild can leave only unchecked names; an empty report must not replace the previous one.
                 if (tests.Count == 0 && allTests.Count > 0)
                 {
+                    LogManager.Warn(nameof(ExportHelpers), $"Report export aborted: all {allTests.Count} test(s) are excluded from the report.");
                     errors.Add("Все созданные проверки сняты с отчёта. Прежние отчёты не изменены.");
                     return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates);
                 }
 
+                IReadOnlyList<string> failedCleanup = DirectoryCleanupHelper.ClearDirectory(targetDirectory, FileWriteHelper.BusyFileTimeout);
+                List<string> attemptedNativeFiles = new List<string>();
+
                 // Excel first: it is fast and complete, so a slow or failing native HTML/XML pass never costs the user the summary.
                 bool isExcelBusy = !TryExportExcelReport(tests, target, savedFiles, errors);
+                if (isExcelBusy)
+                {
+                    LogManager.Warn(nameof(ExportHelpers), $"Excel report '{target.ExcelFilePath}' is busy; deferring retry until after native export.");
+                }
+
                 try
                 {
                     if (format != ClashExportFormat.ExcelOnly)
                     {
                         List<ClashReportTest> testsWithClashes = tests.Where(test => test != null && test.TotalCount > 0).ToList();
-                        if (testsWithClashes.Count > 0)
+                        if (testsWithClashes.Count == 0)
                         {
-                            cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, ClashReportFileWriter.AssignFileStems(allTests), savedFiles, errors);
+                            LogManager.Info(nameof(ExportHelpers), $"Skipping {format} report export: 0 of {tests.Count} test(s) have clashes.");
+                        }
+                        else
+                        {
+                            Dictionary<ClashReportTest, string> fileStems = ClashReportFileWriter.AssignFileStems(allTests);
+                            string nativeDirectory = format == ClashExportFormat.Html ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
+                            string extension = "." + format.ToString().ToLowerInvariant();
+                            attemptedNativeFiles.AddRange(testsWithClashes.Select(test => Path.Combine(nativeDirectory, fileStems[test] + extension)));
+                            LogManager.Info(nameof(ExportHelpers), $"Starting {format} report export for {testsWithClashes.Count} of {tests.Count} test(s) into '{nativeDirectory}'.");
+                            cancelNotice = NavisworksNativeReportExporter.ExportReports(doc, format, target, testsWithClashes, fileStems, savedFiles, errors);
                         }
                     }
                 }
@@ -207,6 +230,15 @@ namespace ClashManager.Helpers
                         RetryExcelReport(tests, target, savedFiles, errors, cancelNotice == null ? FileWriteHelper.BusyFileTimeout : TimeSpan.Zero);
                     }
                 }
+
+                ReportUnresolvedCleanupFailures(
+                    targetDirectory,
+                    target.ExcelFilePath,
+                    attemptedNativeFiles,
+                    cancelNotice != null,
+                    failedCleanup,
+                    savedFiles,
+                    errors);
             }
             catch (Exception ex)
             {
@@ -214,7 +246,92 @@ namespace ClashManager.Helpers
                 errors.Add(ex.Message);
             }
 
+            if (errors.Count > 0)
+            {
+                LogManager.Warn(nameof(ExportHelpers),
+                    $"Finished report export with errors in {exportTimer.ElapsedMilliseconds} ms: format={format}, saved={savedFiles.Count}, errors={errors.Count}, canceled={cancelNotice != null}, targetDir='{targetDirectory}'.");
+            }
+            else
+            {
+                LogManager.Info(nameof(ExportHelpers),
+                    $"Finished report export in {exportTimer.ElapsedMilliseconds} ms: format={format}, saved={savedFiles.Count}, canceled={cancelNotice != null}, targetDir='{targetDirectory}'.");
+            }
+
             return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates, cancelNotice);
+        }
+
+        internal static void ReportUnresolvedCleanupFailures(
+            string targetDirectory,
+            string excelFilePath,
+            IReadOnlyCollection<string> attemptedNativeFiles,
+            bool wasCanceled,
+            IReadOnlyList<string> failedCleanup,
+            IReadOnlyCollection<string> savedFiles,
+            List<string> errors)
+        {
+            if (failedCleanup == null || failedCleanup.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<string> savedSet = new HashSet<string>(savedFiles.Select(FileWriteHelper.NormalizePath), StringComparer.OrdinalIgnoreCase);
+            HashSet<string> resolvedOrReported = new HashSet<string>(savedSet, StringComparer.OrdinalIgnoreCase);
+            resolvedOrReported.Add(FileWriteHelper.NormalizePath(excelFilePath));
+
+            List<string> failedNativeAssetPrefixes = new List<string>();
+            if (!wasCanceled && attemptedNativeFiles != null)
+            {
+                foreach (string nativeFile in attemptedNativeFiles)
+                {
+                    string normalizedNative = FileWriteHelper.NormalizePath(nativeFile);
+                    resolvedOrReported.Add(normalizedNative);
+                    if (!savedSet.Contains(normalizedNative))
+                    {
+                        int dotIndex = normalizedNative.LastIndexOf('.');
+                        string stemPath = dotIndex > normalizedNative.LastIndexOf('\\')
+                            ? normalizedNative.Substring(0, dotIndex)
+                            : normalizedNative;
+                        failedNativeAssetPrefixes.Add(stemPath + ClashReportFileWriter.AssetsFolderSuffix + "\\");
+                    }
+                }
+            }
+
+            string rootPrefix = FileWriteHelper.NormalizePath(targetDirectory).TrimEnd('\\') + "\\";
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> unresolved = new List<string>();
+            foreach (string path in failedCleanup)
+            {
+                string normalized = FileWriteHelper.NormalizePath(path);
+                if (resolvedOrReported.Contains(normalized)
+                    || failedNativeAssetPrefixes.Any(prefix => normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string ioPath = FileWriteHelper.ToIoPath(normalized, forceExtended: true);
+                if (!File.Exists(ioPath) && !Directory.Exists(ioPath))
+                {
+                    continue;
+                }
+
+                string display = normalized.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)
+                    ? normalized.Substring(rootPrefix.Length)
+                    : Path.GetFileName(normalized);
+                if (seen.Add(display))
+                {
+                    unresolved.Add(display);
+                }
+            }
+
+            if (unresolved.Count > 0)
+            {
+                const int maxPreview = 5;
+                string preview = unresolved.Count <= maxPreview
+                    ? string.Join(", ", unresolved)
+                    : string.Join(", ", unresolved.Take(maxPreview)) + $" и ещё {unresolved.Count - maxPreview}";
+                LogManager.Warn(nameof(ExportHelpers), $"Unresolved cleanup failures in '{targetDirectory}': {preview}");
+                errors.Add($"Не удалось удалить прежние файлы из папки отчёта: {preview}. Закройте их и повторите экспорт.");
+            }
         }
 
         public static IReadOnlyList<ClashReportTest> SelectReportTests(

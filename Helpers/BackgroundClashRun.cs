@@ -1,5 +1,6 @@
 using Autodesk.Navisworks.Api;
 using Autodesk.Navisworks.Api.Clash;
+using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
@@ -38,7 +39,10 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException($"Файл NWF занят или доступен только для чтения: {nwfPath}");
             }
 
-            return RunTemplates(projectPath, modelPaths, selectedPaths, nwfPath, SelectTemplates(ClashTemplateImporter.GetTemplateFiles()));
+            List<string> templates = SelectTemplates(ClashTemplateImporter.GetTemplateFiles());
+            LogManager.Info(nameof(BackgroundClashRun),
+                $"Prepared background clash run: project='{projectPath}', nwf='{nwfPath}', models={selectedPaths.Count}/{modelPaths.Count}, templates=[{string.Join(", ", templates.Select(Path.GetFileNameWithoutExtension))}].");
+            return RunTemplates(projectPath, modelPaths, selectedPaths, nwfPath, templates);
         }
 
 
@@ -92,6 +96,9 @@ namespace ClashManager.Helpers
         private static BackgroundResult RunTemplates(
             string projectPath, List<string> modelPaths, HashSet<string> selectedPaths, string nwfPath, List<string> templates)
         {
+            LogManager.Info(nameof(BackgroundClashRun),
+                $"Starting template execution: hasGui={NavisApplication.Gui != null}, nwfExists={File.Exists(nwfPath)}.");
+
             // Native HTML reports render images and crash in Navisworks started with -NoGui.
             if (NavisApplication.Gui == null)
             {
@@ -110,14 +117,19 @@ namespace ClashManager.Helpers
             }
 
             List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
+            LogManager.Info(nameof(BackgroundClashRun),
+                $"Models ready: loaded={document.Models.Count}/{modelPaths.Count}, outdated={outdatedNames.Count}.");
 
             List<ItemFileModel> models = ClashDetectHelpers.GetModelItemCollection(document);
             DocumentClashTests clashData = document.GetClash().TestsData;
             List<string> excelReports = new List<string>();
             List<string> summary = new List<string> { $"Моделей: {document.Models.Count} из {modelPaths.Count}" };
+            int templateIndex = 0;
             foreach (string template in templates)
             {
+                templateIndex++;
                 string name = Path.GetFileNameWithoutExtension(template);
+                LogManager.Info(nameof(BackgroundClashRun), $"Template [{templateIndex}/{templates.Count}] '{name}': running clash checks.");
                 ClashRebuildResult run = ClashTemplateImporter.ImportAndRun(document, clashData, template, models, groupResults: true);
                 if (!run.CanExport(clashData.Tests.Count) || run.WasProcessingCanceled)
                 {
@@ -132,10 +144,14 @@ namespace ClashManager.Helpers
                 ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, modelPaths, path => true);
                 knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
 
+                LogManager.Info(nameof(BackgroundClashRun),
+                    $"Template [{templateIndex}/{templates.Count}] '{name}': starting report export (docPath='{ExportHelpers.GetDocumentFilePath(document)}', tests={clashData.Tests.Count}, removedDuplicates={run.RemovedDuplicateCount}).");
                 ClashReportBatchExportResult export = ExportHelpers.ExportNextToDocument(
                     document, ClashExportFormat.Html, name, run.RemovedDuplicateCount, Array.Empty<string>());
                 if (!export.IsSuccess)
                 {
+                    LogManager.Warn(nameof(BackgroundClashRun),
+                        $"Template [{templateIndex}/{templates.Count}] '{name}': report export failed (saved={export.SavedFiles.Count}, errors={export.Errors.Count}, canceled={export.CancelNotice != null}): {string.Join(" | ", export.Errors)}");
                     string message = export.CancelNotice != null
                         ? ClashStatusFormatter.ExportCanceledMessage(export)
                         : export.SavedFiles.Count > 0
@@ -145,8 +161,11 @@ namespace ClashManager.Helpers
                 }
 
                 // The bot sends Excel attachments; HTML reports and their images are available in the project folder.
-                excelReports.AddRange(export.SavedFiles.Where(path =>
-                    string.Equals(Path.GetExtension(path), ExcelClashReportExporter.DefaultExtension, StringComparison.OrdinalIgnoreCase)));
+                List<string> templateExcelReports = export.SavedFiles.Where(path =>
+                    string.Equals(Path.GetExtension(path), ExcelClashReportExporter.DefaultExtension, StringComparison.OrdinalIgnoreCase)).ToList();
+                excelReports.AddRange(templateExcelReports);
+                LogManager.Info(nameof(BackgroundClashRun),
+                    $"Template [{templateIndex}/{templates.Count}] '{name}': report export completed (saved={export.SavedFiles.Count}, excel={templateExcelReports.Count}, dir='{export.TargetDirectory}').");
                 summary.Add($"{name}: проверок {run.ExecutedCount}, коллизий {clashData.Tests.OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
             }
 

@@ -1112,6 +1112,205 @@ namespace ClashManager.Tests
             Assert.False(File.Exists(FileWriteHelper.ToIoPath(staleFile)));
         }
 
+        [Fact]
+        public void ClearDirectory_RemovesAllFilesAndSubdirectoriesAndKeepsRoot()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "ReportDir")).FullName;
+            File.WriteAllText(Path.Combine(reportDir, "Model Total ClashData.xlsx"), "excel");
+            File.WriteAllText(Path.Combine(reportDir, "stray.txt"), "stray");
+            string htmlDir = Directory.CreateDirectory(Path.Combine(reportDir, "Model HTML Reports")).FullName;
+            File.WriteAllText(Path.Combine(htmlDir, "Check 1.html"), "html");
+            string assetsDir = Directory.CreateDirectory(Path.Combine(htmlDir, "Check 1_files")).FullName;
+            File.WriteAllText(Path.Combine(assetsDir, "cd000001.jpg"), "img");
+            string xmlDir = Directory.CreateDirectory(Path.Combine(reportDir, "Model XML Reports")).FullName;
+            File.WriteAllText(Path.Combine(xmlDir, "Old.xml"), "xml");
+
+            IReadOnlyList<string> failed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.Zero);
+
+            Assert.Empty(failed);
+            Assert.True(Directory.Exists(reportDir));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(reportDir));
+        }
+
+        [Fact]
+        public void ClearDirectory_MissingDirectory_DoesNothing()
+        {
+            string missingDir = Path.Combine(_tempDir, "DoesNotExist");
+
+            IReadOnlyList<string> failed = DirectoryCleanupHelper.ClearDirectory(missingDir, TimeSpan.Zero);
+
+            Assert.Empty(failed);
+            Assert.False(Directory.Exists(missingDir));
+        }
+
+        [Fact]
+        public void ClearDirectory_LockedFile_DeletesOtherFilesAndReportsLockedFile()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "LockedCleanup")).FullName;
+            string lockedFile = Path.Combine(reportDir, "locked.xlsx");
+            string staleFile = Path.Combine(reportDir, "stale.html");
+            string subDir = Directory.CreateDirectory(Path.Combine(reportDir, "sub")).FullName;
+            string subFile = Path.Combine(subDir, "img.jpg");
+            File.WriteAllText(lockedFile, "locked");
+            File.WriteAllText(staleFile, "stale");
+            File.WriteAllText(subFile, "img");
+
+            IReadOnlyList<string> failed;
+            using (File.Open(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                failed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.Zero);
+            }
+
+            Assert.False(File.Exists(staleFile));
+            Assert.False(File.Exists(subFile));
+            Assert.False(Directory.Exists(subDir));
+            Assert.True(File.Exists(lockedFile));
+            Assert.Contains(failed, path => string.Equals(path, lockedFile, StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
+        public void ClearDirectory_WaitsForTransientLockToRelease()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "TransientLock")).FullName;
+            string targetFile = Path.Combine(reportDir, "temp.xlsx");
+            File.WriteAllText(targetFile, "temp");
+
+            IReadOnlyList<string> failed;
+            using (FileStream holder = File.Open(targetFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (new System.Threading.Timer(_ => holder.Dispose(), null, 200, System.Threading.Timeout.Infinite))
+            {
+                failed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.FromSeconds(30));
+            }
+
+            Assert.Empty(failed);
+            Assert.False(File.Exists(targetFile));
+        }
+
+        [Fact]
+        public void ClearDirectory_ReadOnlyFile_ClearsAttributeAndDeletesFile()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "ReadOnlyCleanup")).FullName;
+            string readOnlyFile = Path.Combine(reportDir, "readonly.xlsx");
+            string normalFile = Path.Combine(reportDir, "normal.html");
+            File.WriteAllText(readOnlyFile, "ro");
+            File.WriteAllText(normalFile, "normal");
+            File.SetAttributes(readOnlyFile, FileAttributes.ReadOnly);
+            try
+            {
+                IReadOnlyList<string> failed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.Zero);
+
+                Assert.Empty(failed);
+                Assert.False(File.Exists(normalFile));
+                Assert.False(File.Exists(readOnlyFile));
+            }
+            finally
+            {
+                if (File.Exists(readOnlyFile))
+                {
+                    File.SetAttributes(readOnlyFile, FileAttributes.Normal);
+                }
+            }
+        }
+
+        [Fact]
+        public void ClearDirectory_FileOpenedWithShareDelete_RetriesWithoutLeavingDeletePending()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "ShareDeleteCleanup")).FullName;
+            string subDir = Directory.CreateDirectory(Path.Combine(reportDir, "sub")).FullName;
+            string tempFile = Path.Combine(subDir, "temp.xlsx");
+            File.WriteAllText(tempFile, "old");
+
+            using (File.Open(tempFile, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                IReadOnlyList<string> failed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.Zero);
+
+                Assert.Contains(failed, path => string.Equals(path, tempFile, StringComparison.OrdinalIgnoreCase));
+                Assert.True(File.Exists(tempFile));
+
+                FileWriteHelper.WriteAtomically(tempFile, stream =>
+                {
+                    byte[] bytes = System.Text.Encoding.UTF8.GetBytes("replaced");
+                    stream.Write(bytes, 0, bytes.Length);
+                });
+                Assert.Equal("replaced", File.ReadAllText(tempFile));
+            }
+
+            IReadOnlyList<string> releasedFailed;
+            using (FileStream holder = File.Open(tempFile, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            using (new System.Threading.Timer(_ => holder.Dispose(), null, 200, System.Threading.Timeout.Infinite))
+            {
+                releasedFailed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.FromSeconds(30));
+            }
+
+            Assert.Empty(releasedFailed);
+            Assert.False(File.Exists(tempFile));
+            Assert.False(Directory.Exists(subDir));
+        }
+
+        [Fact]
+        public void ReportUnresolvedCleanupFailures_ReportsOnlyRemainingStaleEntries()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "CleanupErrors")).FullName;
+            string staleFile = Path.Combine(reportDir, "OldTest.html");
+            string goneFile = Path.Combine(reportDir, "Gone.html");
+            string excelFile = Path.Combine(reportDir, "Model Total ClashData.xlsx");
+            string htmlDir = Directory.CreateDirectory(Path.Combine(reportDir, "Model HTML Reports")).FullName;
+            string savedHtml = Path.Combine(htmlDir, "Saved.html");
+            string failedHtml = Path.Combine(htmlDir, "Failed.html");
+            string failedAssetsDir = Directory.CreateDirectory(Path.Combine(htmlDir, "Failed_files")).FullName;
+            string failedImage = Path.Combine(failedAssetsDir, "img.jpg");
+
+            File.WriteAllText(staleFile, "stale");
+            File.WriteAllText(excelFile, "excel");
+            File.WriteAllText(savedHtml, "saved");
+            File.WriteAllText(failedHtml, "failed");
+            File.WriteAllText(failedImage, "img");
+
+            List<string> errors = new List<string>();
+            ExportHelpers.ReportUnresolvedCleanupFailures(
+                reportDir,
+                excelFile,
+                new[] { savedHtml, failedHtml },
+                wasCanceled: false,
+                new[] { staleFile, goneFile, excelFile, savedHtml, failedHtml, failedImage },
+                new[] { savedHtml },
+                errors);
+
+            string error = Assert.Single(errors);
+            Assert.Contains("OldTest.html", error);
+            Assert.DoesNotContain("Gone.html", error);
+            Assert.DoesNotContain("Model Total ClashData.xlsx", error);
+            Assert.DoesNotContain("Saved.html", error);
+            Assert.DoesNotContain("Failed.html", error);
+            Assert.DoesNotContain("img.jpg", error);
+        }
+
+        [Fact]
+        public void ClearDirectory_SupportsLongPathsPastMaxPath()
+        {
+            string reportDir = Directory.CreateDirectory(Path.Combine(_tempDir, "LongCleanup")).FullName;
+            string deepDir = Path.Combine(reportDir, new string('a', 90), new string('b', 90), new string('c', 90));
+            string deepFile = Path.Combine(deepDir, "report.html");
+            Assert.True(deepFile.Length > 270, $"Expected path > 270 chars, got {deepFile.Length}");
+
+            Directory.CreateDirectory(FileWriteHelper.ToIoPath(deepDir, forceExtended: true));
+            File.WriteAllText(FileWriteHelper.ToIoPath(deepFile, forceExtended: true), "long");
+
+            IReadOnlyList<string> failed = DirectoryCleanupHelper.ClearDirectory(reportDir, TimeSpan.Zero);
+
+            Assert.Empty(failed);
+            Assert.True(Directory.Exists(reportDir));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(FileWriteHelper.ToIoPath(reportDir, forceExtended: true)));
+        }
+
+        [Theory]
+        [InlineData(@"C:\")]
+        [InlineData(@"\\server\share")]
+        public void ClearDirectory_RejectsRootDirectory(string rootPath)
+        {
+            Assert.Throws<ArgumentException>(() => DirectoryCleanupHelper.ClearDirectory(rootPath, TimeSpan.Zero));
+        }
+
         [Theory]
         [InlineData(null, ExportHelpers.DefaultTemplateFolderName)]
         [InlineData("", ExportHelpers.DefaultTemplateFolderName)]

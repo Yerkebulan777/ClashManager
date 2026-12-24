@@ -94,8 +94,13 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData = doc.GetClash()?.TestsData;
             if (clashData == null)
             {
+                LogManager.Warn(nameof(NavisworksNativeReportExporter), $"Skipping {format} export: document clash TestsData is null.");
                 return null;
             }
+
+            string targetReportDir = format == ClashExportFormat.Html ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
+            LogManager.Info(nameof(NavisworksNativeReportExporter),
+                $"Initializing native {format} exporter for {tests.Count} test(s) (hasGui={NavisApplication.Gui != null}, targetDir='{targetReportDir}').");
 
             if (!LcClClashReport.IsInitialised())
             {
@@ -270,13 +275,13 @@ namespace ClashManager.Helpers
                 {
                     string canceled = $"{format}: экспорт отменён, обработано тестов {total - pending.Count} из {total}.";
                     LogManager.Info(nameof(NavisworksNativeReportExporter), canceled);
-                    return canceled + " Для остальных тестов в папке остались прежние отчёты (если были).";
+                    return canceled;
                 }
 
                 foreach (ClashReportTest test in pending)
                 {
                     LogManager.Warn(nameof(NavisworksNativeReportExporter), $"Skipped {format} clash report '{GetTargetFile(test)}': existing report or its image is in use.");
-                    errors.Add($"{format} «{test.Name}»: отчёт или его картинка открыты в другой программе, отчёт не обновлён. Закройте их и повторите экспорт.");
+                    errors.Add($"{format} «{test.Name}»: отчёт или его картинка открыты в другой программе, отчёт не сохранён. Закройте их и повторите экспорт.");
                 }
 
                 return null;
@@ -302,6 +307,7 @@ namespace ClashManager.Helpers
                     // Checked before the expensive export; a read-only report throws here, before its images are touched.
                     if (FileWriteHelper.IsLocked(targetFile))
                     {
+                        LogManager.Warn(nameof(NavisworksNativeReportExporter), $"Deferring {format} report for '{test.Name}': target file '{targetFile}' is locked.");
                         return false;
                     }
 
@@ -313,14 +319,18 @@ namespace ClashManager.Helpers
 
                     string assetsFolderName = fileStems[test] + ClashReportFileWriter.AssetsFolderSuffix;
                     string testImagesDirectory = Path.Combine(targetDirectory, assetsFolderName);
+                    LogManager.Info(nameof(NavisworksNativeReportExporter),
+                        $"Rendering {format} report '{test.Name}' ({test.TotalCount} clashes) -> '{targetFile}'.");
                     Stopwatch testTimer = Stopwatch.StartNew();
-                    long renderMs = ExportSingleReport(doc, extension, targetFile, testImagesDirectory, assetsFolderName + "/");
+                    (long RenderMs, long CopyMs, int AssetCount) metrics = ExportSingleReport(doc, extension, targetFile, testImagesDirectory, assetsFolderName + "/");
                     savedFiles.Add(targetFile);
-                    LogManager.Info(nameof(NavisworksNativeReportExporter), $"Exported {format} clash report to '{targetFile}' in {testTimer.ElapsedMilliseconds} ms (render {renderMs} ms).");
+                    LogManager.Info(nameof(NavisworksNativeReportExporter),
+                        $"Exported {format} clash report to '{targetFile}' in {testTimer.ElapsedMilliseconds} ms (render {metrics.RenderMs} ms, copy {metrics.CopyMs} ms, assets {metrics.AssetCount}).");
                 }
                 catch (IOException ex) when (FileWriteHelper.IsSharingViolation(ex))
                 {
                     // An image is open, or the report was opened during the render: exported again from the tail.
+                    LogManager.Warn(nameof(NavisworksNativeReportExporter), $"Deferring {format} report for '{test.Name}': sharing violation ({ex.Message}).");
                     return false;
                 }
                 catch (Exception ex)
@@ -333,8 +343,8 @@ namespace ClashManager.Helpers
             }
         }
 
-        // Returns the time Navisworks took to render; the rest is copying to the target folder.
-        private static long ExportSingleReport(Document doc, string extension, string targetFile, string testImagesDirectory, string linkPrefix)
+        // Returns render time, copy time, and asset count.
+        private static (long RenderMs, long CopyMs, int AssetCount) ExportSingleReport(Document doc, string extension, string targetFile, string testImagesDirectory, string linkPrefix)
         {
             string workDirectory = Path.Combine(Path.GetTempPath(), "ClashManager", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(workDirectory);
@@ -360,6 +370,7 @@ namespace ClashManager.Helpers
                     ?? throw new InvalidOperationException($"Navisworks не создал {extension}-отчёт.");
                 files.Remove(reportFile);
 
+                Stopwatch copyTimer = Stopwatch.StartNew();
                 if (files.Count == 0)
                 {
                     FileWriteHelper.CopyAtomically(reportFile, targetFile);
@@ -370,7 +381,7 @@ namespace ClashManager.Helpers
                     ClashReportFileWriter.WriteRelinkedReport(reportFile, targetFile, workDirectory, files, testImagesDirectory, linkPrefix);
                 }
 
-                return renderMs;
+                return (renderMs, copyTimer.ElapsedMilliseconds, files.Count);
             }
             finally
             {
