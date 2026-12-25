@@ -113,6 +113,14 @@ namespace ClashManager.Helpers
         }
 
 
+        public static string EmptySelectionWarning(IReadOnlyList<string> testNames)
+        {
+            return testNames.Count == 0
+                ? null
+                : $"Пустой набор, ничего не проверено ({testNames.Count}):{Environment.NewLine}{FileListPreview(testNames, 10)}";
+        }
+
+
         public static string FileListPreview(IReadOnlyList<string> paths, int maxItems)
         {
             if (paths == null || paths.Count == 0)

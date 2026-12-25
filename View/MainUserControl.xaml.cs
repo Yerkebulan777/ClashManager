@@ -1142,6 +1142,13 @@ namespace ClashManager.View
                     MessageBox.Show(NavisApplication.Gui.MainWindow, ClashStatusFormatter.ExportFailureMessage(result),
                         "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
+
+                string emptyWarning = ClashStatusFormatter.EmptySelectionWarning(result.EmptyTestNames);
+                if (emptyWarning != null)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow, emptyWarning,
+                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
             catch (Exception ex)
             {

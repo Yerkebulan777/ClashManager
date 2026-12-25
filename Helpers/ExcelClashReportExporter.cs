@@ -90,7 +90,15 @@ namespace ClashManager.Helpers
 
                 worksheet.Cell(row, 1).Value = item.Name;
                 worksheet.Cell(row, 2).Value = double.IsNaN(item.ToleranceMm) || double.IsInfinity(item.ToleranceMm) ? 0d : item.ToleranceMm;
-                worksheet.Cell(row, 3).Value = item.TotalCount;
+                if (item.HasEmptySelection)
+                {
+                    worksheet.Cell(row, 3).Value = "Пустой набор";
+                }
+                else
+                {
+                    worksheet.Cell(row, 3).Value = item.TotalCount;
+                }
+
                 if (item.LastRun is DateTime lastRun)
                 {
                     worksheet.Cell(row, 4).Value = lastRun.Date;

@@ -95,6 +95,7 @@ namespace ClashManager.Helpers
         public static ClashRebuildResult ImportAndRun(
             Document document, DocumentClashTests clashData, string xmlPath, IReadOnlyList<ItemFileModel> models, bool groupResults)
         {
+            ClashDetectHelpers.ShowHiddenItems(document);
             ImportResult imported = Import(document, xmlPath);
             LogManager.Info(nameof(ClashTemplateImporter), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{xmlPath}', removed {imported.RemovedTests}.");
 

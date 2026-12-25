@@ -98,6 +98,37 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void ExcelExporter_EmptySelection_IsNotShownAsZeroClashes()
+        {
+            string xlsxPath = Path.Combine(_tempDir, "emptyselection.xlsx");
+            var tests = new[]
+            {
+                new ClashReportTest("Empty", 50.0, null, 0, 0, 0, 0, 0, 0) { HasEmptySelection = true },
+                new ClashReportTest("Clean", 50.0, null, 0, 0, 0, 0, 0, 0)
+            };
+
+            new ExcelClashReportExporter().Export(tests, xlsxPath);
+
+            using (XLWorkbook wb = new XLWorkbook(xlsxPath))
+            {
+                IXLWorksheet summary = wb.Worksheet("Коллизии");
+                Assert.Equal("Пустой набор", summary.Cell(2, 3).GetString());
+                Assert.Equal(0, summary.Cell(3, 3).GetValue<int>());
+            }
+        }
+
+        [Fact]
+        public void EmptySelectionWarning_NamesTheTests()
+        {
+            Assert.Null(ClashStatusFormatter.EmptySelectionWarning(Array.Empty<string>()));
+
+            string warning = ClashStatusFormatter.EmptySelectionWarning(new[] { "АР/Трубы", "КЖ/Трубы" });
+
+            Assert.Contains("АР/Трубы", warning);
+            Assert.Contains("КЖ/Трубы", warning);
+        }
+
+        [Fact]
         public void EmptyReport_ExportsExcelWithHeaderOnly()
         {
             string xlsxPath = Path.Combine(_tempDir, "empty.xlsx");
