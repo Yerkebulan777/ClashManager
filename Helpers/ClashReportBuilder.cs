@@ -31,12 +31,24 @@ namespace ClashManager.Helpers
                 {
                     if (!test.IsDisposed)
                     {
-                        tests.Add(BuildTest(test, toMm, itemFileCache));
+                        ClashReportTest report = BuildTest(test, toMm, itemFileCache);
+                        // shortcut: re-runs the search sets of every zero-result test; cache per set if export gets slow.
+                        report.HasEmptySelection = report.TotalCount == 0
+                            && (IsEmpty(test.SelectionA, doc) || IsEmpty(test.SelectionB, doc));
+                        tests.Add(report);
                     }
                 }
             }
 
             return tests;
+        }
+
+        private static bool IsEmpty(ClashSelection side, Document doc)
+        {
+            using (ModelItemCollection items = side.Selection.GetSelectedItems(doc))
+            {
+                return items.Count == 0;
+            }
         }
 
         private static ClashReportTest BuildTest(

@@ -232,6 +232,7 @@ namespace ClashManager.Helpers
                 return new ClashRebuildResult();
             }
 
+            ShowHiddenItems(document);
             Stopwatch stopwatch = Stopwatch.StartNew();
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
 
@@ -388,6 +389,14 @@ namespace ClashManager.Helpers
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
                     && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
                 .ToList();
+        }
+
+
+        // Clash Detective skips hidden items (the search tab hides what it finds), so every check starts with all shown.
+        internal static void ShowHiddenItems(Document document)
+        {
+            document.Models.ResetAllHidden();
+            LogManager.Info(nameof(ClashDetectHelpers), "Showed all hidden items before the clash check.");
         }
 
 

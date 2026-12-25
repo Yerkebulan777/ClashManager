@@ -124,6 +124,12 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData = document.GetClash().TestsData;
             List<string> excelReports = new List<string>();
             List<string> summary = new List<string> { $"Моделей: {document.Models.Count} из {modelPaths.Count}" };
+            List<string> warnings = new List<string>();
+            if (outdatedNames.Count > 0)
+            {
+                warnings.Add("NWC старше исходного файла: " + string.Join(", ", outdatedNames));
+            }
+
             int templateIndex = 0;
             foreach (string template in templates)
             {
@@ -167,12 +173,17 @@ namespace ClashManager.Helpers
                 LogManager.Info(nameof(BackgroundClashRun),
                     $"Template [{templateIndex}/{templates.Count}] '{name}': report export completed (saved={export.SavedFiles.Count}, excel={templateExcelReports.Count}, dir='{export.TargetDirectory}').");
                 summary.Add($"{name}: проверок {run.ExecutedCount}, коллизий {clashData.Tests.OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
+                string emptyWarning = ClashStatusFormatter.EmptySelectionWarning(export.EmptyTestNames);
+                if (emptyWarning != null)
+                {
+                    warnings.Add($"{name}. {emptyWarning}");
+                }
             }
 
             return new BackgroundResult
             {
                 Status = BackgroundResult.DoneStatus,
-                WarningMessage = outdatedNames.Count > 0 ? "NWC старше исходного файла: " + string.Join(", ", outdatedNames) : null,
+                WarningMessage = warnings.Count > 0 ? string.Join("\n", warnings) : null,
                 OutputFiles = string.Join("\n", excelReports),
                 SummaryMessage = string.Join("\n", summary)
             };

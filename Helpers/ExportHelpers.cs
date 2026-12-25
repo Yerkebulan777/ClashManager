@@ -16,8 +16,10 @@ namespace ClashManager.Helpers
             IReadOnlyList<string> savedFiles,
             IReadOnlyList<string> errors,
             int removedDuplicateCount = 0,
-            string cancelNotice = null)
+            string cancelNotice = null,
+            IReadOnlyList<string> emptyTestNames = null)
         {
+            EmptyTestNames = emptyTestNames ?? Array.Empty<string>();
             TargetDirectory = targetDirectory ?? string.Empty;
             SavedFiles = savedFiles ?? Array.Empty<string>();
             Errors = errors ?? Array.Empty<string>();
@@ -31,6 +33,8 @@ namespace ClashManager.Helpers
         public int RemovedDuplicateCount { get; }
         // Set when the user cancelled the export; a cancel is not an error.
         public string CancelNotice { get; }
+        // Reported tests with an empty side: their zero clashes mean nothing was checked.
+        public IReadOnlyList<string> EmptyTestNames { get; }
         public bool IsSuccess => CancelNotice == null && Errors.Count == 0 && SavedFiles.Count > 0;
     }
 
@@ -167,6 +171,7 @@ namespace ClashManager.Helpers
             List<string> savedFiles = new List<string>();
             List<string> errors = new List<string>();
             string cancelNotice = null;
+            List<string> emptyTestNames = new List<string>();
             try
             {
                 documentPath = GetDocumentFilePath(doc);
@@ -190,6 +195,12 @@ namespace ClashManager.Helpers
                     LogManager.Warn(nameof(ExportHelpers), $"Report export aborted: all {allTests.Count} test(s) are excluded from the report.");
                     errors.Add("Все созданные проверки сняты с отчёта. Прежние отчёты не изменены.");
                     return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates);
+                }
+
+                emptyTestNames = tests.Where(test => test.HasEmptySelection).Select(test => test.Name).ToList();
+                if (emptyTestNames.Count > 0)
+                {
+                    LogManager.Warn(nameof(ExportHelpers), $"Test(s) with an empty selection: {string.Join(", ", emptyTestNames)}");
                 }
 
                 IReadOnlyList<string> failedCleanup = DirectoryCleanupHelper.ClearDirectory(targetDirectory, FileWriteHelper.BusyFileTimeout);
@@ -257,7 +268,7 @@ namespace ClashManager.Helpers
                     $"Finished report export in {exportTimer.ElapsedMilliseconds} ms: format={format}, saved={savedFiles.Count}, canceled={cancelNotice != null}, targetDir='{targetDirectory}'.");
             }
 
-            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates, cancelNotice);
+            return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates, cancelNotice, emptyTestNames);
         }
 
         internal static void ReportUnresolvedCleanupFailures(
