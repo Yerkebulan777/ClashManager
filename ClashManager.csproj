@@ -16,6 +16,7 @@
   <ItemGroup>
     <Reference Include="Autodesk.Navisworks.Api" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll" Private="false" />
     <Reference Include="Autodesk.Navisworks.Clash" HintPath="$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll" Private="false" />
+    <Reference Include="Navisworks.Roamer.Core" HintPath="$(NavisworksInstallDir)\Navisworks.Roamer.Core.dll" Private="false" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <!-- Pins the graph to one version; on net48 NuGet otherwise resolves a mix of 4.0.4.1/6.0.0.0 that SixLabors.Fonts cannot load. -->
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />

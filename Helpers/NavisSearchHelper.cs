@@ -219,9 +219,10 @@ namespace ClashManager.Helpers
             {
                 foreach (DataProperty property in category.Properties)
                 {
-                    if (!properties.ContainsKey(property.Name) && SupportsComparison(property.Value))
+                    string name = property.Name;
+                    if (!properties.ContainsKey(name) && SupportsComparison(property.Value))
                     {
-                        properties.Add(property.Name, property);
+                        properties.Add(name, property);
                     }
                 }
             }
@@ -347,9 +348,14 @@ namespace ClashManager.Helpers
         // Property display names shared by several properties (the same Revit parameter in different parameter groups, for example).
         internal static HashSet<string> GetAmbiguousDisplayNames(IEnumerable<DataProperty> properties)
         {
-            return new HashSet<string>(properties.GroupBy(property => property.DisplayName)
-                .Where(group => group.Count() > 1)
-                .Select(group => group.Key), StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DataProperty property in properties)
+            {
+                string name = property.DisplayName;
+                if (!seen.Add(name)) ambiguous.Add(name);
+            }
+            return ambiguous;
         }
 
 

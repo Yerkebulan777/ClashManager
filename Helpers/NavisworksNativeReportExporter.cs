@@ -98,7 +98,8 @@ namespace ClashManager.Helpers
                 return null;
             }
 
-            string targetReportDir = format == ClashExportFormat.Html ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
+            bool isHtml = format == ClashExportFormat.Html;
+            string targetReportDir = isHtml ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
             LogManager.Info(nameof(NavisworksNativeReportExporter),
                 $"Initializing native {format} exporter for {tests.Count} test(s) (hasGui={NavisApplication.Gui != null}, targetDir='{targetReportDir}').");
 
@@ -130,7 +131,6 @@ namespace ClashManager.Helpers
                     || name.IndexOf("текущ", StringComparison.OrdinalIgnoreCase) >= 0,
                 "В Navisworks не найден режим отчёта «Текущий тест».",
                 out string driverDescription);
-            bool isHtml = format == ClashExportFormat.Html;
             string formatterDescription;
             int formatterIndex = isHtml
                 ? FindFormatter(
@@ -153,6 +153,7 @@ namespace ClashManager.Helpers
             ClashTest originalCurrentTest = ClashCurrentIssue.CurrentTest;
             List<bool> originalStatusFlags = null;
             List<bool> originalReportFields = null;
+            Action restoreSource = null;
             LcClClashDisplaySettings displaySettings = LcClClashResultHighlighter.GetInstance(doc.State).DisplaySettings;
             bool originalHideOther = displaySettings.HideOther;
 
@@ -187,11 +188,16 @@ namespace ClashManager.Helpers
                     nameof(NavisworksNativeReportExporter),
                     $"Writing {tests.Count} native clash report(s) via %TEMP% (driver: {driverDescription}, {format}: {formatterDescription}).");
                 LcClClashReport.SetCurrentReportFormatter(formatterIndex);
-                string reportDirectory = isHtml ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
-                return ExportPass(doc, format, reportDirectory, tests, fileStems, clashTestsById, savedFiles, errors);
+                restoreSource = SourceRvtQuickProperty.Enable(doc);
+                return ExportPass(doc, format, targetReportDir, tests, fileStems, clashTestsById, savedFiles, errors);
             }
             finally
             {
+                if (restoreSource != null)
+                {
+                    TryRestore(restoreSource, "SourceRvtPath quick property");
+                }
+
                 if (originalReportFields != null)
                 {
                     TryRestore(
