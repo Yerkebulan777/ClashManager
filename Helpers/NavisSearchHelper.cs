@@ -448,25 +448,19 @@ namespace ClashManager.Helpers
         {
             using (FolderItem folder = CreateSelectionSet(name, results))
             {
-                int previousSetCount = document.SelectionSets.Value.Count;
                 List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
                 List<ModelItem> visibleMatches = results.Where(item => !item.IsHidden).ToList();
                 try
                 {
-                    document.SelectionSets.AddCopy(folder);
                     document.CurrentSelection.CopyFrom(results);
                     if (visibleMatches.Count > 0)
                     {
                         document.Models.SetHidden(visibleMatches, true);
                     }
+                    SaveSearchFolder(document, folder);
                 }
                 catch
                 {
-                    for (int index = document.SelectionSets.Value.Count - 1; index >= previousSetCount; index--)
-                    {
-                        document.SelectionSets.RemoveAt(index);
-                    }
-
                     document.CurrentSelection.CopyFrom(previousSelection);
                     if (visibleMatches.Count > 0)
                     {
@@ -478,6 +472,63 @@ namespace ClashManager.Helpers
             }
         }
 
+
+        private static void SaveSearchFolder(Document document, FolderItem folder)
+        {
+            var sets = document.SelectionSets;
+            var items = sets.Value;
+            var matches = new List<int>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                // Search results contain only static sets, one per model.
+                if (items[i] is FolderItem existing && existing.DisplayName == folder.DisplayName
+                    && existing.Children.Count > 0
+                    && existing.Children.All(child => child is SelectionSet set && !set.HasSearch))
+                    matches.Add(i);
+            }
+
+            if (matches.Count == 0)
+            {
+                sets.AddCopy(folder);
+                return;
+            }
+
+            // Remove older duplicates from the end so the first folder keeps its position.
+            var removed = new Stack<(int Index, SavedItem Copy)>();
+            try
+            {
+                for (int i = matches.Count - 1; i > 0; i--)
+                {
+                    int index = matches[i];
+                    var copy = sets.Value[index].CreateCopy();
+                    try
+                    {
+                        int count = sets.Value.Count;
+                        sets.RemoveAt(index);
+                        if (sets.Value.Count == count)
+                            throw new InvalidOperationException($"Не удалось удалить дубликат «{folder.DisplayName}».");
+                    }
+                    catch
+                    {
+                        copy.Dispose();
+                        throw;
+                    }
+                    removed.Push((index, copy));
+                }
+                sets.ReplaceWithCopy(matches[0], folder);
+            }
+            catch
+            {
+                foreach (var item in removed)
+                    sets.InsertCopy(item.Index, item.Copy);
+                throw;
+            }
+            finally
+            {
+                foreach (var item in removed)
+                    item.Copy.Dispose();
+            }
+        }
 
         // Only text, integer and boolean properties get value suggestions: exact doubles and dates are not worth picking from a list.
         internal static bool SupportsSuggestions(DataProperty property)
@@ -594,16 +645,28 @@ namespace ClashManager.Helpers
         }
 
 
-        // Which of the model's values to offer while the user has typed `typed`: the ones that start with it, ignoring case,
-        // in the order of `all` (already sorted). Nothing typed yet offers the first values.
+        // Keep the model's sort order within each match group.
         internal static List<string> FilterSuggestions(IReadOnlyList<string> all, string typed, int maxCount)
         {
-            if (string.IsNullOrEmpty(typed))
+            if (maxCount <= 0) return new List<string>();
+            string query = typed?.Trim();
+            if (string.IsNullOrEmpty(query))
             {
                 return all.Take(maxCount).ToList();
             }
 
-            return all.Where(value => value.StartsWith(typed, StringComparison.CurrentCultureIgnoreCase)).Take(maxCount).ToList();
+            var exact = new List<string>();
+            var prefixes = new List<string>();
+            var contains = new List<string>();
+            foreach (string value in all)
+            {
+                int index = value.IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
+                if (index < 0) continue;
+                var group = index > 0 ? contains : value.Length == query.Length ? exact : prefixes;
+                if (group.Count < maxCount) group.Add(value);
+                if (exact.Count == maxCount) break;
+            }
+            return exact.Concat(prefixes).Concat(contains).Take(maxCount).ToList();
         }
 
 

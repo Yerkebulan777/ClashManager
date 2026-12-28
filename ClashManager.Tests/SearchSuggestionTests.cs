@@ -26,9 +26,18 @@ namespace ClashManager.Tests
 
 
         [Fact]
-        public void TypedText_InTheMiddleOfAValueDoesNotMatch()
+        public void TypedText_MatchesInsideAValueIgnoringCaseAndOuterSpaces()
         {
-            Assert.Empty(NavisSearchHelper.FilterSuggestions(Values, "уба", 10));
+            Assert.Equal(new[] { "Труба" }, NavisSearchHelper.FilterSuggestions(Values, " РУБ ", 10));
+            Assert.Empty(NavisSearchHelper.FilterSuggestions(Values, "кабель", 10));
+        }
+
+        [Fact]
+        public void ExactAndPrefixMatchesComeBeforeOtherMatchesEvenWhenCapped()
+        {
+            var values = new[] { "А-125", "125 мм", "125" };
+            Assert.Equal(new[] { "125", "125 мм" }, NavisSearchHelper.FilterSuggestions(values, "125", 2));
+            Assert.Equal(new[] { "125", "125 мм", "А-125" }, NavisSearchHelper.FilterSuggestions(values, "125", 3));
         }
 
 

@@ -12,6 +12,7 @@
     <UserControl.Resources>
         <local:DisciplineNameConverter x:Key="DisciplineNameConverter" />
         <local:PropertyLabelConverter x:Key="PropertyLabelConverter" />
+        <local:PropertyViewConverter x:Key="PropertyViewConverter" />
         <!-- ReSharper disable once Xaml.RedundantResource -->
         <GroupStyle x:Key="ModelGroupStyle">
             <GroupStyle.ContainerStyle>
@@ -374,7 +375,14 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <ComboBox AutomationProperties.Name="Свойство"
-                                                  ItemsSource="{Binding PropertyDataCollection, RelativeSource={RelativeSource AncestorType={x:Type local:MainUserControl}}}"
+                                                  ItemsSource="{Binding PropertyDataCollection, Converter={StaticResource PropertyViewConverter}, RelativeSource={RelativeSource AncestorType={x:Type local:MainUserControl}}}"
+                                                  IsEditable="True" IsTextSearchEnabled="False" StaysOpenOnEdit="True"
+                                                  TextSearch.TextPath="DisplayName"
+                                                  IsSynchronizedWithCurrentItem="False"
+                                                  ToolTip="Введите часть имени и выберите свойство из списка"
+                                                  TextBoxBase.TextChanged="SearchPropertyTextChanged"
+                                                  LostKeyboardFocus="SearchPropertyLostFocus"
+                                                  DropDownClosed="SearchPropertyClosed"
                                                   SelectedValuePath="Name"
                                                   SelectedValue="{Binding SelectedDataPropertyName, Mode=OneWay}"
                                                   SelectionChanged="SearchDataPropertyChanged">
@@ -407,6 +415,7 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <ComboBox AutomationProperties.Name="Значение"
+                                                  ToolTip="Введите часть значения и выберите подсказку или введите своё значение"
                                                   IsEditable="True"
                                                   IsTextSearchEnabled="False"
                                                   StaysOpenOnEdit="True"

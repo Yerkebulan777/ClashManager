@@ -37,7 +37,7 @@ namespace ClashManager.View
         private const int MaxShownSuggestions = 200;
         // Distinct model values per property; dropped whenever the model set changes.
         private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        private bool updatingValueSuggestions;
+        private bool updatingSuggestions;
         // At most one value scan runs; the boxes that asked for its property are filled when it finishes.
         private NavisSearchHelper.ValueScanSession valueScan;
         private string valueScanKey;
@@ -1197,6 +1197,84 @@ namespace ClashManager.View
         }
 
 
+        // WPF can replace the editor text and select it all when the list changes.
+        private void UpdateSuggestions(ComboBox box, Action<string> update, bool openDropDown)
+        {
+            if (updatingSuggestions) return;
+            updatingSuggestions = true;
+            try
+            {
+                var editor = box.Template?.FindName("PART_EditableTextBox", box) as System.Windows.Controls.TextBox;
+                string text = editor?.Text ?? box.Text ?? string.Empty;
+                int caret = editor?.SelectionStart ?? text.Length;
+                int length = editor?.SelectionLength ?? 0;
+                update(text);
+                box.SetCurrentValue(ComboBox.TextProperty, text);
+                if (openDropDown || !box.HasItems)
+                    box.IsDropDownOpen = box.HasItems;
+                editor?.Select(caret, length);
+            }
+            finally
+            {
+                updatingSuggestions = false;
+            }
+        }
+
+        private void SearchPropertyTextChanged(object sender, TextChangedEventArgs args)
+        {
+            var box = (ComboBox)sender;
+            if (updatingSuggestions || !(box.ItemsSource is ListCollectionView view)
+                || !(args.OriginalSource is System.Windows.Controls.TextBox editor) || !editor.IsKeyboardFocused)
+                return;
+
+            if (box.SelectedItem is DataProperty selected && selected.DisplayName == editor.Text)
+                return;
+
+            UpdateSuggestions(box, text =>
+            {
+                box.SetCurrentValue(ComboBox.SelectedIndexProperty, -1);
+                string query = text.Trim();
+                view.Filter = item =>
+                {
+                    var property = (DataProperty)item;
+                    return property.DisplayName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                        || property.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                };
+            }, true);
+        }
+
+        private void SearchPropertyLostFocus(object sender, KeyboardFocusChangedEventArgs args)
+        {
+            var box = (ComboBox)sender;
+            if (!box.IsKeyboardFocusWithin && !box.IsDropDownOpen)
+                ResetPropertyFilter(box);
+        }
+
+        private void SearchPropertyClosed(object sender, EventArgs args)
+        {
+            var box = (ComboBox)sender;
+            if (box.HasItems || !box.IsKeyboardFocusWithin)
+                ResetPropertyFilter(box);
+        }
+
+        private void ResetPropertyFilter(ComboBox box)
+        {
+            if (updatingSuggestions || !(box.ItemsSource is ListCollectionView view) || view.Filter == null)
+                return;
+
+            updatingSuggestions = true;
+            try
+            {
+                view.Filter = null;
+                box.GetBindingExpression(ComboBox.SelectedValueProperty)?.UpdateTarget();
+                box.Text = (box.SelectedItem as DataProperty)?.DisplayName ?? string.Empty;
+            }
+            finally
+            {
+                updatingSuggestions = false;
+            }
+        }
+
         private void SearchDataPropertyChanged(object sender, SelectionChangedEventArgs args)
         {
             if (sender is ComboBox comboBox && comboBox.SelectedItem is DataProperty dataProperty)
@@ -1351,46 +1429,20 @@ namespace ClashManager.View
             }
 
             List<string> all = GetValueSuggestions(comboBox, condition);
-            if (all == null)
-            {
-                return;
-            }
+            // Clear stale suggestions while a different property is being scanned.
+            if (all == null && comboBox.ItemsSource == null) return;
 
-            if (all.Count == 0)
+            UpdateSuggestions(comboBox, text =>
             {
-                // Nothing to offer (a property without suggestions, or no item passes the other rows): do not keep the old values.
-                comboBox.ItemsSource = null;
-                return;
-            }
-
-            updatingValueSuggestions = true;
-            try
-            {
-                string text = comboBox.Text ?? string.Empty;
-                System.Windows.Controls.TextBox editor = comboBox.Template.FindName("PART_EditableTextBox", comboBox) as System.Windows.Controls.TextBox;
-                int caret = editor?.SelectionStart ?? text.Length;
-                List<string> shown = NavisSearchHelper.FilterSuggestions(all, text, MaxShownSuggestions);
-                comboBox.ItemsSource = shown;
-                comboBox.Text = text;
-                if (openDropDown)
-                {
-                    comboBox.IsDropDownOpen = shown.Count > 0;
-                }
-
-                // After the drop-down is open: opening it can select the whole text.
-                editor?.Select(Math.Min(caret, text.Length), 0);
-            }
-            finally
-            {
-                updatingValueSuggestions = false;
-            }
+                comboBox.ItemsSource = all == null ? null : NavisSearchHelper.FilterSuggestions(all, text, MaxShownSuggestions);
+            }, openDropDown);
         }
 
 
         private void SearchValueTextChanged(object sender, TextChangedEventArgs args)
         {
             // Only react to typing: programmatic text changes and picking a suggestion must not reopen the list.
-            if (updatingValueSuggestions
+            if (updatingSuggestions
                 || !(sender is ComboBox comboBox)
                 || !comboBox.IsKeyboardFocusWithin
                 || (comboBox.SelectedItem is string picked && picked == comboBox.Text))
@@ -1404,7 +1456,7 @@ namespace ClashManager.View
 
         private void SearchValueDropDownOpened(object sender, EventArgs args)
         {
-            if (!updatingValueSuggestions && sender is ComboBox comboBox)
+            if (!updatingSuggestions && sender is ComboBox comboBox)
             {
                 ShowValueSuggestions(comboBox, false);
             }
