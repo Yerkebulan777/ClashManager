@@ -18,9 +18,10 @@ namespace ClashManager.Helpers
 
         private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
         // A model file node of an item path: "Файл &gt; Model.nwc &gt; ..." in HTML, <node>Model.nwc</node> in XML.
+        // The nodes before the model are matched outside <p>: the absolute source path replaces them too.
         // The prefix is captured, not a lookbehind: that is about 8 times faster on multi-MB reports.
         private static readonly Regex ModelNodePattern = new Regex(
-            @"(?<p>(?:>|&gt;)\s*)(?<m>(?!\s)(?:[^<>&]|&(?!gt;))+?\.nwc)(?=\s*(?:&gt;|</node>))",
+            @"(?<p>(?:<pathlink>\s*<node)?>\s*)(?>(?:[^<>&]|&(?!gt;))*(?:&gt;|</node>\s*<node>)\s*)*?(?<m>(?!\s)(?:[^<>&]|&(?!gt;))+?\.nwc)(?=\s*(?:&gt;|</node>))",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

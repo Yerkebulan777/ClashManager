@@ -75,12 +75,12 @@ namespace ClashManager.Helpers
                 shortName.Length > 0 ? shortName : templateName, null, DefaultTemplateFolderName);
         }
 
-        // Numbers go too: templates that differ only by one share a folder, and the newer export replaces it.
+        // Numbers, dates and "(1)" go too: templates that differ only by them share a folder, and the newer export replaces it.
         private static bool IsNoiseWord(string word)
         {
             return word.Equals("ClashDetectiveSettings", StringComparison.OrdinalIgnoreCase)
                 || word.Equals("Navisworks", StringComparison.OrdinalIgnoreCase)
-                || word.All(char.IsDigit);
+                || !word.Any(char.IsLetter);
         }
 
         internal static string GetDocumentFilePath(Document doc)

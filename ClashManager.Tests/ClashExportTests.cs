@@ -727,16 +727,19 @@ namespace ClashManager.Tests
             string target = Path.Combine(_tempDir, "report.html");
             File.WriteAllText(report,
                 "<td>Файл\n  &gt;\n  Файл\n  &gt;\n  A &amp; B.nwc\n  &gt;\n  01 Этаж</td>"
-                + "<td>Файл &gt; Old.nwc &gt; Стены</td><td>A &amp; B.nwc</td><node>A &amp; B.nwc</node>");
+                + "<td>Файл &gt; Old.nwc &gt; Стены</td><td>A &amp; B.nwc</td>"
+                + "<pathlink>\n <node>Файл</node>\n <node>Файл</node>\n <node>A &amp; B.nwc</node>\n <node>01 Этаж</node></pathlink>");
 
             ClashReportFileWriter.WriteRelinkedReport(
                 report, target, work, new string[0], Path.Combine(_tempDir, "Images"), "Images/",
                 new Dictionary<string, string> { ["A & B.nwc"] = @"\\server\A & B.rvt" });
 
-            // A model without a known source and a cell that is not a path keep the native text.
+            // The absolute path replaces the "Файл > Файл" nodes before the model. A model without
+            // a known source and a cell that is not a path keep the native text.
             Assert.Equal(
-                "<td>Файл\n  &gt;\n  Файл\n  &gt;\n  \\\\server\\A &amp; B.rvt\n  &gt;\n  01 Этаж</td>"
-                + "<td>Файл &gt; Old.nwc &gt; Стены</td><td>A &amp; B.nwc</td><node>\\\\server\\A &amp; B.rvt</node>",
+                "<td>\\\\server\\A &amp; B.rvt\n  &gt;\n  01 Этаж</td>"
+                + "<td>Файл &gt; Old.nwc &gt; Стены</td><td>A &amp; B.nwc</td>"
+                + "<pathlink>\n <node>\\\\server\\A &amp; B.rvt</node>\n <node>01 Этаж</node></pathlink>",
                 File.ReadAllText(target));
         }
 
@@ -1395,6 +1398,8 @@ namespace ClashManager.Tests
         [InlineData("Template.v1", "Template.v1")]
         [InlineData("ClashDetectiveSettings_Средняя_критичность_Navisworks_28062022", "Средняя критичность")]
         [InlineData("Настройки_критичность_1", "Настройки критичность")]
+        [InlineData("ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022 (1)", "Высокая критичность")]
+        [InlineData("Высокая_критичность_28.06.2022", "Высокая критичность")]
         [InlineData("Высокая/критичность", "Высокая_критичность")]
         public void GetTemplateFolderName_NormalizesAndFallsBackToDefault(
             string templateName,

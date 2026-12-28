@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace ClashManager.Helpers
 {
-    // Status line, tooltip, and dialog texts for finished pane operations.
+    // Status line, tooltip, and dialog texts for finished pane operations, plus export texts the bot receives.
     internal static class ClashStatusFormatter
     {
         public static string ClashUpdateText(ClashRebuildResult result)
