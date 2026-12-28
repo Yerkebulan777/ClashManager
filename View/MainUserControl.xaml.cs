@@ -516,6 +516,7 @@ namespace ClashManager.View
             searchPropertiesDirty = true;
             valueSuggestionCache.Clear();
             DiscardValueScans();
+            valueBoxAwaitingProperties = null;
             SearchStatus.ClearValue(TextBlock.TextProperty);
             PropertyDataCollection = new ObservableCollection<DataProperty>();
             if (SearchTab.IsSelected)
@@ -680,7 +681,12 @@ namespace ClashManager.View
             PropertyDataCollection = propertyScanSession.BuildResult();
             CancelSearchPropertiesLoad();
             searchPropertiesDirty = false;
+            // Only the postponed-search message: a result count stays.
+            if (SearchStatus.Text == PropertiesLoadingMessage) SearchStatus.ClearValue(TextBlock.TextProperty);
         }
+
+
+        private const string PropertiesLoadingMessage = "Свойства модели ещё загружаются. Повторите через несколько секунд.";
 
 
         // A property the model lacks would otherwise be searched for through the whole model on the UI thread.
@@ -713,7 +719,7 @@ namespace ClashManager.View
                     }
 
                     LogManager.Info(nameof(MainUserControl), "Search postponed: condition properties are still loading.");
-                    SearchStatus.Text = "Свойства модели ещё загружаются. Повторите через несколько секунд.";
+                    SearchStatus.Text = PropertiesLoadingMessage;
                     return null;
                 }
 
@@ -1485,7 +1491,7 @@ namespace ClashManager.View
                 if (GetSuggestionKey(condition, GetBoxFilters(waiter, condition)) != key)
                 {
                     // The row changed mid-scan. Only the box in use may start the next scan: two would keep cancelling each other.
-                    if (finished && waiter.IsKeyboardFocusWithin) ShowValueSuggestions(waiter, true);
+                    if (finished && waiter.IsKeyboardFocusWithin) ShowValueSuggestions(waiter, waiter.IsDropDownOpen);
                 }
                 else if (waiter.ItemsSource is ObservableCollection<string> shown && shown.Count > 0)
                 {

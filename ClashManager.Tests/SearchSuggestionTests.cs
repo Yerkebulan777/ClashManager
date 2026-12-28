@@ -74,15 +74,9 @@ namespace ClashManager.Tests
         [InlineData(3, "")]
         public void OnlyOtherPropertiesOfTheAndGroup_NarrowTheSuggestions(int target, string expected)
         {
-            var rows = new[]
-            {
-                (Id: 0, Or: false, Property: "category"),
-                (Id: 1, Or: false, Property: "name"),
-                (Id: 2, Or: false, Property: "category"),
-                (Id: 3, Or: true, Property: "name"),
-            };
+            var rows = Rows("category name category |name");
 
-            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property);
+            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property, row => row.Imported);
 
             Assert.Equal(expected, string.Join(" ", narrowing.SelectMany(clause => clause).Select(row => row.Id)));
         }
@@ -93,7 +87,7 @@ namespace ClashManager.Tests
         {
             var rows = Rows("category |category name");
 
-            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[2], row => row.Or, row => row.Property);
+            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[2], row => row.Or, row => row.Property, row => row.Imported);
 
             Assert.Equal("0,1", string.Join("&", narrowing.Select(clause => string.Join(",", clause.Select(row => row.Id)))));
         }
@@ -104,7 +98,8 @@ namespace ClashManager.Tests
         {
             var rows = Rows("category name");
 
-            Assert.Empty(NavisSearchHelper.NarrowingRows(rows, (Id: 7, Or: false, Property: "name"), row => row.Or, row => row.Property));
+            Assert.Empty(NavisSearchHelper.NarrowingRows(rows, (Id: 7, Or: false, Property: "name", Imported: false), row => row.Or,
+                row => row.Property, row => row.Imported));
         }
 
 
@@ -115,9 +110,13 @@ namespace ClashManager.Tests
         [InlineData("category name |category name", "0&1|2&3")]
         [InlineData("length length |length length", "0&1|2&3")]
         [InlineData("category |name |name", "0|1,2")]
+        // «!» starts a group read from XML: it keeps the file's meaning while the row is still joined by OR.
+        [InlineData("category |category! name", "0|1&2")]
+        [InlineData("category! |category name", "0,1&2")]
+        [InlineData("category category! name", "0&1&2")]
         public void OnlyOrRowsOfOneProperty_AreBracketed(string input, string expected)
         {
-            var groups = NavisSearchHelper.GroupRows(Rows(input), row => row.Or, row => row.Property);
+            var groups = NavisSearchHelper.GroupRows(Rows(input), row => row.Or, row => row.Property, row => row.Imported);
 
             Assert.Equal(expected, string.Join("|", groups.Select(group =>
                 string.Join("&", group.Select(clause => string.Join(",", clause.Select(row => row.Id)))))));
@@ -135,10 +134,30 @@ namespace ClashManager.Tests
         }
 
 
-        // «category |name» is two rows, the second joined by OR.
-        private static (int Id, bool Or, string Property)[] Rows(string input)
+        [Fact]
+        public void SetsReadFromXml_AreNeverBracketedTogether()
         {
-            return input.Split(' ').Select((token, id) => (id, token.StartsWith("|"), token.TrimStart('|'))).ToArray();
+            // Ducts, then pipe fittings of at least 100 mm: two sets of one file.
+            var rows = new List<ExchangeSearchRow>
+            {
+                new ExchangeSearchRow { Property = "category", GridValue = "ducts", StartsGroup = true },
+                new ExchangeSearchRow { Property = "category", GridValue = "fittings", StartsGroup = true },
+                new ExchangeSearchRow { Property = "size", GridValue = "100" },
+            };
+
+            var groups = NavisSearchHelper.GroupRows(rows, row => row.StartsGroup, row => row.Property, row => row.StartsGroup);
+
+            Assert.Equal("ducts|fittings&100", string.Join("|", groups.Select(group =>
+                string.Join("&", group.Select(clause => string.Join(",", clause.Select(row => row.GridValue)))))));
+        }
+
+
+        // «category |name» is two rows, the second joined by OR.
+        private static (int Id, bool Or, string Property, bool Imported)[] Rows(string input)
+        {
+            return input.Split(' ')
+                .Select((token, id) => (id, token.StartsWith("|"), token.Trim('|', '!'), token.EndsWith("!")))
+                .ToArray();
         }
 
 

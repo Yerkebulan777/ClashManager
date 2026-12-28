@@ -416,7 +416,8 @@ namespace ClashManager.Helpers
             // One expression as its rows show it. Separate calls are alternatives: presets never share a bracket.
             public void AddRows(IList<(ConditionModel Row, VariantData Value)> rows)
             {
-                foreach (var group in GroupRows(rows, term => term.Row.OrWithPrevious, term => term.Row.SelectedDataPropertyName))
+                foreach (var group in GroupRows(rows, term => term.Row.OrWithPrevious, term => term.Row.SelectedDataPropertyName,
+                    term => term.Row.StartsImportedGroup))
                     AddClauses(group);
             }
 
@@ -495,7 +496,8 @@ namespace ClashManager.Helpers
         // The filled rows that narrow `target`, as clauses that must all hold (the rows of one clause are alternatives).
         internal static List<List<ConditionModel>> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
         {
-            return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName)
+            return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName,
+                    row => row.StartsImportedGroup)
                 .Select(clause => clause.Where(row => row.IsValidCondition()).ToList())
                 .Where(clause => clause.Count > 0)
                 .ToList();
@@ -505,10 +507,10 @@ namespace ClashManager.Helpers
         // The clauses of `target`'s OR group: other groups are alternatives to it. Rows on the same property do not
         // narrow it: «Категория = Оборудование» would leave nothing else to pick.
         internal static IEnumerable<List<T>> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> orWithPrevious,
-            Func<T, string> property)
+            Func<T, string> property, Func<T, bool> startsImportedGroup)
         {
             // A row removed while its values are still loading is in no group: nothing narrows it.
-            return GroupRows(rows, orWithPrevious, property)
+            return GroupRows(rows, orWithPrevious, property, startsImportedGroup)
                 .Where(group => group.Any(clause => clause.Contains(target)))
                 .SelectMany(group => group)
                 .Where(clause => property(clause[0]) != property(target));
@@ -517,30 +519,26 @@ namespace ClashManager.Helpers
 
         // OR groups of AND clauses of alternative rows. AND binds tighter than OR, except that neighbouring rows of one
         // property joined only by OR are one clause: «Категория A, or Категория B, and Имя» is (A or B) and Имя.
-        // Rows of one property that mix AND and OR (two number ranges) keep the usual precedence.
-        // Generic so tests run without the Navisworks assemblies.
-        internal static List<List<List<T>>> GroupRows<T>(IList<T> rows, Func<T, bool> orWithPrevious, Func<T, string> property)
+        // Rows of one property that mix AND and OR (two number ranges) keep the usual precedence, and so do the sets of
+        // an imported file. Generic so tests run without the Navisworks assemblies.
+        internal static List<List<List<T>>> GroupRows<T>(IList<T> rows, Func<T, bool> orWithPrevious, Func<T, string> property,
+            Func<T, bool> startsImportedGroup)
         {
             var groups = new List<List<List<T>>>();
             for (int start = 0, end; start < rows.Count; start = end)
             {
                 bool onlyOr = true;
-                for (end = start + 1; end < rows.Count && property(rows[end]) == property(rows[start]); end++)
+                for (end = start + 1; end < rows.Count && property(rows[end]) == property(rows[start])
+                    && !(orWithPrevious(rows[end]) && startsImportedGroup(rows[end])); end++)
                 {
                     onlyOr &= orWithPrevious(rows[end]);
                 }
 
-                for (int i = start; i < end; i++)
+                List<T> run = rows.Skip(start).Take(end - start).ToList();
+                foreach (List<T> clause in onlyOr ? new[] { run } : run.Select(row => new List<T> { row }))
                 {
-                    if (onlyOr && i > start)
-                    {
-                        List<List<T>> open = groups[groups.Count - 1];
-                        open[open.Count - 1].Add(rows[i]);
-                        continue;
-                    }
-
-                    if (groups.Count == 0 || orWithPrevious(rows[i])) groups.Add(new List<List<T>>());
-                    groups[groups.Count - 1].Add(new List<T> { rows[i] });
+                    if (groups.Count == 0 || orWithPrevious(clause[0])) groups.Add(new List<List<T>>());
+                    groups[groups.Count - 1].Add(clause);
                 }
             }
 

@@ -54,7 +54,7 @@ namespace ClashManager.Helpers
 
 
         /// <summary>Reads search-tab rows from the &lt;selectionset&gt; conditions of an exchange XML.</summary>
-        // shortcut: only plain value comparisons on the Revit element category become rows; negated conditions are skipped; sets and StartGroup conditions become OR rows.
+        // shortcut: only plain value comparisons on Revit element properties become rows; negated conditions are skipped; sets and StartGroup conditions become OR rows.
         public static List<ConditionModel> ReadSearchConditions(Units documentUnits, string xmlPath, ISet<string> availableProperties, List<string> skipped)
         {
             XElement root = XDocument.Load(xmlPath).Root ?? throw new InvalidOperationException("Пустой XML-файл.");
@@ -76,7 +76,8 @@ namespace ClashManager.Helpers
                     SelectedDataPropertyName = row.Property,
                     SearchConditionComparison = ToSearchComparison(row.Comparison),
                     ConditionValue = row.GridValue,
-                    OrWithPrevious = row.StartsGroup
+                    OrWithPrevious = row.StartsGroup,
+                    StartsImportedGroup = row.StartsGroup
                 })
                 .ToList();
         }

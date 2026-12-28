@@ -147,7 +147,8 @@ namespace ClashManager.Models
                 if (a.SelectedDataPropertyName != b.SelectedDataPropertyName ||
                     a.SearchConditionComparison != b.SearchConditionComparison ||
                     a.ConditionValue != b.ConditionValue || a.SavedValueType != b.SavedValueType ||
-                    (i > 0 && a.OrWithPrevious != b.OrWithPrevious)) return false;
+                    (i > 0 && (a.OrWithPrevious != b.OrWithPrevious ||
+                        a.StartsImportedGroup != b.StartsImportedGroup))) return false;
             }
             return true;
         }
