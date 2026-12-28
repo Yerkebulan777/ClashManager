@@ -39,6 +39,9 @@ namespace ClashManager.View
         private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private bool updatingSuggestions;
         // At most one value scan runs; the boxes that asked for its property are filled when it finishes.
+        // One superseded scan is kept unfinished: the arrow and typing ask for different lists and often alternate.
+        private readonly ParkingSlot<NavisSearchHelper.ValueScanSession> parkedValueScan =
+            new ParkingSlot<NavisSearchHelper.ValueScanSession>();
         private NavisSearchHelper.ValueScanSession valueScan;
         private string valueScanKey;
         private readonly HashSet<ComboBox> valueScanWaiters = new HashSet<ComboBox>();
@@ -512,7 +515,7 @@ namespace ClashManager.View
             CancelSearchPropertiesLoad();
             searchPropertiesDirty = true;
             valueSuggestionCache.Clear();
-            CancelValueScan();
+            DiscardValueScans();
             SearchStatus.ClearValue(TextBlock.TextProperty);
             PropertyDataCollection = new ObservableCollection<DataProperty>();
             if (SearchTab.IsSelected)
@@ -1385,25 +1388,37 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            CancelValueScan();
-            try
+            NavisSearchHelper.ValueScanSession session = parkedValueScan.Take(key);
+            if (session == null)
             {
-                valueScan = new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions, filters, propertiesByName);
-            }
-            catch (Exception ex)
-            {
-                // Suggestions are a convenience: a failed scan must not block typing the value by hand, and is retried next time.
-                LogManager.Error(nameof(MainUserControl), $"Failed to start value suggestions for '{propertyName}'.", ex);
-                return new List<string>();
+                try
+                {
+                    session = new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions, filters, propertiesByName);
+                }
+                catch (Exception ex)
+                {
+                    // Suggestions are a convenience: a failed scan must not block typing the value by hand, and is retried next time.
+                    LogManager.Error(nameof(MainUserControl), $"Failed to start value suggestions for '{propertyName}'.", ex);
+                    return new List<string>();
+                }
             }
 
+            if (valueScan != null)
+            {
+                parkedValueScan.Park(valueScanKey, valueScan);
+                valueScan = null;
+            }
+
+            CancelValueScan();
+            valueScan = session;
             valueScanKey = key;
+            // A resumed scan already has values to show; a new one has none.
+            valueScanPartial = session.Count > 0 ? session.Snapshot() : null;
             valueScanWaiters.Add(waiter);
             sinceValuesPublished.Restart();
             ValueColumn.Header = "Подбираю…";
-            NavisSearchHelper.ValueScanSession session = valueScan;
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ContinueValueScan(session)));
-            return null;
+            return valueScanPartial;
         }
 
 
@@ -1416,7 +1431,7 @@ namespace ClashManager.View
 
             if (operations.IsBusy || activeDocument == null || activeDocument.IsDisposed || activeDocument.IsClear)
             {
-                CancelValueScan();
+                DiscardValueScans();
                 return;
             }
 
@@ -1489,6 +1504,14 @@ namespace ClashManager.View
         {
             // The scan stops at the cap, so a value the user knows may be missing.
             ValueColumn.Header = values.Count >= MaxValueSuggestions ? "Значение (не все)" : "Значение";
+        }
+
+
+        // Both scans read the current model: neither survives its change.
+        private void DiscardValueScans()
+        {
+            parkedValueScan.Dispose();
+            CancelValueScan();
         }
 
 
