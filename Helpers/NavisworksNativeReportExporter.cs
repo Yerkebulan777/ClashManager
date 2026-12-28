@@ -153,7 +153,6 @@ namespace ClashManager.Helpers
             ClashTest originalCurrentTest = ClashCurrentIssue.CurrentTest;
             List<bool> originalStatusFlags = null;
             List<bool> originalReportFields = null;
-            Action restoreSource = null;
             LcClClashDisplaySettings displaySettings = LcClClashResultHighlighter.GetInstance(doc.State).DisplaySettings;
             bool originalHideOther = displaySettings.HideOther;
 
@@ -188,16 +187,10 @@ namespace ClashManager.Helpers
                     nameof(NavisworksNativeReportExporter),
                     $"Writing {tests.Count} native clash report(s) via %TEMP% (driver: {driverDescription}, {format}: {formatterDescription}).");
                 LcClClashReport.SetCurrentReportFormatter(formatterIndex);
-                restoreSource = SourceRvtQuickProperty.Enable(doc);
                 return ExportPass(doc, format, targetReportDir, tests, fileStems, clashTestsById, savedFiles, errors);
             }
             finally
             {
-                if (restoreSource != null)
-                {
-                    TryRestore(restoreSource, "SourceRvtPath quick property");
-                }
-
                 if (originalReportFields != null)
                 {
                     TryRestore(
@@ -266,6 +259,7 @@ namespace ClashManager.Helpers
             string formatName = format.ToString();
             string extension = "." + formatName.ToLowerInvariant();
             int total = tests.Count;
+            Dictionary<string, string> sourcePaths = GetSourceRvtPaths(doc);
             // Cancel is honoured between tests only: the native writer cannot be interrupted.
             Progress progress = NavisApplication.BeginProgress("Экспорт отчётов", $"{formatName}: отчётов по тестам — {total}");
             try
@@ -328,7 +322,7 @@ namespace ClashManager.Helpers
                     LogManager.Info(nameof(NavisworksNativeReportExporter),
                         $"Rendering {format} report '{test.Name}' ({test.TotalCount} clashes) -> '{targetFile}'.");
                     Stopwatch testTimer = Stopwatch.StartNew();
-                    (long RenderMs, long CopyMs, int AssetCount) metrics = ExportSingleReport(doc, extension, targetFile, testImagesDirectory, assetsFolderName + "/");
+                    (long RenderMs, long CopyMs, int AssetCount) metrics = ExportSingleReport(doc, extension, targetFile, testImagesDirectory, assetsFolderName + "/", sourcePaths);
                     savedFiles.Add(targetFile);
                     LogManager.Info(nameof(NavisworksNativeReportExporter),
                         $"Exported {format} clash report to '{targetFile}' in {testTimer.ElapsedMilliseconds} ms (render {metrics.RenderMs} ms, copy {metrics.CopyMs} ms, assets {metrics.AssetCount}).");
@@ -349,8 +343,28 @@ namespace ClashManager.Helpers
             }
         }
 
+        // Model name in the item paths -> RVT it was exported from (written into the NWC by RevitBIMFusion).
+        private static Dictionary<string, string> GetSourceRvtPaths(Document doc)
+        {
+            var sourcePaths = doc.Models
+                .Where(model => model.RootItem != null)
+                .Select(model => new
+                {
+                    Name = model.RootItem.DisplayName,
+                    Path = ClashGroupingKeyReader.ReadValue(
+                        model.RootItem.PropertyCategories.FindCategoryByName("LcRevitPropertyProject")
+                            ?.Properties.FindPropertyByDisplayName("SourceRvtPath"))
+                })
+                .GroupBy(model => model.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                // Same-named models from different sources cannot be told apart in the report text.
+                .Where(group => group.First().Path != null && group.All(model => model.Path == group.First().Path))
+                .ToDictionary(group => group.Key, group => group.First().Path, StringComparer.OrdinalIgnoreCase);
+            LogManager.Info(nameof(NavisworksNativeReportExporter), $"Source RVT path known for {sourcePaths.Count} of {doc.Models.Count} model(s).");
+            return sourcePaths;
+        }
+
         // Returns render time, copy time, and asset count.
-        private static (long RenderMs, long CopyMs, int AssetCount) ExportSingleReport(Document doc, string extension, string targetFile, string testImagesDirectory, string linkPrefix)
+        private static (long RenderMs, long CopyMs, int AssetCount) ExportSingleReport(Document doc, string extension, string targetFile, string testImagesDirectory, string linkPrefix, IReadOnlyDictionary<string, string> sourcePaths)
         {
             string workDirectory = Path.Combine(Path.GetTempPath(), "ClashManager", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(workDirectory);
@@ -377,15 +391,7 @@ namespace ClashManager.Helpers
                 files.Remove(reportFile);
 
                 Stopwatch copyTimer = Stopwatch.StartNew();
-                if (files.Count == 0)
-                {
-                    FileWriteHelper.CopyAtomically(reportFile, targetFile);
-                    ClashReportFileWriter.CleanupStaleAssets(testImagesDirectory);
-                }
-                else
-                {
-                    ClashReportFileWriter.WriteRelinkedReport(reportFile, targetFile, workDirectory, files, testImagesDirectory, linkPrefix);
-                }
+                ClashReportFileWriter.WriteRelinkedReport(reportFile, targetFile, workDirectory, files, testImagesDirectory, linkPrefix, sourcePaths);
 
                 return (renderMs, copyTimer.ElapsedMilliseconds, files.Count);
             }

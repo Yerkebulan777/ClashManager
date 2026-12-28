@@ -697,6 +697,27 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void RelinkedReport_WritesTheSourceRvtInsteadOfTheNwcInItemPaths()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string report = Path.Combine(work, "report.html");
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(report,
+                "<td>Файл\n  &gt;\n  Файл\n  &gt;\n  A &amp; B.nwc\n  &gt;\n  01 Этаж</td>"
+                + "<td>Файл &gt; Old.nwc &gt; Стены</td><td>A &amp; B.nwc</td><node>A &amp; B.nwc</node>");
+
+            ClashReportFileWriter.WriteRelinkedReport(
+                report, target, work, new string[0], Path.Combine(_tempDir, "Images"), "Images/",
+                new Dictionary<string, string> { ["A & B.nwc"] = @"\\server\A & B.rvt" });
+
+            // A model without a known source and a cell that is not a path keep the native text.
+            Assert.Equal(
+                "<td>Файл\n  &gt;\n  Файл\n  &gt;\n  \\\\server\\A &amp; B.rvt\n  &gt;\n  01 Этаж</td>"
+                + "<td>Файл &gt; Old.nwc &gt; Стены</td><td>A &amp; B.nwc</td><node>\\\\server\\A &amp; B.rvt</node>",
+                File.ReadAllText(target));
+        }
+
+        [Fact]
         public void RelinkedReport_FailedImageCopyReportsTheIoErrorAndKeepsTheOldReport()
         {
             string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
@@ -844,7 +865,7 @@ namespace ClashManager.Tests
             string assetsDir = Directory.CreateDirectory(Path.Combine(outDir, "Check 1_files")).FullName;
             File.WriteAllText(Path.Combine(assetsDir, "old.jpg"), "stale");
 
-            ClashReportFileWriter.CleanupStaleAssets(assetsDir);
+            ClashReportFileWriter.CleanupStaleAssets(assetsDir, new HashSet<string>());
 
             Assert.False(Directory.Exists(assetsDir));
             Assert.True(File.Exists(targetFile));

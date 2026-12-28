@@ -4,6 +4,7 @@ using ClashManager.Models;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -16,6 +17,11 @@ namespace ClashManager.Helpers
         public const string AssetsFolderSuffix = "_files";
 
         private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
+        // A model file node of an item path: "Файл &gt; Model.nwc &gt; ..." in HTML, <node>Model.nwc</node> in XML.
+        // The prefix is captured, not a lookbehind: that is about 8 times faster on multi-MB reports.
+        private static readonly Regex ModelNodePattern = new Regex(
+            @"(?<p>(?:>|&gt;)\s*)(?<m>(?!\s)(?:[^<>&]|&(?!gt;))+?\.nwc)(?=\s*(?:&gt;|</node>))",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "CON", "PRN", "AUX", "NUL",
@@ -29,7 +35,8 @@ namespace ClashManager.Helpers
             string workDirectory,
             IReadOnlyList<string> assets,
             string testImagesDirectory,
-            string linkPrefix)
+            string linkPrefix,
+            IReadOnlyDictionary<string, string> sourcePaths = null)
         {
             string reportStem = Path.GetFileNameWithoutExtension(reportFile);
             string nativeDir = string.IsNullOrEmpty(reportStem)
@@ -80,6 +87,14 @@ namespace ClashManager.Helpers
                 match => links.TryGetValue(match.Groups["v"].Value.Trim(), out string newLink)
                     ? match.Groups["q"].Value + newLink + match.Groups["q"].Value
                     : match.Value);
+            if (sourcePaths?.Count > 0)
+            {
+                text = ModelNodePattern.Replace(
+                    text,
+                    match => sourcePaths.TryGetValue(WebUtility.HtmlDecode(match.Groups["m"].Value), out string sourcePath)
+                        ? match.Groups["p"].Value + WebUtility.HtmlEncode(sourcePath)
+                        : match.Value);
+            }
 
             FileWriteHelper.WriteAtomically(targetFile, output =>
             {
@@ -92,7 +107,7 @@ namespace ClashManager.Helpers
             CleanupStaleAssets(testImagesDirectory, writtenAssetPaths);
         }
 
-        public static void CleanupStaleAssets(string assetsDirectory, ISet<string> keepFiles = null)
+        public static void CleanupStaleAssets(string assetsDirectory, ISet<string> keepFiles)
         {
             if (string.IsNullOrWhiteSpace(assetsDirectory))
             {
@@ -105,7 +120,7 @@ namespace ClashManager.Helpers
                 return;
             }
 
-            if (keepFiles == null || keepFiles.Count == 0)
+            if (keepFiles.Count == 0)
             {
                 TryIo(() => Directory.Delete(ioAssetsDirectory, true), assetsDirectory);
                 return;
