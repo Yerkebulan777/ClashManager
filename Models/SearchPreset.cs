@@ -38,7 +38,8 @@ namespace ClashManager.Models
                 string label = ComparisonLabel(first.SearchConditionComparison.ToString());
                 if (label == "~" && TryUpgradeContainsName(preset.Name, first.ConditionValue, preset.Rows.Count, out var field))
                 {
-                    preset.Name = ShortName(field, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames));
+                    preset.Name = ShortName(field, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames),
+                        ExtraHint(preset.Rows));
                     continue;
                 }
                 string marker = " · ";
@@ -55,7 +56,8 @@ namespace ClashManager.Models
                 string stem = property + marker + Clip(first.ConditionValue, 16);
                 if (preset.Rows.Count > 1) stem += $" +{preset.Rows.Count - 1}";
                 if (preset.Name != stem && !preset.Name.StartsWith(stem + " (", StringComparison.Ordinal)) continue;
-                preset.Name = ShortName(property, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames));
+                preset.Name = ShortName(property, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames),
+                    ExtraHint(preset.Rows));
             }
             return presets;
         }
@@ -122,7 +124,7 @@ namespace ClashManager.Models
             IEnumerable<string> names = presets.Select(p => p.Name);
             if (reservedNames != null) names = names.Concat(reservedNames);
             string name = ShortName(property, ComparisonLabel(rows[0].SearchConditionComparison.ToString()),
-                rows[0].ConditionValue, rows.Count, names);
+                rows[0].ConditionValue, rows.Count, names, ExtraHint(rows));
             var saved = new SearchPreset { Name = name, Rows = rows, CultureName = CultureInfo.CurrentCulture.Name };
             presets.Add(saved);
             XmlHelper.SaveToFile(presets, FilePath);
@@ -175,18 +177,53 @@ namespace ClashManager.Models
             return text.Substring(0, length) + "…";
         }
 
-        internal static string ShortName(string property, string comparison, string value, int count, IEnumerable<string> names)
+        // Second row feeds the "+hint" name mark, so presets sharing the first row stay distinguishable.
+        internal static string ExtraHint(List<ConditionModel> rows)
+        {
+            return rows == null || rows.Count < 2
+                ? null : HintMark(rows[1].SearchConditionComparison.ToString(), rows[1].ConditionValue);
+        }
+
+        // Pure string logic so unit tests never load the Navisworks API.
+        // A one-sign comparison is glued on briefly ("~Задание" for a contains filter), "=" and multi-word labels stay unmarked.
+        internal static string HintMark(string comparison, string value)
+        {
+            value = value?.Trim();
+            if (string.IsNullOrEmpty(value)) return null;
+            string label = ComparisonLabel(comparison);
+            return label.Length == 1 && label != "=" ? label + value : value;
+        }
+
+        // `extraCondition` replaces the bare "+N" row count with the second condition's value (clipped);
+        // the count mark remains the fallback when the hint is missing or empty.
+        internal static string ShortName(string property, string comparison, string value, int count, IEnumerable<string> names,
+            string extraCondition = null)
         {
             var taken = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
-            string extra = count > 1 ? $" +{count - 1}" : "";
+            string extra = count > 1 ? (string.IsNullOrWhiteSpace(extraCondition)
+                ? $" +{count - 1}" : " +" + Clip(extraCondition, 8)) : "";
+            // A category value ("Оборудование") names the preset by itself, so the property word is dropped;
+            // any comparison other than "=" keeps its sign ("≠ Оборудование").
+            string trimmedProperty = property?.Trim();
+            bool category = trimmedProperty == "Категория" || trimmedProperty == "Category";
             for (int n = 1; ; n++)
             {
                 string suffix = n == 1 ? extra : $"{extra} ({n})";
-                int available = MaxNameLength - comparison.Length - suffix.Length - 2;
-                int propertyLimit = Math.Min(12, Math.Max(available / 2, available - value.Trim().Length));
-                string left = Clip(property, propertyLimit);
-                string right = Clip(value, Math.Min(16, available - left.Length));
-                string name = $"{left} {comparison} {right}{suffix}";
+                string name;
+                if (category)
+                {
+                    string head = comparison == "=" ? "" : comparison + " ";
+                    int available = MaxNameLength - suffix.Length - head.Length;
+                    name = $"{head}{Clip(value, available)}{suffix}";
+                }
+                else
+                {
+                    int available = MaxNameLength - comparison.Length - suffix.Length - 2;
+                    int propertyLimit = Math.Min(12, Math.Max(available / 2, available - value.Trim().Length));
+                    string left = Clip(property, propertyLimit);
+                    string right = Clip(value, Math.Min(16, available - left.Length));
+                    name = $"{left} {comparison} {right}{suffix}";
+                }
                 if (!taken.Contains(name)) return name;
             }
         }
