@@ -368,17 +368,17 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void ClassifyCategory_ParamsOverload_PicksFirstMatchingRole()
+        public void ClassifyCategory_SeveralCandidates_PicksFirstMatchingRole()
         {
             Assert.Equal(
                 DuctLayerRole.DuctInsulation,
                 DuctInsulationDeduplicator.ClassifyCategory(null, "Стены", "Duct Insulation", "Duct"));
             Assert.Equal(
-                DuctLayerRole.None,
-                DuctInsulationDeduplicator.ClassifyCategory(null, "", "Стены", "Трубы"));
+                DuctLayerRole.DuctHost,
+                DuctInsulationDeduplicator.ClassifyCategory(null, "", "Стены", "Трубы", "Duct"));
             Assert.Equal(
                 DuctLayerRole.None,
-                DuctInsulationDeduplicator.ClassifyCategory((string[])null));
+                DuctInsulationDeduplicator.ClassifyCategory(null, "", "Стены", "Трубы"));
         }
 
         [Fact]

@@ -9,7 +9,7 @@ namespace ClashManager.Core
 {
     [Plugin("ClashManager.MainPaneAddin", "IBIM", DisplayName = "ClashManager", ToolTip = "ClashManager")]
     [AddInPlugin(AddInLocation.AddIn)]
-    public class MainPaneAddin : AddInPlugin
+    public sealed class MainPaneAddin : AddInPlugin
     {
         public override int Execute(params string[] parameters)
         {

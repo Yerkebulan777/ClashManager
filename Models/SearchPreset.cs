@@ -38,13 +38,12 @@ namespace ClashManager.Models
                 string label = ComparisonLabel(first.SearchConditionComparison.ToString());
                 if (label == "~" && TryUpgradeContainsName(preset.Name, first.ConditionValue, preset.Rows.Count, out var field))
                 {
-                    preset.Name = ShortName(field, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames),
-                        ExtraHint(preset.Rows));
+                    preset.Name = NameFor(field, preset.Rows, TakenNames(presets, reservedNames));
                     continue;
                 }
                 string marker = " · ";
                 int separator = preset.Name.IndexOf(marker, StringComparison.Ordinal);
-                if (separator < 0 && preset.Name.Length > MaxNameLength)
+                if (separator < 0 && IsLongLegacyName(preset.Name, first.ConditionValue))
                 {
                     string oldLabel = label == "±1 д." ? "в пределах дня от" :
                         label == "±1 нед." ? "в пределах недели от" : label;
@@ -56,10 +55,16 @@ namespace ClashManager.Models
                 string stem = property + marker + Clip(first.ConditionValue, 16);
                 if (preset.Rows.Count > 1) stem += $" +{preset.Rows.Count - 1}";
                 if (preset.Name != stem && !preset.Name.StartsWith(stem + " (", StringComparison.Ordinal)) continue;
-                preset.Name = ShortName(property, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames),
-                    ExtraHint(preset.Rows));
+                preset.Name = NameFor(property, preset.Rows, TakenNames(presets, reservedNames));
             }
             return presets;
+        }
+
+        // Old names over 30 characters clipped the value at 16. A new "property = value" name keeps it whole, so up to the
+        // new limit only a longer value tells them apart; with a shorter one both formats read the same.
+        internal static bool IsLongLegacyName(string name, string value)
+        {
+            return name.Length > 30 && (name.Length > MaxNameLength || value?.Trim().Length > 16);
         }
 
         // Preset names plus document set names: an upgraded legacy name must not collide with either.
@@ -121,10 +126,7 @@ namespace ClashManager.Models
                 return existing;
             }
 
-            IEnumerable<string> names = presets.Select(p => p.Name);
-            if (reservedNames != null) names = names.Concat(reservedNames);
-            string name = ShortName(property, ComparisonLabel(rows[0].SearchConditionComparison.ToString()),
-                rows[0].ConditionValue, rows.Count, names, ExtraHint(rows));
+            string name = NameFor(property, rows, TakenNames(presets, reservedNames));
             var saved = new SearchPreset { Name = name, Rows = rows, CultureName = CultureInfo.CurrentCulture.Name };
             presets.Add(saved);
             XmlHelper.SaveToFile(presets, FilePath);
@@ -165,7 +167,7 @@ namespace ClashManager.Models
             }
         }
 
-        private const int MaxNameLength = 30;
+        private const int MaxNameLength = 100;
 
         private static string Clip(string text, int limit)
         {
@@ -177,16 +179,15 @@ namespace ClashManager.Models
             return text.Substring(0, length) + "…";
         }
 
-        // Second row feeds the "+hint" name mark, so presets sharing the first row stay distinguishable.
-        internal static string ExtraHint(List<ConditionModel> rows)
+        private static string NameFor(string property, List<ConditionModel> rows, IEnumerable<string> taken)
         {
-            return rows == null || rows.Count < 2
-                ? null : HintMark(rows[1].SearchConditionComparison.ToString(), rows[1].ConditionValue);
+            return ShortName(property, ComparisonLabel(rows[0].SearchConditionComparison.ToString()), rows[0].ConditionValue, taken,
+                rows.Skip(1).Select(r => (r.OrWithPrevious, ConditionMark(r.SearchConditionComparison.ToString(), r.ConditionValue))));
         }
 
         // Pure string logic so unit tests never load the Navisworks API.
         // A one-sign comparison is glued on briefly ("~Задание" for a contains filter), "=" and multi-word labels stay unmarked.
-        internal static string HintMark(string comparison, string value)
+        internal static string ConditionMark(string comparison, string value)
         {
             value = value?.Trim();
             if (string.IsNullOrEmpty(value)) return null;
@@ -194,38 +195,40 @@ namespace ClashManager.Models
             return label.Length == 1 && label != "=" ? label + value : value;
         }
 
-        // `extraCondition` replaces the bare "+N" row count with the second condition's value (clipped);
-        // the count mark remains the fallback when the hint is missing or empty.
-        internal static string ShortName(string property, string comparison, string value, int count, IEnumerable<string> names,
-            string extraCondition = null)
+        // All row values joined by "и"/"или" (the last ones counted as "+N" when too long): "Оборудование или Обобщенные модели и ~Задание".
+        internal static string ShortName(string property, string comparison, string value, IEnumerable<string> names,
+            IEnumerable<(bool Or, string Mark)> rest = null)
         {
             var taken = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
-            string extra = count > 1 ? (string.IsNullOrWhiteSpace(extraCondition)
-                ? $" +{count - 1}" : " +" + Clip(extraCondition, 8)) : "";
             // A category value ("Оборудование") names the preset by itself, so the property word is dropped;
             // any comparison other than "=" keeps its sign ("≠ Оборудование").
             string trimmedProperty = property?.Trim();
             bool category = trimmedProperty == "Категория" || trimmedProperty == "Category";
+            string head = category
+                ? (comparison == "=" ? "" : comparison + " ") + value.Trim()
+                : $"{trimmedProperty} {comparison} {value.Trim()}";
+            var parts = new List<string> { head };
+            if (rest != null)
+                parts.AddRange(rest.Where(r => r.Mark != null).Select(r => (r.Or ? " или " : " и ") + r.Mark));
             for (int n = 1; ; n++)
             {
-                string suffix = n == 1 ? extra : $"{extra} ({n})";
-                string name;
-                if (category)
-                {
-                    string head = comparison == "=" ? "" : comparison + " ";
-                    int available = MaxNameLength - suffix.Length - head.Length;
-                    name = $"{head}{Clip(value, available)}{suffix}";
-                }
-                else
-                {
-                    int available = MaxNameLength - comparison.Length - suffix.Length - 2;
-                    int propertyLimit = Math.Min(12, Math.Max(available / 2, available - value.Trim().Length));
-                    string left = Clip(property, propertyLimit);
-                    string right = Clip(value, Math.Min(16, available - left.Length));
-                    name = $"{left} {comparison} {right}{suffix}";
-                }
+                string suffix = n == 1 ? "" : $" ({n})";
+                string name = FitName(parts, MaxNameLength - suffix.Length) + suffix;
                 if (!taken.Contains(name)) return name;
             }
+        }
+
+        // `parts` is the first condition followed by each next one with its "и"/"или"; the result is at most `limit` long.
+        // When they do not fit, whole conditions are kept and "+N" counts the rest.
+        private static string FitName(IReadOnlyList<string> parts, int limit)
+        {
+            string all = string.Concat(parts);
+            if (all.Length <= limit || parts.Count == 1) return Clip(all, limit);
+
+            int kept = parts.Count - 1;
+            while (kept > 1 && string.Concat(parts.Take(kept)).Length + $" +{parts.Count - kept}".Length > limit) kept--;
+            string tail = $" +{parts.Count - kept}";
+            return Clip(string.Concat(parts.Take(kept)), limit - tail.Length) + tail;
         }
 
         internal static IEnumerable<(TPreset Preset, T Row, bool StartGroup)> Combine<TPreset, T>(

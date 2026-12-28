@@ -13,6 +13,10 @@
         <local:DisciplineNameConverter x:Key="DisciplineNameConverter" />
         <local:PropertyLabelConverter x:Key="PropertyLabelConverter" />
         <local:PropertyViewConverter x:Key="PropertyViewConverter" />
+        <!-- Without it a ComboBox builds every row on first open: seconds for a few hundred items. -->
+        <ItemsPanelTemplate x:Key="VirtualizedItemsPanel">
+            <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
         <!-- ReSharper disable once Xaml.RedundantResource -->
         <GroupStyle x:Key="ModelGroupStyle">
             <GroupStyle.ContainerStyle>
@@ -314,7 +318,7 @@
                                     ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений." />
                             <Button DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,6" Click="Isolate_Click"
                                     Style="{StaticResource RequiresConditionsButtonStyle}"
-                                    ToolTip="Показать только найденные элементы, скрыв всё остальное. Заготовка не сохраняется. Вернуть вид — «Показать всё» на ленте Navisworks." />
+                                    ToolTip="Показать только найденные элементы, скрыв всё остальное. Заготовка не сохраняется, ручное скрытие сбрасывается. Вернуть вид — «Показать всё» на ленте Navisworks." />
                             <WrapPanel>
                                 <Button Content="+ Условие" Style="{StaticResource RequiresPropertiesButtonStyle}" Click="AddCondition_Click" />
                                 <Button Content="Из XML…" ToolTip="Добавить условия из XML-файла Navisworks"
@@ -379,6 +383,7 @@
                                                   IsEditable="True" IsTextSearchEnabled="False" StaysOpenOnEdit="True"
                                                   TextSearch.TextPath="DisplayName"
                                                   IsSynchronizedWithCurrentItem="False"
+                                                  ItemsPanel="{StaticResource VirtualizedItemsPanel}"
                                                   ToolTip="Введите часть имени и выберите свойство из списка"
                                                   TextBoxBase.TextChanged="SearchPropertyTextChanged"
                                                   LostKeyboardFocus="SearchPropertyLostFocus"
@@ -411,7 +416,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Значение" Width="*" MinWidth="100">
+                            <DataGridTemplateColumn x:Name="ValueColumn" Header="Значение" Width="*" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <ComboBox AutomationProperties.Name="Значение"
@@ -419,6 +424,7 @@
                                                   IsEditable="True"
                                                   IsTextSearchEnabled="False"
                                                   StaysOpenOnEdit="True"
+                                                  ItemsPanel="{StaticResource VirtualizedItemsPanel}"
                                                   Text="{Binding ConditionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   TextBoxBase.TextChanged="SearchValueTextChanged"
                                                   DropDownOpened="SearchValueDropDownOpened" />

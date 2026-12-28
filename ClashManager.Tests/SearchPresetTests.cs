@@ -21,7 +21,7 @@ namespace ClashManager.Tests
         [InlineData("DateTimeWithinWeek", "±1 нед.")]
         public void NameIncludesComparison(string comparison, string label)
         {
-            var name = SearchPreset.ShortName("Тип", SearchPreset.ComparisonLabel(comparison), "А", 1, new string[0]);
+            var name = SearchPreset.ShortName("Тип", SearchPreset.ComparisonLabel(comparison), "А", new string[0]);
             Assert.Equal($"Тип {label} А", name);
         }
 
@@ -36,75 +36,91 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void LongNamesReserveSpaceForOperatorCountAndDuplicateNumber()
+        public void TooLongNameKeepsWholeConditionsAndCountsTheRest()
         {
+            string b = new string('б', 40), c = new string('в', 40), d = new string('г', 40);
+            Assert.Equal($"Тип = А и {b} или {c} +1",
+                SearchPreset.ShortName("Тип", "=", "А", new string[0], new[] { (false, b), (true, c), (false, d) }));
+
+            // Even the first condition does not fit: it is cut and the others are still counted.
+            string name = SearchPreset.ShortName("Тип", "=", new string('а', 120), new string[0], new[] { (false, b) });
+            Assert.Equal(100, name.Length);
+            Assert.EndsWith("… +1", name);
+        }
+
+        [Fact]
+        public void LongNamesReserveSpaceForDuplicateNumber()
+        {
+            var rest = Enumerable.Repeat((false, "Воздуховод круглый"), 13);
             var taken = new List<string>();
             for (int i = 0; i < 12; i++)
             {
-                string name = SearchPreset.ShortName("Наименование семейства", "~", "Воздуховод прямоугольный", 14, taken);
-                Assert.True(name.Length <= 30);
-                Assert.Contains(" ~ ", name);
+                string name = SearchPreset.ShortName("Наименование семейства", "~", "Воздуховод прямоугольный", taken, rest);
+                Assert.True(name.Length <= 100);
+                Assert.StartsWith("Наименование семейства ~ ", name);
                 Assert.DoesNotContain(name, taken);
                 taken.Add(name);
             }
-            Assert.EndsWith(" +13 (12)", taken.Last());
+            Assert.EndsWith(" (12)", taken.Last());
         }
 
         [Fact]
-        public void ShortNameUsesFirstConditionAndCountsRemainingRows()
+        public void NameListsEveryValueWithItsAndOr()
         {
-            // No second condition: the bare row count remains the fallback mark.
-            Assert.Equal("Семейство = Труба +2", SearchPreset.ShortName("Семейство", "=", " Труба ", 3, new string[0]));
-            Assert.Equal("Тип = 123456789012345…", SearchPreset.ShortName("Тип", "=", "12345678901234567", 1, new string[0]));
+            Assert.Equal("Оборудование или Обобщенные модели и ~Задание",
+                SearchPreset.ShortName("Категория", "=", "Оборудование", new string[0],
+                    new[] { (true, "Обобщенные модели"), (false, SearchPreset.ConditionMark("DisplayStringContains", "Задание")) }));
+            Assert.Equal("Семейство = Труба и Отвод",
+                SearchPreset.ShortName("Семейство", "=", " Труба ", new string[0], new[] { (false, "Отвод") }));
+            // A row without a value adds nothing.
+            Assert.Equal("Тип = А",
+                SearchPreset.ShortName("Тип", "=", "А", new string[0], new[] { (false, (string)null) }));
         }
 
         [Fact]
-        public void ShortNameNamesSecondConditionToKeepPresetsDistinct()
+        public void CategoryNameDropsThePropertyWord()
         {
-            // Category values speak for themselves: no "Категория =" prefix.
-            Assert.Equal("Оборудование +ПРС",
-                SearchPreset.ShortName("Категория", "=", "Оборудование", 3, new string[0], "ПРС"));
             // Any comparison but "=" keeps its sign.
-            Assert.Equal("≠ Оборудование +ПРС",
-                SearchPreset.ShortName("Категория", "≠", "Оборудование", 3, new string[0], "ПРС"));
-            Assert.Equal("~ Задание", SearchPreset.ShortName("Категория", "~", "Задание", 1, new string[0]));
-            // Without the property word the value gets the full name budget.
-            Assert.Equal("12345678901234567890123456… +2",
-                SearchPreset.ShortName("Категория", "=", "123456789012345678901234567890", 3, new string[0]));
-            Assert.Equal("Тип = А +Система…",
-                SearchPreset.ShortName("Тип", "=", "А", 3, new string[0], "Система отопления"));
-            Assert.Equal("Тип = А +ПРС (2)",
-                SearchPreset.ShortName("Тип", "=", "А", 3, new[] { "Тип = А +ПРС" }, "ПРС"));
-            // An empty second value falls back to the row count.
-            Assert.Equal("Тип = А +2", SearchPreset.ShortName("Тип", "=", "А", 3, new string[0], "  "));
+            Assert.Equal("≠ Оборудование или ПРС",
+                SearchPreset.ShortName("Категория", "≠", "Оборудование", new string[0], new[] { (true, "ПРС") }));
+            Assert.Equal("~ Задание", SearchPreset.ShortName("Категория", "~", "Задание", new string[0]));
+            Assert.Equal(new string('а', 99) + "…",
+                SearchPreset.ShortName("Категория", "=", new string('а', 120), new string[0]));
         }
 
         [Fact]
-        public void ExtraHintMarksSecondConditionsComparison()
+        public void ConditionMarkShowsOneSignComparisons()
         {
             // A contains filter is marked briefly; surrounding spaces are trimmed.
-            Assert.Equal("~Задание", SearchPreset.HintMark("DisplayStringContains", " Задание "));
-            Assert.Equal("Оборудование +~Задание",
-                SearchPreset.ShortName("Категория", "=", "Оборудование", 3, new string[0],
-                    SearchPreset.HintMark("DisplayStringContains", "Задание")));
+            Assert.Equal("~Задание", SearchPreset.ConditionMark("DisplayStringContains", " Задание "));
             // Equal and multi-word comparisons leave the bare value.
-            Assert.Equal("ПРС", SearchPreset.HintMark("Equal", "ПРС"));
-            Assert.Equal("А*", SearchPreset.HintMark("DisplayStringWildcard", "А*"));
-            Assert.Null(SearchPreset.HintMark("Equal", "  "));
+            Assert.Equal("ПРС", SearchPreset.ConditionMark("Equal", "ПРС"));
+            Assert.Equal("А*", SearchPreset.ConditionMark("DisplayStringWildcard", "А*"));
+            Assert.Null(SearchPreset.ConditionMark("Equal", "  "));
         }
 
         [Fact]
         public void ShortNameKeepsValidXmlWhenCuttingASurrogatePair()
         {
-            var name = SearchPreset.ShortName("Тип", "=", "12345678901234\U0001F527AB", 1, new string[0]);
-            Assert.Equal("Тип = 12345678901234…", name);
+            string start = new string('x', 92);
+            var name = SearchPreset.ShortName("Тип", "=", start + "\U0001F527AB", new string[0]);
+            Assert.Equal($"Тип = {start}…", name);
+        }
+
+        [Theory]
+        [InlineData("Наименование семейства = Воздуховод пря…", "Воздуховод прямоугольный", true)]
+        [InlineData("Наименование семейства = Отвод", "Отвод", false)]
+        [InlineData("Тип = а", "а", false)]
+        public void LongLegacyNamesAreToldApartFromNewOnes(string name, string value, bool legacy)
+        {
+            Assert.Equal(legacy, SearchPreset.IsLongLegacyName(name, value));
         }
 
         [Fact]
         public void ShortNameDistinguishesPresetsWithSamePrefix()
         {
             var taken = new[] { "Тип = А", "Тип = А (2)" };
-            Assert.Equal("Тип = а (3)", SearchPreset.ShortName("Тип", "=", "а", 1, taken));
+            Assert.Equal("Тип = а (3)", SearchPreset.ShortName("Тип", "=", "а", taken));
         }
 
         [Fact]

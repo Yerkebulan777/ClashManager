@@ -24,7 +24,7 @@ using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashManager.View
 {
-    public partial class MainUserControl : INotifyPropertyChanged
+    public sealed partial class MainUserControl : INotifyPropertyChanged
     {
         private Document activeDocument { get; set; }
         private DocumentClashTests activeClashTests;
@@ -38,10 +38,15 @@ namespace ClashManager.View
         // Distinct model values per property; dropped whenever the model set changes.
         private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private bool updatingSuggestions;
+        private ComboBox everyValueBox;
         // At most one value scan runs; the boxes that asked for its property are filled when it finishes.
         private NavisSearchHelper.ValueScanSession valueScan;
         private string valueScanKey;
         private readonly HashSet<ComboBox> valueScanWaiters = new HashSet<ComboBox>();
+        private List<string> valueScanPartial;
+        // A value box that asked for suggestions before its property was loaded.
+        private ComboBox valueBoxAwaitingProperties;
+        private readonly System.Diagnostics.Stopwatch sinceValuesPublished = new System.Diagnostics.Stopwatch();
         private bool conditionsLoaded;
         private Document modelListDocument;
         private NavisSearchHelper.PropertyScanSession propertyScanSession;
@@ -654,6 +659,13 @@ namespace ClashManager.View
                 PropertyDataCollection = propertyScanSession.BuildResult();
                 CancelSearchPropertiesLoad();
                 searchPropertiesDirty = false;
+
+                ComboBox awaiting = valueBoxAwaitingProperties;
+                valueBoxAwaitingProperties = null;
+                if (awaiting?.IsKeyboardFocusWithin == true)
+                {
+                    ShowValueSuggestions(awaiting, true);
+                }
             }
             catch (Exception ex)
             {
@@ -663,27 +675,51 @@ namespace ClashManager.View
         }
 
 
-        private void CompleteSearchPropertiesSync()
+        // A property the model lacks would otherwise be searched for through the whole model on the UI thread.
+        private const int MaxSyncPropertyScanMs = 2000;
+
+
+        // Properties for a search over `Conditions`, or null (with the status set) while they are still loading. An
+        // unfinished load is scanned only until their properties turn up; the caller restarts it for the rest.
+        private Dictionary<string, DataProperty> TryGetSearchProperties()
         {
             EnsureConditionsLoaded();
             if (!searchPropertiesDirty)
             {
-                return;
+                return propertiesByName;
             }
 
-            searchPropertiesLoadVersion++;
-            IsLoadingSearchProperties = false;
-            NavisSearchHelper.PropertyScanSession session = propertyScanSession
-                ?? NavisSearchHelper.CreatePropertyScan(activeDocument);
-            propertyScanSession = null;
-
-            using (session)
+            if (propertyScanSession == null)
             {
-                session.Step(0);
-                PropertyDataCollection = session.BuildResult();
+                propertyScanSession = NavisSearchHelper.CreatePropertyScan(activeDocument);
             }
 
+            try
+            {
+                List<string> required = Conditions.Select(row => row.SelectedDataPropertyName).ToList();
+                if (!propertyScanSession.Step(MaxSyncPropertyScanMs, required))
+                {
+                    if (NavisSearchHelper.HasProperties(propertyScanSession.Found, required))
+                    {
+                        return propertyScanSession.Found;
+                    }
+
+                    LogManager.Info(nameof(MainUserControl), "Search postponed: condition properties are still loading.");
+                    SearchStatus.Text = "Свойства модели ещё загружаются. Повторите через несколько секунд.";
+                    return null;
+                }
+
+                PropertyDataCollection = propertyScanSession.BuildResult();
+            }
+            catch
+            {
+                CancelSearchPropertiesLoad();
+                throw;
+            }
+
+            CancelSearchPropertiesLoad();
             searchPropertiesDirty = false;
+            return propertiesByName;
         }
 
         #endregion
@@ -1314,7 +1350,7 @@ namespace ClashManager.View
         }
 
 
-        // The cached values, or null while they are being scanned (the box is filled when the scan finishes).
+        // The cached values; while they are being scanned, the part published so far or null.
         private List<string> GetValueSuggestions(ComboBox waiter, ConditionModel condition)
         {
             string propertyName = condition.SelectedDataPropertyName;
@@ -1324,23 +1360,25 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            List<ConditionModel> filters = NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
+            List<ConditionModel> filters = GetBoxFilters(waiter, condition);
             string key = GetSuggestionKey(condition, filters);
             if (valueSuggestionCache.TryGetValue(key, out List<string> values))
             {
+                if (valueScan == null) ShowValueColumnState(values);
                 return values;
             }
 
             if (valueScan != null && valueScanKey == key)
             {
                 valueScanWaiters.Add(waiter);
-                return null;
+                return valueScanPartial;
             }
 
             // The property scan may not have reached the property yet: nothing to cache then.
             propertiesByName.TryGetValue(propertyName, out DataProperty property);
             if (!NavisSearchHelper.SupportsSuggestions(property))
             {
+                if (property == null && searchPropertiesDirty) valueBoxAwaitingProperties = waiter;
                 return new List<string>();
             }
 
@@ -1358,6 +1396,8 @@ namespace ClashManager.View
 
             valueScanKey = key;
             valueScanWaiters.Add(waiter);
+            sinceValuesPublished.Restart();
+            ValueColumn.Header = "Подбираю…";
             NavisSearchHelper.ValueScanSession session = valueScan;
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ContinueValueScan(session)));
             return null;
@@ -1381,6 +1421,13 @@ namespace ClashManager.View
             {
                 if (!session.Step(35))
                 {
+                    if (NavisSearchHelper.ShouldPublishPartial(session.Count, valueScanPartial?.Count ?? 0, sinceValuesPublished.ElapsedMilliseconds))
+                    {
+                        valueScanPartial = session.Snapshot();
+                        sinceValuesPublished.Restart();
+                        ShowScannedValues(valueScanWaiters.ToList(), valueScanKey, valueScanPartial, false);
+                    }
+
                     Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ContinueValueScan(session)));
                     return;
                 }
@@ -1392,16 +1439,11 @@ namespace ClashManager.View
                     valueSuggestionCache.Clear();
                 }
 
-                valueSuggestionCache[key] = session.BuildResult();
+                List<string> values = session.BuildResult();
+                valueSuggestionCache[key] = values;
                 CancelValueScan();
-                foreach (ComboBox waiter in waiters)
-                {
-                    // ShowValueSuggestions works out the waiter's own key: a row edited meanwhile gets its own list.
-                    if (waiter.IsLoaded)
-                    {
-                        ShowValueSuggestions(waiter, waiter.IsKeyboardFocusWithin);
-                    }
-                }
+                ShowValueColumnState(values);
+                ShowScannedValues(waiters, key, values, true);
             }
             catch (Exception ex)
             {
@@ -1411,12 +1453,50 @@ namespace ClashManager.View
         }
 
 
+        // Fills the boxes waiting for `key` from a running (`finished` false) or completed scan.
+        private void ShowScannedValues(List<ComboBox> waiters, string key, List<string> values, bool finished)
+        {
+            foreach (ComboBox waiter in waiters)
+            {
+                if (!waiter.IsLoaded || !(waiter.DataContext is ConditionModel condition))
+                {
+                    continue;
+                }
+
+                if (GetSuggestionKey(condition, GetBoxFilters(waiter, condition)) != key)
+                {
+                    // The row changed mid-scan. Only the box in use may start the next scan: two would keep cancelling each other.
+                    if (finished && waiter.IsKeyboardFocusWithin) ShowValueSuggestions(waiter, true);
+                }
+                else if (waiter.ItemsSource is ObservableCollection<string> shown && shown.Count > 0)
+                {
+                    // Filtered by the query in Tag: after picking with the arrows the box text is the picked value.
+                    UpdateSuggestions(waiter, text => NavisSearchHelper.MergeSuggestions(shown,
+                        NavisSearchHelper.FilterSuggestions(values, waiter.Tag as string, GetShownLimit(waiter))), false);
+                }
+                else
+                {
+                    ShowValueSuggestions(waiter, waiter.IsKeyboardFocusWithin);
+                }
+            }
+        }
+
+
+        private void ShowValueColumnState(List<string> values)
+        {
+            // The scan stops at the cap, so a value the user knows may be missing.
+            ValueColumn.Header = values.Count >= MaxValueSuggestions ? "Значение (не все)" : "Значение";
+        }
+
+
         private void CancelValueScan()
         {
             valueScan?.Dispose();
             valueScan = null;
             valueScanKey = null;
+            valueScanPartial = null;
             valueScanWaiters.Clear();
+            ValueColumn.Header = "Значение";
         }
 
 
@@ -1434,9 +1514,24 @@ namespace ClashManager.View
 
             UpdateSuggestions(comboBox, text =>
             {
-                comboBox.ItemsSource = all == null ? null : NavisSearchHelper.FilterSuggestions(all, text, MaxShownSuggestions);
+                string query = comboBox == everyValueBox ? string.Empty : text;
+                comboBox.Tag = query;
+                comboBox.ItemsSource = all == null ? null
+                    : new ObservableCollection<string>(NavisSearchHelper.FilterSuggestions(all, query, GetShownLimit(comboBox)));
             }, openDropDown);
         }
+
+
+        // The arrow offers every value of the property; typing narrows it by the text and the other rows.
+        private List<ConditionModel> GetBoxFilters(ComboBox box, ConditionModel condition)
+        {
+            return box == everyValueBox
+                ? new List<ConditionModel>()
+                : NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
+        }
+
+
+        private int GetShownLimit(ComboBox box) => box == everyValueBox ? MaxValueSuggestions : MaxShownSuggestions;
 
 
         private void SearchValueTextChanged(object sender, TextChangedEventArgs args)
@@ -1450,14 +1545,17 @@ namespace ClashManager.View
                 return;
             }
 
+            if (comboBox == everyValueBox) everyValueBox = null;
             ShowValueSuggestions(comboBox, true);
         }
 
 
         private void SearchValueDropDownOpened(object sender, EventArgs args)
         {
+            // Opened by the user (arrow, F4), not by the typing above.
             if (!updatingSuggestions && sender is ComboBox comboBox)
             {
+                everyValueBox = comboBox;
                 ShowValueSuggestions(comboBox, false);
             }
         }
@@ -1472,18 +1570,9 @@ namespace ClashManager.View
 
         private void Search_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument == null || Conditions.Count == 0 || !operations.TryEnter(PaneOperation.Searching))
+            RunOverConditions("Search", "Поиск и сохранение заготовки", properties =>
             {
-                LogManager.Warn(nameof(MainUserControl),
-                    $"Search ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, active={operations.Active}.");
-                return;
-            }
-
-            try
-            {
-                SearchStatus.ClearValue(TextBlock.TextProperty);
-                CompleteSearchPropertiesSync();
-                var (saved, presets, presetExisted, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, propertiesByName);
+                var (saved, presets, presetExisted, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, properties);
                 string status = presetExisted ? "Заготовка уже сохранена" : "Заготовка сохранена";
                 PresetList.ItemsSource = presets;
                 // The editor already contains the saved rows. Keep its bindings and suggestion state.
@@ -1497,50 +1586,47 @@ namespace ClashManager.View
                     PresetList.SelectionChanged += PresetChanged;
                 }
                 SearchStatus.Text = $"Найдено: {matchCount}. {status}.";
-            }
-            catch (CanceledOperationException)
-            {
-                LogManager.Info(nameof(MainUserControl), "Search by properties was canceled by the user.");
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError("Поиск и сохранение заготовки", ex);
-            }
-            finally
-            {
-                operations.Exit();
-            }
+            });
         }
 
         private void Isolate_Click(object sender, RoutedEventArgs args)
         {
+            RunOverConditions("Isolate", "Изолирование найденного", properties =>
+            {
+                int matchCount = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, properties);
+                SearchStatus.Text = matchCount == 0
+                    ? "Ничего не найдено — вид не изменён."
+                    : $"Изолировано: {matchCount}. Остальные элементы скрыты.";
+            });
+        }
+
+        private void RunOverConditions(string logName, string errorCaption, Action<Dictionary<string, DataProperty>> command)
+        {
             if (activeDocument == null || Conditions.Count == 0 || !operations.TryEnter(PaneOperation.Searching))
             {
                 LogManager.Warn(nameof(MainUserControl),
-                    $"Isolate ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, active={operations.Active}.");
+                    $"{logName} ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, active={operations.Active}.");
                 return;
             }
 
             try
             {
                 SearchStatus.ClearValue(TextBlock.TextProperty);
-                CompleteSearchPropertiesSync();
-                int matchCount = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, propertiesByName);
-                SearchStatus.Text = matchCount == 0
-                    ? "Ничего не найдено — вид не изменён."
-                    : $"Изолировано: {matchCount}. Остальные элементы скрыты.";
+                var properties = TryGetSearchProperties();
+                if (properties != null) command(properties);
             }
             catch (CanceledOperationException)
             {
-                LogManager.Info(nameof(MainUserControl), "Isolate by properties was canceled by the user.");
+                LogManager.Info(nameof(MainUserControl), $"{logName} by properties was canceled by the user.");
             }
             catch (Exception ex)
             {
-                ShowCommandError("Изолирование найденного", ex);
+                ShowCommandError(errorCaption, ex);
             }
             finally
             {
                 operations.Exit();
+                StartSearchPropertiesLoad();
             }
         }
 

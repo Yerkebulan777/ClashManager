@@ -15,7 +15,7 @@ namespace ClashManager.View
             {
                 case SearchConditionComparison.Equal: return "Равно";
                 case SearchConditionComparison.NotEqual: return "Не равно";
-                case SearchConditionComparison.DisplayStringContains: return "Содержит (~)";
+                case SearchConditionComparison.DisplayStringContains: return "Содержит";
                 case SearchConditionComparison.DisplayStringWildcard: return "По маске";
                 default: return SearchPreset.ComparisonLabel(comparison.ToString());
             }

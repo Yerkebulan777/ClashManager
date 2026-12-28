@@ -607,7 +607,7 @@ namespace ClashManager.Helpers
             ClashSyncPlanner<ClashTest, PlannedTestSpec> planner = new ClashSyncPlanner<ClashTest, PlannedTestSpec>(
                 existingTests,
                 test => test.DisplayName,
-                test => CountClashResults(test) > 0,
+                test => EnumerateClashResults(test).Any(),
                 test => test.Status == ClashTestStatus.Complete,
                 (test, spec) => MatchesPlannedSettings(test, baseTemplate, spec));
             return planner.Plan(groups, skipComplete);

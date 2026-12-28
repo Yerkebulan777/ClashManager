@@ -263,8 +263,10 @@ namespace ClashManager.Helpers
                 }
 
                 ClashResult result = results[i];
-                ModelItem item1 = !ClashGroupingKeyReader.IsDisposed(result.Item1) ? result.Item1 : result.CompositeItem1;
-                ModelItem item2 = !ClashGroupingKeyReader.IsDisposed(result.Item2) ? result.Item2 : result.CompositeItem2;
+                ModelItem item1 = result.Item1;
+                if (ClashGroupingKeyReader.IsDisposed(item1)) item1 = result.CompositeItem1;
+                ModelItem item2 = result.Item2;
+                if (ClashGroupingKeyReader.IsDisposed(item2)) item2 = result.CompositeItem2;
 
                 pairs.Add(new ClashPairSnapshot
                 {
@@ -333,9 +335,13 @@ namespace ClashManager.Helpers
                     elementKey = "node:" + ordinal;
                 }
 
-                DuctLayerRole role = ClassifyElement(element);
-                string systemName = role != DuctLayerRole.None ? FindFirstDisplayProperty(element, SystemNameProperties) : null;
-                string systemAbbreviation = role != DuctLayerRole.None ? FindFirstDisplayProperty(element, SystemAbbreviationProperties) : null;
+                // Every PropertyCategories read goes to Navisworks, so one serves the role and both system names.
+                PropertyCategory category = ClashGroupingKeyReader.IsDisposed(element)
+                    ? null
+                    : element.PropertyCategories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName);
+                DuctLayerRole role = ClassifyElement(element, category);
+                string systemName = role != DuctLayerRole.None ? FindFirstDisplayProperty(category, SystemNameProperties) : null;
+                string systemAbbreviation = role != DuctLayerRole.None ? FindFirstDisplayProperty(category, SystemAbbreviationProperties) : null;
                 Bounds3D bounds = Bounds3D.Unknown;
                 if (role != DuctLayerRole.None)
                 {
@@ -358,14 +364,13 @@ namespace ClashManager.Helpers
             }
         }
 
-        private static DuctLayerRole ClassifyElement(ModelItem element)
+        private static DuctLayerRole ClassifyElement(ModelItem element, PropertyCategory category)
         {
             if (ClashGroupingKeyReader.IsDisposed(element))
             {
                 return DuctLayerRole.None;
             }
 
-            PropertyCategory category = element.PropertyCategories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName);
             DataProperty categoryProp = category?.Properties.FindPropertyByName(RevitCategoryProperty);
 
             string displayStr = null;
@@ -402,11 +407,8 @@ namespace ClashManager.Helpers
                 element.ClassName);
         }
 
-        private static string FindFirstDisplayProperty(ModelItem element, string[] displayNames)
+        private static string FindFirstDisplayProperty(PropertyCategory category, string[] displayNames)
         {
-            PropertyCategory category = !ClashGroupingKeyReader.IsDisposed(element)
-                ? element.PropertyCategories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName)
-                : null;
             if (category == null)
             {
                 return null;

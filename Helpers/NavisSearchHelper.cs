@@ -92,13 +92,29 @@ namespace ClashManager.Helpers
                 }
             }
 
-            public bool Step(int timeBudgetMs)
+            // Supported properties collected so far: all of them only after Step returns true.
+            public Dictionary<string, DataProperty> Found => properties;
+
+            // With `required`, also stops once those properties are collected; the next call resumes the scan.
+            public bool Step(int timeBudgetMs, IReadOnlyCollection<string> required = null)
             {
                 Stopwatch stopwatch = timeBudgetMs > 0 ? Stopwatch.StartNew() : null;
                 int itemsChecked = 0;
+                int checkedCount = -1;
 
                 while (activeFrame != null || pendingContainers.Count > 0)
                 {
+                    // The answer changes only when a property is added: asking for every item would allocate for nothing.
+                    if (required != null && properties.Count != checkedCount)
+                    {
+                        checkedCount = properties.Count;
+                        if (HasProperties(properties, required))
+                        {
+                            LogManager.Info(nameof(NavisSearchHelper), $"Property scan paused: required properties found, properties={properties.Count}.");
+                            break;
+                        }
+                    }
+
                     if (activeFrame == null)
                     {
                         ModelItem container = pendingContainers.Pop();
@@ -247,6 +263,13 @@ namespace ClashManager.Helpers
         }
 
 
+        // An empty name is a row with no property picked: the search rejects it, so it must not keep the scan going.
+        internal static bool HasProperties<T>(IReadOnlyDictionary<string, T> found, IEnumerable<string> names)
+        {
+            return names.All(name => string.IsNullOrEmpty(name) || found.ContainsKey(name));
+        }
+
+
         // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
         // The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
         public static (SearchPreset Saved, List<SearchPreset> Presets, bool PresetExisted, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
@@ -271,12 +294,13 @@ namespace ClashManager.Helpers
                     var presets = SearchPreset.Load(reserved);
                     int previousCount = presets.Count;
                     var saved = SearchPreset.Save(presets, firstProperty, rows, reserved);
+                    long presetMs = findTime.ElapsedMilliseconds - findMs;
                     if (results.Count > 0)
                     {
                         ApplySearchResults(document, saved.Name, results, legacyName);
                     }
                     LogManager.Info(nameof(NavisSearchHelper),
-                        $"Property search: preset='{saved.Name}', rows={rows.Count}, matches={results.Count}, findMs={findMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
+                        $"Property search: preset='{saved.Name}', rows={rows.Count}, matches={results.Count}, findMs={findMs}, presetMs={presetMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
                     return (saved, presets, presets.Count == previousCount, results.Count);
                 }
             }
@@ -455,21 +479,32 @@ namespace ClashManager.Helpers
 
 
         // The other filled rows of `target`'s AND group: a row with OrWithPrevious starts a new group, rows of other groups are alternatives to it.
+        // Rows on the same property do not narrow it: «Категория = Оборудование» would leave nothing else to pick.
         internal static List<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
         {
-            int first = conditions.IndexOf(target);
+            return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName)
+                .Where(row => row.IsValidCondition())
+                .ToList();
+        }
+
+
+        // Generic so tests run without the Navisworks assemblies.
+        internal static IEnumerable<T> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> startsGroup, Func<T, string> property)
+        {
+            int first = rows.IndexOf(target);
             int last = first;
-            while (first > 0 && !conditions[first].OrWithPrevious)
+            while (first > 0 && !startsGroup(rows[first]))
             {
                 first--;
             }
 
-            while (last + 1 < conditions.Count && !conditions[last + 1].OrWithPrevious)
+            while (last + 1 < rows.Count && !startsGroup(rows[last + 1]))
             {
                 last++;
             }
 
-            return conditions.Skip(first).Take(last - first + 1).Where(row => row != target && row.IsValidCondition()).ToList();
+            return rows.Skip(first).Take(last - first + 1)
+                .Where(row => !Equals(row, target) && property(row) != property(target));
         }
 
 
@@ -487,14 +522,11 @@ namespace ClashManager.Helpers
         }
 
 
-        // Isolate: hide everything without a match, reveal the matches together with their hidden ancestors and select
-        // them; undoes all of it on failure. The full-tree walk is unsliced on purpose: Isolate is one explicit action
-        // and native FindAll already crosses the same tree — revisit only if the largest project model feels slow.
+        // Isolate: show everything, hide what is outside the matches and select them. Manual hiding is dropped on
+        // purpose (a failure leaves everything shown): parts hidden earlier inside a match would otherwise stay hidden.
         private static void ApplyIsolation(Document document, ModelItemCollection results)
         {
-            var matches = new HashSet<ModelItem>(results);
-            var hidden = new List<ModelItem>();
-            var reveal = new HashSet<ModelItem>();
+            var roots = new List<ModelItem>();
             for (int i = document.Models.Count - 1; i >= 0; i--)
             {
                 ModelItem root = document.Models[i].RootItem;
@@ -504,17 +536,20 @@ namespace ClashManager.Helpers
                     continue;
                 }
 
-                PlanSubtree(root, matches, hidden, reveal);
+                roots.Add(root);
             }
+
+            List<ModelItem> hidden = PlanIsolation(
+                roots,
+                new HashSet<ModelItem>(results),
+                item => item.Parent,
+                branch => branch.Children.Where(child => child != null && !child.IsDisposed));
 
             List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
             try
             {
                 document.CurrentSelection.CopyFrom(results);
-                if (reveal.Count > 0)
-                {
-                    document.Models.SetHidden(reveal, false);
-                }
+                document.Models.ResetAllHidden();
                 if (hidden.Count > 0)
                 {
                     document.Models.SetHidden(hidden, true);
@@ -527,47 +562,42 @@ namespace ClashManager.Helpers
                 {
                     document.Models.SetHidden(hidden, false);
                 }
-                if (reveal.Count > 0)
-                {
-                    document.Models.SetHidden(reveal, true);
-                }
 
                 throw;
             }
         }
 
 
-        // Hides the top of every match-free subtree the user had not hidden; on match paths, hidden items (the matches
-        // included) go to `reveal` — a hidden parent would keep the matches invisible. Recursion is safe here: real
-        // Navisworks hierarchies are far too shallow to overflow the stack.
-        private static void PlanSubtree(ModelItem item, HashSet<ModelItem> matches, List<ModelItem> hidden, HashSet<ModelItem> reveal)
+        // What to hide: the roots and the neighbours of the paths to the matches. Only those paths are opened: walking
+        // match-free subtrees or a match's own geometry froze Navisworks on a federated model.
+        // `parent` returns null at a root; each node above the matches is climbed once.
+        internal static List<T> PlanIsolation<T>(IEnumerable<T> roots, HashSet<T> matches,
+            Func<T, T> parent, Func<T, IEnumerable<T>> children)
         {
-            if (!ContainsMatch(item, matches))
+            // An ancestor of some match -> whether it is itself a match or lies under one.
+            var ancestors = new Dictionary<T, bool>();
+            var path = new List<T>();
+            foreach (T match in matches)
             {
-                if (!item.IsHidden) hidden.Add(item);
-                return;
+                bool inside = false;
+                path.Clear();
+                for (T node = parent(match); node != null; node = parent(node))
+                {
+                    if (ancestors.TryGetValue(node, out inside)) break;
+                    path.Add(node);
+                }
+
+                for (int i = path.Count - 1; i >= 0; i--)
+                {
+                    inside = inside || matches.Contains(path[i]);
+                    ancestors.Add(path[i], inside);
+                }
             }
 
-            foreach (ModelItem child in item.Children)
-            {
-                if (child == null || child.IsDisposed) continue;
-                PlanSubtree(child, matches, hidden, reveal);
-            }
-
-            if (item.IsHidden) reveal.Add(item);
-        }
-
-
-        // True when the item or any of its descendants matches; stops at the first hit.
-        private static bool ContainsMatch(ModelItem item, HashSet<ModelItem> matches)
-        {
-            if (matches.Contains(item)) return true;
-            foreach (ModelItem child in item.Children)
-            {
-                if (child != null && !child.IsDisposed && ContainsMatch(child, matches)) return true;
-            }
-
-            return false;
+            // Nothing under a match is opened: the match is already shown whole.
+            return roots.Concat(ancestors.Where(node => !node.Value).SelectMany(node => children(node.Key)))
+                .Where(item => !matches.Contains(item) && !ancestors.ContainsKey(item))
+                .ToList();
         }
 
 
@@ -575,18 +605,32 @@ namespace ClashManager.Helpers
         // `legacyName` is the pre-short-name folder title: folders with it are stale duplicates to remove.
         private static void ApplySearchResults(Document document, string name, ModelItemCollection results, string legacyName)
         {
+            var timer = Stopwatch.StartNew();
+            long Lap()
+            {
+                long ms = timer.ElapsedMilliseconds;
+                timer.Restart();
+                return ms;
+            }
+
             using (FolderItem folder = CreateSelectionSet(name, results))
             {
+                long setsMs = Lap();
                 List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
                 List<ModelItem> visibleMatches = results.Where(item => !item.IsHidden).ToList();
+                long stateMs = Lap();
                 try
                 {
                     document.CurrentSelection.CopyFrom(results);
+                    long selectMs = Lap();
                     if (visibleMatches.Count > 0)
                     {
                         document.Models.SetHidden(visibleMatches, true);
                     }
+                    long hideMs = Lap();
                     SaveSearchFolder(document, folder, legacyName);
+                    LogManager.Info(nameof(NavisSearchHelper),
+                        $"Apply search: matches={results.Count}, hidden={visibleMatches.Count}, sets={folder.Children.Count}, setsMs={setsMs}, stateMs={stateMs}, selectMs={selectMs}, hideMs={hideMs}, folderMs={Lap()}.");
                 }
                 catch
                 {
@@ -756,13 +800,18 @@ namespace ClashManager.Helpers
                 return true;
             }
 
+            // Distinct values collected so far.
+            public int Count => values.Count;
+
+            public List<string> Snapshot() => values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
+
             public List<string> BuildResult()
             {
 #if DEBUG
                 LogManager.Debug(nameof(NavisSearchHelper),
                     $"Property values '{PropertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}.");
 #endif
-                return values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
+                return Snapshot();
             }
 
             public void Dispose()
@@ -795,6 +844,27 @@ namespace ClashManager.Helpers
         }
 
 
+        // Whether to rebuild the open list from a scan that is still running. `found` values are collected by now,
+        // `published` of them are in the list (0 before the first time), `msSinceLastPublish` counts from the scan start at first.
+        internal static bool ShouldPublishPartial(int found, int published, long msSinceLastPublish)
+        {
+            // The first values at once, then at most twice a second: each update sorts everything found so far.
+            return found > published && (published == 0 || msSinceLastPublish >= 500);
+        }
+
+
+        // Turns `shown` into `next` by inserting and removing: a new list would drop the highlight and reset the scroll.
+        internal static void MergeSuggestions(IList<string> shown, IReadOnlyList<string> next)
+        {
+            for (int i = 0; i < next.Count; i++)
+            {
+                if (i >= shown.Count || shown[i] != next[i]) shown.Insert(i, next[i]);
+            }
+
+            while (shown.Count > next.Count) shown.RemoveAt(shown.Count - 1);
+        }
+
+
         // Keep the model's sort order within each match group.
         internal static List<string> FilterSuggestions(IReadOnlyList<string> all, string typed, int maxCount)
         {
@@ -823,15 +893,15 @@ namespace ClashManager.Helpers
         private static FolderItem CreateSelectionSet(string displayName, ModelItemCollection searchResults)
         {
             FolderItem folder = new FolderItem { DisplayName = displayName };
-            foreach (var group in searchResults.GroupBy(item => item.Model?.Guid ?? Guid.Empty))
+            // Only a model's own node has a Model, so an element is grouped by the nearest such node above it.
+            foreach (var group in searchResults.GroupBy(item => item.AncestorsAndSelf.FirstOrDefault(node => node.HasModel) ?? item))
             {
-                ModelItem first = group.First();
                 using (ModelItemCollection collection = new ModelItemCollection())
                 {
                     collection.AddRange(group.Distinct());
                     folder.Children.Add(new SelectionSet(collection)
                     {
-                        DisplayName = first.Model?.RootItem?.DisplayName ?? first.DisplayName ?? "Элементы"
+                        DisplayName = group.Key.DisplayName ?? "Элементы"
                     });
                 }
             }

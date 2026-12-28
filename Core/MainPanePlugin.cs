@@ -12,7 +12,7 @@ namespace ClashManager.Core
     [DockPanePlugin(500, 500, FixedSize = false)]
 
 
-    public class MainPanePlugin : DockPanePlugin
+    public sealed class MainPanePlugin : DockPanePlugin
     {
         // Called to tell the plugin to create it's pane.
         // Should be overriden in conjunction with DestroyControlPane.

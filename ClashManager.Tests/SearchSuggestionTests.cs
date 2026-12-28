@@ -41,6 +41,52 @@ namespace ClashManager.Tests
         }
 
 
+        [Theory]
+        [InlineData(0, 0, 10000, false)]
+        [InlineData(5, 5, 10000, false)]
+        [InlineData(5, 0, 1000, true)]
+        [InlineData(5, 0, 35, true)]
+        [InlineData(6, 5, 100, false)]
+        [InlineData(6, 5, 500, true)]
+        public void RunningScan_UpdatesTheListOnlyWhenThereIsSomethingNew(int found, int published, long elapsedMs, bool expected)
+        {
+            Assert.Equal(expected, NavisSearchHelper.ShouldPublishPartial(found, published, elapsedMs));
+        }
+
+
+        [Theory]
+        [InlineData("b d", "a b c d", "a b c d")]
+        [InlineData("a b c", "b c", "b c")]
+        [InlineData("a b c", "a x b", "a x b")]
+        [InlineData("a b", "", "")]
+        public void MergedList_EqualsTheNewOne(string shown, string next, string expected)
+        {
+            var list = shown.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries).ToList();
+            NavisSearchHelper.MergeSuggestions(list, next.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries));
+            Assert.Equal(expected, string.Join(" ", list));
+        }
+
+
+        [Theory]
+        [InlineData(2, "1")]
+        [InlineData(1, "0 2")]
+        [InlineData(3, "")]
+        public void OnlyOtherPropertiesOfTheAndGroup_NarrowTheSuggestions(int target, string expected)
+        {
+            var rows = new[]
+            {
+                (Id: 0, Or: false, Property: "category"),
+                (Id: 1, Or: false, Property: "name"),
+                (Id: 2, Or: false, Property: "category"),
+                (Id: 3, Or: true, Property: "name"),
+            };
+
+            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property);
+
+            Assert.Equal(expected, string.Join(" ", narrowing.Select(row => row.Id)));
+        }
+
+
         [Fact]
         public void Result_IsCappedAndKeepsTheOrderOfTheInput()
         {

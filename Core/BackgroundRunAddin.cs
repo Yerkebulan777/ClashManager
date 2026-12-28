@@ -11,7 +11,7 @@ namespace ClashManager.Core
     // Started by TelegramBot.Worker: Roamer.exe -ExecuteAddInPlugin ClashManager.BackgroundRunAddin.IBIM -Exit
     [Plugin("ClashManager.BackgroundRunAddin", "IBIM", DisplayName = "ClashManager background run")]
     [AddInPlugin(AddInLocation.None)]
-    public class BackgroundRunAddin : AddInPlugin
+    public sealed class BackgroundRunAddin : AddInPlugin
     {
         private const string TaskFileVariable = "CLASHMANAGER_TASK_FILE";
 
