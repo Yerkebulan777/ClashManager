@@ -181,10 +181,9 @@ namespace ClashManager.Helpers
                 LogManager.Info(nameof(BackgroundClashRun),
                     $"Template [{templateIndex}/{templates.Count}] '{name}': report export completed (saved={export.SavedFiles.Count}, excel={templateExcelReports.Count}, dir='{export.TargetDirectory}').");
                 summary.Add($"{title}: проверок {run.ExecutedCount}, коллизий {clashData.RootTests().OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
-                if (export.EmptyTestNames.Count > 0)
+                if (export.EmptyTests.Count > 0)
                 {
-                    // ExportHelpers has already logged the test names.
-                    warnings.Add($"{title}: пустой набор, ничего не проверено: {export.EmptyTestNames.Count}");
+                    warnings.Add(ClashStatusFormatter.BackgroundEmptySelectionWarning(title, export.EmptyTests));
                 }
             }
 

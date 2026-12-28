@@ -85,8 +85,10 @@ namespace ClashManager.Models
         }
 
         internal Guid TestId { get; set; }
-        // A side of the test holds no elements, so its zero clashes mean nothing was checked.
-        internal bool HasEmptySelection { get; set; }
+        // Keep both sides for the warning even when the first one is already empty.
+        internal bool IsSelectionAEmpty { get; set; }
+        internal bool IsSelectionBEmpty { get; set; }
+        internal bool HasEmptySelection => IsSelectionAEmpty || IsSelectionBEmpty;
         public string Name { get; }
         public double ToleranceMm { get; }
         public DateTime? LastRun { get; }

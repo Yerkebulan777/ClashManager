@@ -32,9 +32,13 @@ namespace ClashManager.Helpers
                     if (!test.IsDisposed)
                     {
                         ClashReportTest report = BuildTest(test, toMm, itemFileCache);
-                        // shortcut: re-runs the search sets of every zero-result test; cache per set if export gets slow.
-                        report.HasEmptySelection = report.TotalCount == 0
-                            && (IsEmpty(test.SelectionA, doc) || IsEmpty(test.SelectionB, doc));
+                        // Only zero-result tests need their search sets evaluated again.
+                        if (report.TotalCount == 0)
+                        {
+                            report.IsSelectionAEmpty = IsEmpty(test.SelectionA, doc);
+                            report.IsSelectionBEmpty = IsEmpty(test.SelectionB, doc);
+                        }
+
                         tests.Add(report);
                     }
                 }

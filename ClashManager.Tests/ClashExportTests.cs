@@ -103,7 +103,7 @@ namespace ClashManager.Tests
             string xlsxPath = Path.Combine(_tempDir, "emptyselection.xlsx");
             var tests = new[]
             {
-                new ClashReportTest("Empty", 50.0, null, 0, 0, 0, 0, 0, 0) { HasEmptySelection = true },
+                new ClashReportTest("Empty", 50.0, null, 0, 0, 0, 0, 0, 0) { IsSelectionAEmpty = true },
                 new ClashReportTest("Clean", 50.0, null, 0, 0, 0, 0, 0, 0)
             };
 
@@ -114,6 +114,30 @@ namespace ClashManager.Tests
                 IXLWorksheet summary = wb.Worksheet("Коллизии");
                 Assert.Equal("Пустой набор", summary.Cell(2, 3).GetString());
                 Assert.Equal(0, summary.Cell(3, 3).GetValue<int>());
+            }
+        }
+
+        [Theory]
+        [InlineData(true, false, "А")]
+        [InlineData(false, true, "Б")]
+        [InlineData(true, true, "А и Б")]
+        public void BackgroundEmptySelectionWarning_ListsAllTestsWithEmptySides(bool emptyA, bool emptyB, string sides)
+        {
+            var tests = Enumerable.Range(1, 6).Select(i =>
+                new ClashReportTest($"Проверка {i}", 50.0, null, 0, 0, 0, 0, 0, 0)
+                {
+                    IsSelectionAEmpty = emptyA,
+                    IsSelectionBEmpty = emptyB
+                }).ToList();
+
+            string warning = ClashStatusFormatter.BackgroundEmptySelectionWarning("Средняя критичность", tests);
+
+            string[] lines = warning.Split('\n');
+            Assert.Equal(7, lines.Length);
+            Assert.Equal("Средняя критичность · пустые наборы (6)", lines[0]);
+            for (int i = 1; i <= 6; i++)
+            {
+                Assert.Equal($"Проверка {i} — {sides}", lines[i]);
             }
         }
 

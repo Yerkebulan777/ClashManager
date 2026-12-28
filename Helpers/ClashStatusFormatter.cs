@@ -1,3 +1,4 @@
+using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -127,6 +128,22 @@ namespace ClashManager.Helpers
             return result.Errors.Count > 0
                 ? string.Join(Environment.NewLine, result.Errors)
                 : "Не удалось экспортировать отчёты.";
+        }
+
+
+        // Show the empty sides once per test under a shared heading to fit the Telegram warning.
+        internal static string BackgroundEmptySelectionWarning(string title, IReadOnlyList<ClashReportTest> emptyTests)
+        {
+            var lines = new List<string> { $"{title} · пустые наборы ({emptyTests.Count})" };
+            foreach (ClashReportTest test in emptyTests)
+            {
+                string sides = test.IsSelectionAEmpty && test.IsSelectionBEmpty
+                    ? "А и Б"
+                    : test.IsSelectionAEmpty ? "А" : "Б";
+                lines.Add($"{test.Name} — {sides}");
+            }
+
+            return string.Join("\n", lines);
         }
 
 
