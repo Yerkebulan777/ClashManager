@@ -78,10 +78,7 @@ namespace ClashManager.View
             valueBoxAwaitingProperties = null;
             SearchStatus.ClearValue(TextBlock.TextProperty);
             PropertyDataCollection = new ObservableCollection<DataProperty>();
-            if (SearchTab.IsSelected)
-            {
-                StartSearchPropertiesLoad();
-            }
+            StartSearchPropertiesLoad();
         }
 
 
@@ -157,6 +154,12 @@ namespace ClashManager.View
 
         private void StartSearchPropertiesLoad()
         {
+            // Callers also refresh from other tabs: nothing of the search tab is loaded until it is opened.
+            if (SearchTab?.IsSelected != true)
+            {
+                return;
+            }
+
             EnsureConditionsLoaded();
             if (!searchPropertiesDirty || operations.IsBusy)
             {
@@ -696,6 +699,7 @@ namespace ClashManager.View
             SearchFormula.Text = error ?? SearchExpression.FormatRows(Conditions, DescribeCondition);
             if (error == null) SearchFormula.ClearValue(TextBlock.ForegroundProperty);
             else SearchFormula.Foreground = Brushes.Firebrick;
+            UpdateIsolateButton();
         }
 
 
@@ -714,6 +718,8 @@ namespace ClashManager.View
         {
             RunOverConditions("Search", "Поиск и сохранение заготовки", properties =>
             {
+                // Hiding the matches of an isolated view would leave nothing on screen.
+                RestoreIsolation();
                 var (saved, presets, presetExisted, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, properties);
                 string status = presetExisted ? "Заготовка уже сохранена" : "Заготовка сохранена";
                 PresetList.ItemsSource = presets;
@@ -727,18 +733,9 @@ namespace ClashManager.View
                 {
                     PresetList.SelectionChanged += PresetChanged;
                 }
+                // The rows did not change, but they are saved now.
+                UpdateIsolateButton();
                 SearchStatus.Text = $"Найдено: {matchCount}. {status}.";
-            });
-        }
-
-        private void Isolate_Click(object sender, RoutedEventArgs args)
-        {
-            RunOverConditions("Isolate", "Изолирование найденного", properties =>
-            {
-                int matchCount = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, properties);
-                SearchStatus.Text = matchCount == 0
-                    ? "Ничего не найдено — вид не изменён."
-                    : $"Изолировано: {matchCount}. Остальные элементы скрыты.";
             });
         }
 
@@ -768,7 +765,6 @@ namespace ClashManager.View
             finally
             {
                 operations.Exit();
-                StartSearchPropertiesLoad();
             }
         }
 

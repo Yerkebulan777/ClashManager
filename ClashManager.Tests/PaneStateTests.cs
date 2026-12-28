@@ -61,14 +61,52 @@ namespace ClashManager.Tests
         }
 
 
+        // The pane locks itself on this event, so every real change of state has to raise it.
+        [Fact]
+        public void Changed_IsRaisedOnEnterAndExit_ButNotOnARefusedEnter()
+        {
+            OperationGate gate = new OperationGate();
+            List<bool> busy = new List<bool>();
+            gate.Changed += () => busy.Add(gate.IsBusy);
+
+            gate.TryEnter(PaneOperation.Exporting);
+            gate.TryEnter(PaneOperation.Searching);
+            gate.Exit();
+
+            Assert.Equal(new[] { true, false }, busy);
+        }
+
+
+        // Callers open their try/finally after TryEnter, so a throwing handler must not leave the gate held.
+        [Fact]
+        public void Enter_WhenTheChangedHandlerThrows_ReleasesTheGate()
+        {
+            OperationGate gate = new OperationGate();
+            gate.Changed += () =>
+            {
+                if (gate.IsBusy)
+                {
+                    throw new InvalidOperationException();
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => gate.TryEnter(PaneOperation.Exporting));
+
+            Assert.False(gate.IsBusy);
+        }
+
+
         [Fact]
         public void Exit_WhenIdle_IsHarmless()
         {
             OperationGate gate = new OperationGate();
+            int changes = 0;
+            gate.Changed += () => changes++;
 
             gate.Exit();
 
             Assert.False(gate.IsBusy);
+            Assert.Equal(0, changes);
         }
     }
 

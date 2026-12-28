@@ -137,7 +137,12 @@ namespace ClashManager.Models
             return saved;
         }
 
-        private bool HasSameConditions(List<ConditionModel> rows)
+        // Whether the editor rows are this saved preset: «Изолировать» is offered only then.
+        // Editor rows have no SavedValueType until they are saved, so it must not take part.
+        internal bool HasSameRows(IList<ConditionModel> rows) => HasSameConditions(rows, compareType: false);
+
+        // Values are compared exactly, as Save does: another letter case is another preset.
+        private bool HasSameConditions(IList<ConditionModel> rows, bool compareType = true)
         {
             if (Rows.Count != rows.Count) return false;
             for (int i = 0; i < rows.Count; i++)
@@ -146,7 +151,7 @@ namespace ClashManager.Models
                 var b = rows[i];
                 if (a.SelectedDataPropertyName != b.SelectedDataPropertyName ||
                     a.SearchConditionComparison != b.SearchConditionComparison ||
-                    a.ConditionValue != b.ConditionValue || a.SavedValueType != b.SavedValueType ||
+                    a.ConditionValue != b.ConditionValue || (compareType && a.SavedValueType != b.SavedValueType) ||
                     a.OpenBrackets != b.OpenBrackets || a.CloseBrackets != b.CloseBrackets ||
                     (i > 0 && a.OrWithPrevious != b.OrWithPrevious)) return false;
             }

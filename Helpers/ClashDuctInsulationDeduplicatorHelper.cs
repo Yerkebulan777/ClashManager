@@ -336,12 +336,17 @@ namespace ClashManager.Helpers
                 }
 
                 // Every PropertyCategories read goes to Navisworks, so one serves the role and both system names.
-                PropertyCategory category = ClashGroupingKeyReader.IsDisposed(element)
-                    ? null
-                    : element.PropertyCategories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName);
-                DuctLayerRole role = ClassifyElement(element, category);
-                string systemName = role != DuctLayerRole.None ? FindFirstDisplayProperty(category, SystemNameProperties) : null;
-                string systemAbbreviation = role != DuctLayerRole.None ? FindFirstDisplayProperty(category, SystemAbbreviationProperties) : null;
+                DuctLayerRole role;
+                string systemName;
+                string systemAbbreviation;
+                using (PropertyCategoryCollection categories = ClashGroupingKeyReader.IsDisposed(element) ? null : element.PropertyCategories)
+                using (PropertyCategory category = categories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName))
+                {
+                    role = ClassifyElement(element, category);
+                    systemName = role != DuctLayerRole.None ? FindFirstDisplayProperty(category, SystemNameProperties) : null;
+                    systemAbbreviation = role != DuctLayerRole.None ? FindFirstDisplayProperty(category, SystemAbbreviationProperties) : null;
+                }
+
                 Bounds3D bounds = Bounds3D.Unknown;
                 if (role != DuctLayerRole.None)
                 {
@@ -371,26 +376,27 @@ namespace ClashManager.Helpers
                 return DuctLayerRole.None;
             }
 
-            DataProperty categoryProp = category?.Properties.FindPropertyByName(RevitCategoryProperty);
-
             string displayStr = null;
             string namedDisplay = null;
             string namedInternal = null;
 
             try
             {
-                VariantData val = categoryProp?.Value;
-                if (val != null && !val.IsDisposed)
+                using (DataProperty categoryProp = category?.Properties.FindPropertyByName(RevitCategoryProperty))
+                using (VariantData val = categoryProp?.Value)
                 {
-                    if (val.IsNamedConstant)
+                    if (val != null && !val.IsDisposed)
                     {
-                        NamedConstant nc = val.ToNamedConstant();
-                        namedDisplay = nc?.DisplayName;
-                        namedInternal = nc?.Name;
-                    }
-                    else if (val.IsDisplayString)
-                    {
-                        displayStr = val.ToDisplayString();
+                        if (val.IsNamedConstant)
+                        {
+                            NamedConstant nc = val.ToNamedConstant();
+                            namedDisplay = nc?.DisplayName;
+                            namedInternal = nc?.Name;
+                        }
+                        else if (val.IsDisplayString)
+                        {
+                            displayStr = val.ToDisplayString();
+                        }
                     }
                 }
             }

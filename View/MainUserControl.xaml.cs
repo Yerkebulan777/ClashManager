@@ -43,6 +43,7 @@ namespace ClashManager.View
             propertyLabels = (PropertyLabelConverter)Resources["PropertyLabelConverter"];
             DataContext = this;
             Conditions.CollectionChanged += ConditionsChanged;
+            operations.Changed += UpdatePaneLock;
             ReloadXmlTemplates();
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
@@ -147,7 +148,6 @@ namespace ClashManager.View
 
 
         public bool CanExportReport => (SelectedXmlTemplate.Length > 0 || ModelItemCollectionView?.Count > 0)
-            && !operations.IsActive(PaneOperation.Exporting)
             && SelectedExportFormat.HasValue;
 
 
@@ -312,6 +312,12 @@ namespace ClashManager.View
             }
 
             activeDocument = document;
+            // Null is only the pane being hidden: the isolated view stays remembered.
+            if (document != null && !ReferenceEquals(document, isolatedDocument))
+            {
+                ForgetIsolation();
+            }
+
             if (activeDocument != null && !activeDocument.IsDisposed)
             {
                 activeDocument.FileNameChanged += DocumentFileNameChanged;
@@ -561,6 +567,7 @@ namespace ClashManager.View
             List<string> projectModelPaths = null;
             List<string> failedNames = null;
             bool failed = false;
+            string step = "Загрузка моделей";
             CancelSearchPropertiesLoad();
             if (!operations.TryEnter(PaneOperation.LoadingModels))
             {
@@ -569,58 +576,43 @@ namespace ClashManager.View
 
             try
             {
+                // The NWF saved below must not keep the isolated view, and new models would drop the way back.
+                RestoreIsolation();
                 fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out projectModelPaths, out failedNames);
+
+                List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
+                if (failedNames.Count > 0 || outdatedNames.Count > 0)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        DescribeMissingModels(failedNames, outdatedNames),
+                        "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+
+                if (fileNames.Count == 0 && failedNames.Count == 0)
+                {
+                    MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        $"В папке \"{projectPath}\" не найдено новых моделей (.nwc) для загрузки.",
+                        "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else if (fileNames.Count > 0 && ReferenceEquals(document, activeDocument) && !document.IsClear)
+                {
+                    step = "Сохранение NWF";
+                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths, ConfirmNwfOverwrite);
+                }
             }
             catch (Exception ex)
             {
                 failed = true;
-                ShowCommandError("Загрузка моделей", ex);
+                ShowCommandError(step, ex);
             }
             finally
             {
+                // The refresh needs the gate released: it restarts work that skips a busy pane.
                 operations.Exit();
                 if (failed || fileNames.Count > 0 || document.Models.Count != initialModelCount)
                 {
                     InvalidateExportStatus();
                     UploadPluginAllStateData();
-                }
-            }
-
-            if (failed)
-            {
-                return;
-            }
-
-            List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
-            if (failedNames.Count > 0 || outdatedNames.Count > 0)
-            {
-                MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    DescribeMissingModels(failedNames, outdatedNames),
-                    "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-
-            if (fileNames.Count == 0 && failedNames.Count > 0)
-            {
-                return;
-            }
-
-            if (fileNames.Count == 0)
-            {
-                MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    $"В папке \"{projectPath}\" не найдено новых моделей (.nwc) для загрузки.",
-                    "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            if (ReferenceEquals(document, activeDocument) && !document.IsClear)
-            {
-                try
-                {
-                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths, ConfirmNwfOverwrite);
-                }
-                catch (Exception ex)
-                {
-                    ShowCommandError("Сохранение NWF", ex);
                 }
             }
         }
@@ -801,6 +793,8 @@ namespace ClashManager.View
                 return false;
             }
 
+            // The check shows everything, but it may also stop before that: leave no isolated view behind either way.
+            RestoreIsolation();
             string path = SelectedXmlTemplate;
             ClashRebuildResult update = path.Length > 0
                 ? RunXmlTemplate(document, clashData, path, AutoGroupResults)
@@ -885,7 +879,6 @@ namespace ClashManager.View
 
             try
             {
-                OnPropertyChanged(nameof(CanExportReport));
                 string templateName = GetSelectedTemplateName();
                 if (!ExportHelpers.TryResolveDocumentReportTarget(ExportHelpers.GetDocumentFilePath(document), templateName, out _, out string error))
                 {
@@ -964,8 +957,6 @@ namespace ClashManager.View
                 {
                     UploadClashTestCollectionView(activeDocument);
                 }
-
-                OnPropertyChanged(nameof(CanExportReport));
             }
         }
 

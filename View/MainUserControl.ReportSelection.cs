@@ -2,6 +2,7 @@ using Autodesk.Navisworks.Api;
 using ClashManager.Helpers;
 using ClashManager.Logging;
 using ClashManager.Models;
+using ClashManager.ViewModels;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -62,7 +63,7 @@ namespace ClashManager.View
                 {
                     upcomingTestNames = path.Length > 0
                         ? ClashExchangeXml.ReadTestNames(XDocument.Load(path).Root)
-                        : ClashDetectHelpers.GetPlannedTestNames(document, itemViewModelList);
+                        : PlanTestNames(document);
                     // A canceled plan is not cached, so the next refresh tries again.
                     upcomingTestsKey = upcomingTestNames == null ? null : key;
                 }
@@ -87,6 +88,24 @@ namespace ClashManager.View
                 .Select(name => existing[name].FirstOrDefault() ?? new ClashTestModel(name, excludedReportTests))
                 .OrderBy(test => test.DisplayName, StringComparer.CurrentCulture)
                 .ToList();
+        }
+
+
+        // Planning searches the model, so the pane locks for it too. It may already be inside another operation.
+        private List<string> PlanTestNames(Document document)
+        {
+            bool entered = operations.TryEnter(PaneOperation.ListingTests);
+            try
+            {
+                return ClashDetectHelpers.GetPlannedTestNames(document, itemViewModelList);
+            }
+            finally
+            {
+                if (entered)
+                {
+                    operations.Exit();
+                }
+            }
         }
 
 

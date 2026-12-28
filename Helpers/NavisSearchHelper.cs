@@ -110,19 +110,53 @@ namespace ClashManager.Helpers
 
 
         // Isolated view: everything without a match is hidden, matches stay visible and selected. No preset is saved.
-        public static int IsolateByConditions(Document document, IList<ConditionModel> conditions,
-            Dictionary<string, DataProperty> propertiesByName)
+        // `HiddenBefore` is what RestoreVisibility brings back; null when nothing matched and the view is unchanged.
+        public static (int MatchCount, List<ModelItem> HiddenBefore) IsolateByConditions(Document document,
+            IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName)
         {
+            var timer = Stopwatch.StartNew();
             var (results, rows) = FindByConditions(document, conditions, propertiesByName);
             using (results)
             {
-                if (results.Count > 0)
-                {
-                    ApplyIsolation(document, results);
-                }
+                long findMs = timer.ElapsedMilliseconds;
+                List<ModelItem> hiddenBefore = results.Count > 0 ? ApplyIsolation(document, results) : null;
                 LogManager.Info(nameof(NavisSearchHelper),
-                    $"Isolate: rows={rows.Count}, matches={results.Count}.");
-                return results.Count;
+                    $"Isolate: rows={rows.Count}, matches={results.Count}, hiddenBefore={hiddenBefore?.Count ?? 0}, findMs={findMs}, applyMs={timer.ElapsedMilliseconds - findMs}.");
+                return (results.Count, hiddenBefore);
+            }
+        }
+
+
+        internal static void RestoreVisibility(Document document, List<ModelItem> hidden)
+        {
+            var timer = Stopwatch.StartNew();
+            document.Models.ResetAllHidden();
+            if (hidden.Count > 0)
+            {
+                document.Models.SetHidden(hidden, true);
+            }
+
+            LogManager.Info(nameof(NavisSearchHelper), $"Visibility set: hidden={hidden.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+        }
+
+
+        // Every item with its own hidden flag. A native search: walking the tree from here froze Navisworks.
+        private static List<ModelItem> FindHidden(Document document)
+        {
+            var timer = Stopwatch.StartNew();
+            using (var search = new Search())
+            {
+                search.Selection.SelectAll();
+                search.PruneBelowMatch = false;
+                search.SearchConditions.Add(SearchCondition
+                    .HasPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemHidden)
+                    .EqualValue(VariantData.FromBoolean(true)));
+                using (ModelItemCollection hidden = search.FindAll(document, false))
+                {
+                    List<ModelItem> items = hidden.ToList();
+                    LogManager.Info(nameof(NavisSearchHelper), $"Find hidden: items={items.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+                    return items;
+                }
             }
         }
 
@@ -285,8 +319,8 @@ namespace ClashManager.Helpers
 
 
         // Isolate: show everything, hide what is outside the matches and select them. Manual hiding is dropped on
-        // purpose (a failure leaves everything shown): parts hidden earlier inside a match would otherwise stay hidden.
-        private static void ApplyIsolation(Document document, ModelItemCollection results)
+        // purpose: parts hidden earlier inside a match would otherwise stay hidden. Returns what was hidden before.
+        private static List<ModelItem> ApplyIsolation(Document document, ModelItemCollection results)
         {
             var roots = new List<ModelItem>();
             for (int i = document.Models.Count - 1; i >= 0; i--)
@@ -307,26 +341,21 @@ namespace ClashManager.Helpers
                 item => item.Parent,
                 branch => branch.Children.Where(child => child != null && !child.IsDisposed));
 
+            List<ModelItem> hiddenBefore = FindHidden(document);
             List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
             try
             {
                 document.CurrentSelection.CopyFrom(results);
-                document.Models.ResetAllHidden();
-                if (hidden.Count > 0)
-                {
-                    document.Models.SetHidden(hidden, true);
-                }
+                RestoreVisibility(document, hidden);
             }
             catch
             {
                 document.CurrentSelection.CopyFrom(previousSelection);
-                if (hidden.Count > 0)
-                {
-                    document.Models.SetHidden(hidden, false);
-                }
-
+                RestoreVisibility(document, hiddenBefore);
                 throw;
             }
+
+            return hiddenBefore;
         }
 
 

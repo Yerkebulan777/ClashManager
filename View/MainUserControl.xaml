@@ -360,10 +360,11 @@
                                 VerticalAlignment="Top" Click="Search_Click"
                                 Style="{StaticResource RequiresConditionsButtonStyle}"
                                 ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений." />
-                        <Button DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,0" Padding="10,5"
-                                VerticalAlignment="Top" Click="Isolate_Click"
-                                Style="{StaticResource RequiresConditionsButtonStyle}"
-                                ToolTip="Показать только найденные элементы, скрыв всё остальное. Заготовка не сохраняется, ручное скрытие сбрасывается. Вернуть вид — «Показать всё» на ленте Navisworks." />
+                        <!-- Content and enabled state: UpdateIsolateButton. -->
+                        <Button x:Name="IsolateButton" DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,0" Padding="10,5"
+                                VerticalAlignment="Top" Click="Isolate_Click" IsEnabled="False"
+                                ToolTipService.ShowOnDisabled="True"
+                                ToolTip="Показать только найденные элементы; повторное нажатие вернёт прежний вид. Доступно, когда условия сохранены кнопкой «Найти и сохранить»." />
                         <TextBlock x:Name="SearchStatus" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
