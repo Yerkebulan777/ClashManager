@@ -118,7 +118,7 @@ namespace ClashManager.Helpers
                 LcClClashResultHighlighter.Initialise();
             }
 
-            Dictionary<Guid, ClashTest> clashTestsById = clashData.Tests.OfType<ClashTest>()
+            Dictionary<Guid, ClashTest> clashTestsById = clashData.RootTests().OfType<ClashTest>()
                 .Where(test => !test.IsDisposed)
                 .ToDictionary(test => test.Guid);
 

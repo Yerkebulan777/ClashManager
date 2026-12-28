@@ -171,17 +171,17 @@ namespace ClashManager.Helpers
                         }
 
                         result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
-                        if (clashData.Tests.Count != 0)
+                        if (clashData.RootTests().Count != 0)
                         {
                             throw new InvalidOperationException("Не удалось удалить прежние проверки.");
                         }
 
                         foreach (SavedItem test in tests)
                         {
-                            clashData.TestsAddCopy((ClashTest)test);
+                            clashData.AddRootTestCopy((ClashTest)test);
                         }
 
-                        if (clashData.Tests.Count != tests.Count)
+                        if (clashData.RootTests().Count != tests.Count)
                         {
                             throw new InvalidOperationException("Не удалось импортировать все проверки шаблона.");
                         }

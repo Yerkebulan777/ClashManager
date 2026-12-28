@@ -139,7 +139,7 @@ namespace ClashManager.Helpers
                 string name = Path.GetFileNameWithoutExtension(template);
                 LogManager.Info(nameof(BackgroundClashRun), $"Template [{templateIndex}/{templates.Count}] '{name}': running clash checks.");
                 ClashRebuildResult run = ClashTemplateImporter.ImportAndRun(document, clashData, template, models, groupResults: true);
-                if (!run.CanExport(clashData.Tests.Count) || run.WasProcessingCanceled)
+                if (!run.CanExport(clashData.RootTests().Count) || run.WasProcessingCanceled)
                 {
                     throw new InvalidOperationException($"Выполнены не все проверки шаблона «{name}».");
                 }
@@ -153,7 +153,7 @@ namespace ClashManager.Helpers
                 knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
 
                 LogManager.Info(nameof(BackgroundClashRun),
-                    $"Template [{templateIndex}/{templates.Count}] '{name}': starting report export (docPath='{ExportHelpers.GetDocumentFilePath(document)}', tests={clashData.Tests.Count}, removedDuplicates={run.RemovedDuplicateCount}).");
+                    $"Template [{templateIndex}/{templates.Count}] '{name}': starting report export (docPath='{ExportHelpers.GetDocumentFilePath(document)}', tests={clashData.RootTests().Count}, removedDuplicates={run.RemovedDuplicateCount}).");
                 ClashReportBatchExportResult export = ExportHelpers.ExportNextToDocument(
                     document, ClashExportFormat.Html, name, run.RemovedDuplicateCount, Array.Empty<string>());
                 if (!export.IsSuccess)
@@ -177,7 +177,7 @@ namespace ClashManager.Helpers
                 excelReports.AddRange(templateExcelReports);
                 LogManager.Info(nameof(BackgroundClashRun),
                     $"Template [{templateIndex}/{templates.Count}] '{name}': report export completed (saved={export.SavedFiles.Count}, excel={templateExcelReports.Count}, dir='{export.TargetDirectory}').");
-                summary.Add($"{name}: проверок {run.ExecutedCount}, коллизий {clashData.Tests.OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
+                summary.Add($"{name}: проверок {run.ExecutedCount}, коллизий {clashData.RootTests().OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
                 string emptyWarning = ClashStatusFormatter.EmptySelectionWarning(export.EmptyTestNames);
                 if (emptyWarning != null)
                 {

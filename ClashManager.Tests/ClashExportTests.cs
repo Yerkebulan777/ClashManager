@@ -678,6 +678,25 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void RelinkedReport_PreservesUtf16AndRewritesLinksAndModelsAcrossBufferBoundary()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string image = Path.Combine(work, "view.jpg");
+            string report = Path.Combine(work, "report.html");
+            string target = Path.Combine(_tempDir, "report.html");
+            string prefix = new string('а', 8191) + "😀";
+            File.WriteAllText(image, "image");
+            File.WriteAllText(report, prefix + "<node>A.nwc</node><img src='view.jpg'>", System.Text.Encoding.Unicode);
+
+            ClashReportFileWriter.WriteRelinkedReport(report, target, work, new[] { image },
+                Path.Combine(_tempDir, "Images"), "Images/", new Dictionary<string, string> { ["A.nwc"] = "A.rvt" });
+
+            string expected = prefix + "<node>A.rvt</node><img src='Images/view.jpg'>";
+            Assert.Equal(expected, File.ReadAllText(target));
+            Assert.Equal(0xFF, File.ReadAllBytes(target)[0]);
+        }
+
+        [Fact]
         public void RelinkedReport_PreservesImagesWithSameNameInDifferentFolders()
         {
             string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;

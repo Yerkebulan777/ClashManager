@@ -228,7 +228,7 @@ namespace ClashManager.Helpers
 
                 long copyMs = step.ElapsedMilliseconds;
                 step.Restart();
-                int index = clashData.Tests.IndexOf(test);
+                int index = clashData.RootTests().IndexOf(test);
                 if (index < 0)
                 {
                     throw new InvalidOperationException($"Не удалось найти проверку коллизий «{test.DisplayName}».");
@@ -238,7 +238,7 @@ namespace ClashManager.Helpers
                 {
                     try
                     {
-                        clashData.TestsReplaceWithCopy(index, replacement);
+                        clashData.ReplaceRootTestWithCopy(index, replacement);
                     }
                     finally
                     {

@@ -998,7 +998,7 @@ namespace ClashManager.View
                 }
             }
 
-            int manualCount = clashData.Tests.OfType<ClashTest>()
+            int manualCount = clashData.RootTests().OfType<ClashTest>()
                 .Count(test => !ClashTestOptimizationHelper.TryExtractManagedTestKey(test.DisplayName, out _, out _));
             if (manualCount > 0 && MessageBox.Show(NavisApplication.Gui.MainWindow,
                     "Перед запуском будут удалены все текущие проверки и их результаты, "
@@ -1034,7 +1034,7 @@ namespace ClashManager.View
                 return false;
             }
 
-            if (!update.CanExport(clashData.Tests.Count))
+            if (!update.CanExport(clashData.RootTests().Count))
             {
                 throw new InvalidOperationException(update.PendingRunCount == 0
                     ? "Нет проверок для запуска. Проверьте выбранные модели и дисциплины."

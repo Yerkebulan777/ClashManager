@@ -58,7 +58,10 @@ namespace ClashManager.Helpers
                 copies.Add((asset, destinationPath));
                 writtenAssetPaths.Add(FileWriteHelper.NormalizePath(destinationPath));
 
-                foreach (string oldLink in new[] { asset, relativePath })
+                RegisterLink(asset);
+                RegisterLink(relativePath);
+
+                void RegisterLink(string oldLink)
                 {
                     links[oldLink] = newLink;
                     links[oldLink.Replace('\\', '/')] = newLink;
@@ -82,29 +85,66 @@ namespace ClashManager.Helpers
             byte[] bytes = File.ReadAllBytes(FileWriteHelper.ToIoPath(reportFile));
             Encoding encoding = DetectEncoding(bytes, out int preambleLength);
             string text = encoding.GetString(bytes, preambleLength, bytes.Length - preambleLength);
-            text = QuotedValuePattern.Replace(
-                text,
-                match => links.TryGetValue(match.Groups["v"].Value.Trim(), out string newLink)
+            string ReplaceLink(Match match) =>
+                links.TryGetValue(match.Groups["v"].Value.Trim(), out string newLink)
                     ? match.Groups["q"].Value + newLink + match.Groups["q"].Value
-                    : match.Value);
-            if (sourcePaths?.Count > 0)
-            {
-                text = ModelNodePattern.Replace(
-                    text,
-                    match => sourcePaths.TryGetValue(WebUtility.HtmlDecode(match.Groups["m"].Value), out string sourcePath)
-                        ? match.Groups["p"].Value + WebUtility.HtmlEncode(sourcePath)
-                        : match.Value);
-            }
+                    : null;
+
+            string ReplaceModel(Match match) =>
+                sourcePaths.TryGetValue(WebUtility.HtmlDecode(match.Groups["m"].Value), out string sourcePath)
+                    ? match.Groups["p"].Value + WebUtility.HtmlEncode(sourcePath)
+                    : null;
 
             FileWriteHelper.WriteAtomically(targetFile, output =>
             {
                 using (StreamWriter writer = new StreamWriter(output, encoding))
                 {
-                    writer.Write(text);
+                    if (sourcePaths?.Count > 0)
+                    {
+                        if (links.Count > 0)
+                            text = QuotedValuePattern.Replace(text, match => ReplaceLink(match) ?? match.Value);
+                        WriteReplacements(writer, text, ModelNodePattern, ReplaceModel);
+                    }
+                    else if (links.Count > 0)
+                    {
+                        WriteReplacements(writer, text, QuotedValuePattern, ReplaceLink);
+                    }
+                    else
+                    {
+                        writer.Write(text);
+                    }
                 }
             });
 
             CleanupStaleAssets(testImagesDirectory, writtenAssetPaths);
+        }
+
+        private static void WriteReplacements(StreamWriter writer, string text, Regex pattern, MatchEvaluator replace)
+        {
+            var buffer = new char[8192];
+            int offset = 0;
+            void WriteUntil(int end)
+            {
+                while (offset < end)
+                {
+                    int count = Math.Min(buffer.Length, end - offset);
+                    text.CopyTo(offset, buffer, 0, count);
+                    writer.Write(buffer, 0, count);
+                    offset += count;
+                }
+            }
+
+            for (Match match = pattern.Match(text); match.Success; match = match.NextMatch())
+            {
+                string replacement = replace(match);
+                if (replacement == null)
+                    continue;
+
+                WriteUntil(match.Index);
+                writer.Write(replacement);
+                offset += match.Length;
+            }
+            WriteUntil(text.Length);
         }
 
         public static void CleanupStaleAssets(string assetsDirectory, ISet<string> keepFiles)

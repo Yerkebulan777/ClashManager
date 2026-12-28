@@ -94,7 +94,7 @@ namespace ClashManager.Helpers
                             {
                                 if (replacement != null)
                                 {
-                                    int index = clashData.Tests.IndexOf(resolved);
+                                    int index = clashData.RootTests().IndexOf(resolved);
                                     string testName = resolved.DisplayName;
                                     if (index < 0)
                                     {
@@ -106,7 +106,7 @@ namespace ClashManager.Helpers
                                         batchTransaction = document.BeginTransaction("Удаление дублей воздуховодов под изоляцией");
                                     }
 
-                                    clashData.TestsReplaceWithCopy(index, replacement);
+                                    clashData.ReplaceRootTestWithCopy(index, replacement);
                                     totalRemoved += removed;
                                     LogManager.Info(
                                         nameof(ClashDuctInsulationDeduplicatorHelper),

@@ -19,7 +19,6 @@ function Say([string]$text) {
 
 $work = Join-Path $env:TEMP ('ClashProbe-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $bundle = Join-Path $env:APPDATA 'Autodesk\ApplicationPlugins\ClashProbe.bundle'
-$contents = Join-Path $bundle 'Contents\v23'
 $noVariableLog = Join-Path $env:TEMP 'ClashProbe-no-variable.log'
 
 $source = @'
@@ -31,6 +30,7 @@ using System.Text;
 using Autodesk.Navisworks.Api;
 using Autodesk.Navisworks.Api.Clash;
 using Autodesk.Navisworks.Api.Plugins;
+using ClashManager.Helpers;
 using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashProbe
@@ -74,8 +74,8 @@ namespace ClashProbe
                 }
 
                 DocumentClashTests clash = document.GetClash().TestsData;
-                Log("Tests=" + clash.Tests.Count);
-                if (clash.Tests.Count == 0)
+                Log("Tests=" + clash.RootTests().Count);
+                if (clash.RootTests().Count == 0)
                 {
                     List<ModelItem> roots = document.Models.Select(model => model.RootItem).Take(2).ToList();
                     using (ClashTest created = new ClashTest())
@@ -84,7 +84,7 @@ namespace ClashProbe
                         created.TestType = ClashTestType.Hard;
                         created.SelectionA.Selection.CopyFrom(new[] { roots[0] });
                         created.SelectionB.Selection.CopyFrom(new[] { roots[roots.Count - 1] });
-                        clash.TestsAddCopy(created);
+                        clash.AddRootTestCopy(created);
                     }
                     Log("TEST_CREATED");
                 }
@@ -94,13 +94,13 @@ namespace ClashProbe
                 try
                 {
                     Log("Running first test");
-                    clash.TestsRunTest((ClashTest)clash.Tests[0]);
+                    clash.TestsRunTest((ClashTest)clash.RootTests()[0]);
                 }
                 finally
                 {
                     NavisApplication.EndProgress();
                 }
-                ClashTest test = (ClashTest)clash.Tests[0];
+                ClashTest test = (ClashTest)clash.RootTests()[0];
                 Log("TEST_RUN status=" + test.Status + ", results=" + test.Children.Count);
 
                 document.SaveFile(Path.Combine(folder, "output.nwf"));
@@ -122,9 +122,9 @@ $package = @'
 <?xml version="1.0" encoding="utf-8"?>
 <ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Navisworks" Name="ClashProbe" Description="ClashProbe" AppVersion="1.0.0" ProductType="Application" ProductCode="{5D0B2F0E-9B7C-4C39-8E55-6E0A6D5D7A11}">
   <CompanyDetails Name="IBIM" />
-  <Components Description="Autodesk Navisworks Manage 2026">
-    <RuntimeRequirements OS="Win64" Platform="NAVMAN" SeriesMin="Nw23" SeriesMax="Nw23" />
-    <ComponentEntry AppName="ClashProbe" AppType="ManagedPlugin" ModuleName="./Contents/v23/ClashProbe.dll" AppDescription="ClashProbe" />
+  <Components Description="Autodesk Navisworks Manage">
+    <RuntimeRequirements OS="Win64" Platform="NAVMAN" SeriesMin="Nw{0}" SeriesMax="Nw{0}" />
+    <ComponentEntry AppName="ClashProbe" AppType="ManagedPlugin" ModuleName="./Contents/v{0}/ClashProbe.dll" AppDescription="ClashProbe" />
   </Components>
 </ApplicationPackage>
 '@
@@ -186,12 +186,18 @@ try {
             Get-ChildItem -Path (Join-Path $_.Name 'Program Files\Autodesk\Navisworks*\Roamer.exe') -ErrorAction SilentlyContinue
         })
         $found | ForEach-Object { Say "  Найден: $($_.FullName)" }
-        $manage = $found | Where-Object { $_.DirectoryName -like '*Navisworks Manage 2026' } | Select-Object -First 1
-        if (-not $manage) { throw 'Navisworks Manage 2026 не найден. Если он в другой папке, укажите её в -NavisworksDir.' }
+        $manage = $found | Where-Object { $_.DirectoryName -match 'Navisworks Manage 202[67]$' } | Sort-Object DirectoryName | Select-Object -First 1
+        if (-not $manage) { throw 'Укажите каталог Navisworks Manage 2026 или 2027 в -NavisworksDir.' }
         $NavisworksDir = $manage.DirectoryName
     }
     $roamer = Join-Path $NavisworksDir 'Roamer.exe'
     if (-not (Test-Path -LiteralPath $roamer)) { throw "Не найден файл $roamer" }
+    $api = Join-Path $NavisworksDir 'Autodesk.Navisworks.Api.dll'
+    $series = [Reflection.AssemblyName]::GetAssemblyName($api).Version.Major
+    if ($series -notin 23, 24) { throw "Не поддерживается версия API $series" }
+    $contents = Join-Path $bundle "Contents\v$series"
+    $define = if ($series -eq 24) { '/define:NAVISWORKS2027' } else { '/define:NAVISWORKS2026' }
+    $compatibility = Join-Path $PSScriptRoot '..\Helpers\ClashTestRoot.cs'
 
     Say 'Шаг 2: выбор NWF'
     if (-not $Nwf) {
@@ -211,12 +217,12 @@ try {
     New-Item -ItemType Directory -Force -Path $work, $contents | Out-Null
     $sourceFile = Join-Path $work 'Probe.cs'
     [System.IO.File]::WriteAllText($sourceFile, $source)
-    [System.IO.File]::WriteAllText((Join-Path $bundle 'PackageContents.xml'), $package)
+    [System.IO.File]::WriteAllText((Join-Path $bundle 'PackageContents.xml'), $package.Replace('{0}', $series))
     $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $output = & $csc /nologo /target:library /platform:x64 "/out:$contents\ClashProbe.dll" `
         "/reference:$NavisworksDir\Autodesk.Navisworks.Api.dll" `
         "/reference:$NavisworksDir\Autodesk.Navisworks.Clash.dll" `
-        /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $sourceFile
+        /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $define $compatibility $sourceFile
     if ($LASTEXITCODE -ne 0) { throw "Сборка плагина не удалась:`n$($output -join "`n")" }
 
     Say 'Шаг 4: запуск Navisworks (это может занять несколько минут)'

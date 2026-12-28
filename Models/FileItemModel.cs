@@ -3,7 +3,7 @@ using ClashManager.ViewModels;
 using System;
 using System.Globalization;
 using System.IO;
-using System.Linq;
+using System.Text;
 
 
 namespace ClashManager.Models
@@ -39,8 +39,20 @@ namespace ClashManager.Models
             Key = (modelGuid, modelItem.InstanceGuid, layerIndex);
             FilePath = filePath;
             DisplayName = Path.GetFileNameWithoutExtension(modelItem.DisplayName) ?? string.Empty;
-            DigitName = GetDigitalValue(DisplayName);
-            SortedName = GetSortedName(DisplayName);
+            var digits = new StringBuilder(DisplayName.Length);
+            var name = new StringBuilder(DisplayName.Length);
+            foreach (char character in DisplayName)
+            {
+                if (char.IsDigit(character))
+                    digits.Append(character);
+                if (char.IsLetterOrDigit(character))
+                    name.Append(character);
+            }
+
+            DigitName = int.TryParse(digits.ToString(), out int number)
+                ? number + DisplayName.Length
+                : DisplayName.Length;
+            SortedName = SortingCulture.TextInfo.ToTitleCase(name.ToString()).Normalize();
         }
 
 
@@ -74,19 +86,7 @@ namespace ClashManager.Models
         }
 
 
-        private int GetDigitalValue(in string displayName)
-        {
-            int length = displayName.Length;
-            string digitName = new string(displayName.Where(char.IsDigit).ToArray());
-            return int.TryParse(digitName, out int result) ? result + length : length;
-        }
-
-
-        private string GetSortedName(string displayName)
-        {
-            CultureInfo culture = new CultureInfo("en-US", false);
-            displayName = new string(displayName.Where(char.IsLetterOrDigit).ToArray());
-            return culture.TextInfo.ToTitleCase(displayName).Normalize();
-        }
+        private static readonly CultureInfo SortingCulture =
+            CultureInfo.ReadOnly(new CultureInfo("en-US", false));
     }
 }

@@ -1,6 +1,6 @@
 # ClashManager
 
-Плагин для Navisworks Manage 2026. Проверяет коллизии в моделях NWC и сохраняет отчёты в Excel, HTML и XML.
+Плагин для Navisworks Manage 2026 и 2027. Проверяет коллизии в моделях NWC и сохраняет отчёты в Excel, HTML и XML.
 
 1. В **IBIMTool → Загрузить модели** выберите папку с `01_PROJECT`.
 2. На вкладке **Модели** проверьте дисциплины и отметки **Учитывать**.
@@ -16,11 +16,16 @@
 
 ## Сборка и установка
 
-Windows x64, .NET SDK и .NET Framework 4.8 Developer Pack. Закройте Navisworks и выполните из корня проекта. Вторая команда устанавливает плагин для текущего пользователя.
+Нужны Windows x64, .NET SDK, .NET Framework 4.8 Developer Pack и Navisworks Manage выбранного года. Закройте Navisworks и выполните команды из корня проекта. Для установки под обе версии повторите команды с `$year = 2027`.
 
 ~~~powershell
-dotnet test ClashManager.Tests -c Release -p:DeployNavisworksBundle=false
-dotnet build ClashManager.csproj -c Release
+$year = 2026
+dotnet test ClashManager.Tests -c Release -p:NavisworksYear=$year
+dotnet build ClashManager.csproj -c Release -p:NavisworksYear=$year
 ~~~
+
+Сборка устанавливает плагин для текущего пользователя в общий пакет `%AppData%\Autodesk\ApplicationPlugins\ClashManager.bundle`. Navisworks 2026 загружает DLL из `Contents\v23`, а 2027 из `Contents\v24`. При сборке одной версии файлы другой сохраняются.
+
+Без `NavisworksYear` сборка выбирает 2026, а при наличии только 2027 выбирает её. Для нестандартного каталога добавьте к обеим командам `-p:NavisworksInstallDir="D:\Autodesk\Navisworks Manage 2027"` и укажите соответствующий год.
 
 [Фоновый запуск](docs/superpowers/plans/2026-12-23-background-clash-run.md) · [TelegramBot](docs/superpowers/plans/2026-12-23-telegrambot-clash-command.md) · [Формат XML](docs/superpowers/specs/2026-12-23-telegram-background-run-design.md)

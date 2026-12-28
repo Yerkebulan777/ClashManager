@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <NavisworksYear Condition="'$(NavisworksYear)' == '' and !Exists('$(ProgramW6432)\Autodesk\Navisworks Manage 2026\Autodesk.Navisworks.Api.dll') and Exists('$(ProgramW6432)\Autodesk\Navisworks Manage 2027\Autodesk.Navisworks.Api.dll')">2027</NavisworksYear>
+    <NavisworksYear Condition="'$(NavisworksYear)' == ''">2026</NavisworksYear>
+    <NavisworksInstallDir Condition="'$(NavisworksInstallDir)' == ''">$(ProgramW6432)\Autodesk\Navisworks Manage $(NavisworksYear)</NavisworksInstallDir>
+    <BaseOutputPath>bin\Navisworks$(NavisworksYear)\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

@@ -58,6 +58,10 @@ namespace ClashManager.Helpers
 
     public static class ExportHelpers
     {
+        private static readonly char[] PathSeparators = { '\\', '/' };
+
+        internal static int LastPathSeparator(string path) => path.LastIndexOfAny(PathSeparators);
+
         public const string DefaultTemplateFolderName = "По умолчанию";
         private static readonly ExcelClashReportExporter ExcelExporter = new ExcelClashReportExporter();
 
@@ -110,7 +114,7 @@ namespace ClashManager.Helpers
             bool isUncPath = trimmed.StartsWith(@"\\", StringComparison.Ordinal)
                 || trimmed.StartsWith("//", StringComparison.Ordinal);
 
-            int lastSeparator = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+            int lastSeparator = LastPathSeparator(trimmed);
             string lastSegment = lastSeparator >= 0 ? trimmed.Substring(lastSeparator + 1) : trimmed;
 
             if ((!isDrivePath && !isUncPath)

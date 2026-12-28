@@ -27,7 +27,7 @@ namespace ClashManager.Helpers
             if (clashData != null)
             {
                 var itemFileCache = new ReportFileCache();
-                foreach (ClashTest test in clashData.Tests.OfType<ClashTest>())
+                foreach (ClashTest test in clashData.RootTests().OfType<ClashTest>())
                 {
                     if (!test.IsDisposed)
                     {
@@ -216,7 +216,7 @@ namespace ClashManager.Helpers
             }
 
             string trimmed = rawSourceFile.Trim();
-            int lastSeparator = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+            int lastSeparator = ExportHelpers.LastPathSeparator(trimmed);
             string fileName = (lastSeparator >= 0 ? trimmed.Substring(lastSeparator + 1) : trimmed).Trim();
             if (string.IsNullOrEmpty(fileName))
             {

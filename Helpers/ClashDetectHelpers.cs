@@ -212,7 +212,7 @@ namespace ClashManager.Helpers
                 return new List<ClashTestModel>();
             }
 
-            return clashData.Tests.OfType<ClashTest>()
+            return clashData.RootTests().OfType<ClashTest>()
                 .Select(test => new ClashTestModel(test, excludedFromReport))
                 .ToList();
         }
@@ -277,7 +277,7 @@ namespace ClashManager.Helpers
                 {
                     // Plan before deleting: an empty plan must not cost the user the existing tests.
                     ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
-                        clearExistingTests ? new List<ClashTest>() : clashData.Tests.OfType<ClashTest>().ToList(),
+                        clearExistingTests ? new List<ClashTest>() : clashData.RootTests().OfType<ClashTest>().ToList(),
                         planGroups,
                         modelLabels,
                         millimetersToDocument,
@@ -424,14 +424,14 @@ namespace ClashManager.Helpers
             {
                 try
                 {
-                    for (int i = clashData.Tests.Count - 1; i >= 0; i--)
+                    for (int i = clashData.RootTests().Count - 1; i >= 0; i--)
                     {
-                        SavedItemCollection currentTests = clashData.Tests;
+                        SavedItemCollection currentTests = clashData.RootTests();
                         if (i < currentTests.Count && currentTests[i] is ClashTest)
                         {
                             int countBefore = currentTests.Count;
-                            clashData.TestsRemoveAt(i);
-                            if (clashData.Tests.Count < countBefore)
+                            clashData.RemoveRootTestAt(i);
+                            if (clashData.RootTests().Count < countBefore)
                             {
                                 removedCount++;
                             }
@@ -463,12 +463,12 @@ namespace ClashManager.Helpers
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
             HashSet<string> nameSet = new HashSet<string>(names, StringComparer.Ordinal);
-            List<(Guid Guid, string DisplayName, int Weight)> testsToRun = clashData.Tests.OfType<ClashTest>()
+            List<(Guid Guid, string DisplayName, int Weight)> testsToRun = clashData.RootTests().OfType<ClashTest>()
                 .Where(test => nameSet.Remove(test.DisplayName))
                 .Select(test => (test.Guid, test.DisplayName, 1))
                 .ToList();
 
-            if (nameSet.Count > 0 || testsToRun.Count != clashData.Tests.Count)
+            if (nameSet.Count > 0 || testsToRun.Count != clashData.RootTests().Count)
             {
                 throw new InvalidOperationException("Состав проверок в документе не совпадает с XML-шаблоном.");
             }
@@ -680,9 +680,9 @@ namespace ClashManager.Helpers
                             {
                                 using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
                                 {
-                                    int addedIndex = clashData.Tests.Count;
-                                    clashData.TestsAddCopy(nativeCopy);
-                                    ClashTest addedTest = (ClashTest)clashData.Tests[addedIndex];
+                                    int addedIndex = clashData.RootTests().Count;
+                                    clashData.AddRootTestCopy(nativeCopy);
+                                    ClashTest addedTest = (ClashTest)clashData.RootTests()[addedIndex];
                                     addedIds.Add(addedTest.Guid);
                                     testsToRun.Add((addedTest.Guid, spec.DisplayName, spec.Weight));
                                     result.AddedCount++;
@@ -731,13 +731,13 @@ namespace ClashManager.Helpers
                         if (!wasCanceled && plan.ObsoleteTests.Count > 0)
                         {
                             HashSet<Guid> obsoleteIds = new HashSet<Guid>(plan.ObsoleteTests.Select(test => test.Guid));
-                            SavedItemCollection currentTests = clashData.Tests;
+                            SavedItemCollection currentTests = clashData.RootTests();
                             for (int i = currentTests.Count - 1; i >= 0; i--)
                             {
                                 if (currentTests[i] is ClashTest test && obsoleteIds.Contains(test.Guid))
                                 {
                                     string removedName = test.DisplayName;
-                                    clashData.TestsRemoveAt(i);
+                                    clashData.RemoveRootTestAt(i);
                                     result.RemovedCount++;
                                     LogManager.Info(nameof(ClashDetectHelpers), $"Removed obsolete clash test '{removedName}'.");
                                 }
@@ -753,10 +753,10 @@ namespace ClashManager.Helpers
                     {
                         for (int i = addedIds.Count - 1; i >= 0; i--)
                         {
-                            int rollbackIndex = clashData.Tests.IndexOfGuid(addedIds[i]);
+                            int rollbackIndex = clashData.RootTests().IndexOfGuid(addedIds[i]);
                             if (rollbackIndex >= 0)
                             {
-                                clashData.TestsRemoveAt(rollbackIndex);
+                                clashData.RemoveRootTestAt(rollbackIndex);
                             }
                         }
 
@@ -1087,8 +1087,8 @@ namespace ClashManager.Helpers
                 return resolved;
             }
 
-            int index = clashData.Tests.IndexOfGuid(testId);
-            if (index >= 0 && clashData.Tests[index] is ClashTest fallback && !fallback.IsDisposed)
+            int index = clashData.RootTests().IndexOfGuid(testId);
+            if (index >= 0 && clashData.RootTests()[index] is ClashTest fallback && !fallback.IsDisposed)
             {
                 return fallback;
             }

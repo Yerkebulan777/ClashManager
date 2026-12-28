@@ -2,10 +2,20 @@
 param(
     [Parameter(Mandatory)][string]$ProjectPath,
     [string[]]$ModelNames,
-    [string]$NavisworksDir = "$env:ProgramW6432\Autodesk\Navisworks Manage 2026",
+    [string]$NavisworksDir,
     [int]$TimeoutMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
+if (-not $NavisworksDir) {
+    foreach ($year in 2026, 2027) {
+        $candidate = "$env:ProgramW6432\Autodesk\Navisworks Manage $year"
+        if (Test-Path -LiteralPath (Join-Path $candidate 'Roamer.exe')) {
+            $NavisworksDir = $candidate
+            break
+        }
+    }
+    if (-not $NavisworksDir) { throw 'Укажите каталог Navisworks Manage 2026 или 2027 в -NavisworksDir.' }
+}
 $work = Join-Path $env:TEMP ('ClashRun-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 $task = Join-Path $work 'task.xml'

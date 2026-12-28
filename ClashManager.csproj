@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>7.3</LangVersion>
-    <NavisworksInstallDir Condition="'$(NavisworksInstallDir)' == ''">$(ProgramW6432)\Autodesk\Navisworks Manage 2026</NavisworksInstallDir>
+    <DefineConstants Condition="'$(NavisworksYear)' == '2027'">$(DefineConstants);NAVISWORKS2027</DefineConstants>
     <StartAction>Program</StartAction>
     <StartProgram>$(NavisworksInstallDir)\Roamer.exe</StartProgram>
     <DeployNavisworksBundle Condition="'$(DeployNavisworksBundle)' == ''">true</DeployNavisworksBundle>
@@ -24,14 +24,24 @@
     <InternalsVisibleTo Include="ClashManager.Tests" />
   </ItemGroup>
 
-  <Target Name="VerifyNavisworks2026Sdk" BeforeTargets="ResolveReferences">
+  <Target Name="VerifyNavisworksSdk" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(NavisworksYear)' != '2026' and '$(NavisworksYear)' != '2027'"
+           Text="NavisworksYear must be 2026 or 2027." />
     <Error Condition="!Exists('$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll')"
-           Text="Navisworks 2026 API assembly not found at '$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll'. Set NavisworksInstallDir to your Navisworks Manage 2026 installation folder." />
+           Text="Navisworks API assembly not found at '$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll'. Set NavisworksInstallDir to the Navisworks Manage installation folder." />
     <Error Condition="!Exists('$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll')"
-           Text="Navisworks 2026 Clash assembly not found at '$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll'. Set NavisworksInstallDir to your Navisworks Manage 2026 installation folder." />
+           Text="Navisworks Clash assembly not found at '$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll'. Set NavisworksInstallDir to the Navisworks Manage installation folder." />
+    <GetAssemblyIdentity AssemblyFiles="$(NavisworksInstallDir)\Autodesk.Navisworks.Api.dll;$(NavisworksInstallDir)\Autodesk.Navisworks.Clash.dll">
+      <Output TaskParameter="Assemblies" ItemName="NavisworksAssemblies" />
+    </GetAssemblyIdentity>
+    <PropertyGroup>
+      <NavisworksSeries>$([MSBuild]::Subtract($(NavisworksYear), 2003))</NavisworksSeries>
+    </PropertyGroup>
+    <Error Condition="'%(NavisworksAssemblies.Version)' != '$(NavisworksSeries).0.0.0'"
+           Text="Expected Navisworks $(NavisworksYear) assemblies (version $(NavisworksSeries).0.0.0), found %(NavisworksAssemblies.Identity). Check NavisworksYear and NavisworksInstallDir." />
   </Target>
 
-  <Target Name="DeployToNavisworks2026Bundle" AfterTargets="Build" Condition="'$(DeployNavisworksBundle)' == 'true'">
+  <Target Name="DeployToNavisworksBundle" AfterTargets="Build" Condition="'$(DeployNavisworksBundle)' == 'true'">
     <ItemGroup>
       <BundleOutputFiles Include="$(TargetDir)*.dll;$(TargetDir)*.pdb"
                          Exclude="$(TargetDir)Autodesk.Navisworks.*.dll" />
@@ -41,10 +51,10 @@
           DestinationFiles="$(NavisworksBundleDir)\PackageContents.xml"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(BundleOutputFiles)"
-          DestinationFolder="$(NavisworksBundleDir)\Contents\v23"
+          DestinationFolder="$(NavisworksBundleDir)\Contents\v$(NavisworksSeries)"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(TemplateFiles)"
-          DestinationFolder="$(NavisworksBundleDir)\Contents\v23\Templates"
+          DestinationFolder="$(NavisworksBundleDir)\Contents\v$(NavisworksSeries)\Templates"
           SkipUnchangedFiles="true" />
   </Target>
 </Project>
