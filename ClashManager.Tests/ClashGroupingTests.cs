@@ -553,6 +553,7 @@ namespace ClashManager.Tests
         [InlineData(Discipline.ElectricalSystems, false, false)]
         [InlineData(Discipline.CommunicationSystems, false, false)]
         [InlineData(Discipline.FireAlarmSystems, false, false)]
+        [InlineData(Discipline.FireSuppressionSystems, false, false)]
         public void SectionKeys_UseTheAssignedModelDiscipline(Discipline discipline, bool isArchitectureOrStructure, bool isPlumbingOrHvac)
         {
             ClashGroupingSide element = new ClashGroupingSide

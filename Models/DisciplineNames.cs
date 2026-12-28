@@ -22,6 +22,8 @@ namespace ClashManager.Models
                     return "Отопление, вентиляция и кондиционирование";
                 case Discipline.FireAlarmSystems:
                     return "Пожарная сигнализация";
+                case Discipline.FireSuppressionSystems:
+                    return "Автоматическое пожаротушение";
                 default:
                     return "Не определена";
             }

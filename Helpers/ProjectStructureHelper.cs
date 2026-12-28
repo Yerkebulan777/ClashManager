@@ -27,7 +27,8 @@ namespace ClashManager.Helpers
         {
             ["AR"] = Discipline.Architecture,
             ["AS"] = Discipline.Architecture,
-            ["APT"] = Discipline.Architecture,
+            ["APT"] = Discipline.FireSuppressionSystems,
+            ["АПТ"] = Discipline.FireSuppressionSystems,
             ["KJ"] = Discipline.StructuralDesign,
             ["KR"] = Discipline.StructuralDesign,
             ["KG"] = Discipline.StructuralDesign,
@@ -47,7 +48,6 @@ namespace ClashManager.Helpers
             {
                 ["АР"] = Discipline.Architecture,
                 ["АС"] = Discipline.Architecture,
-                ["АПТ"] = Discipline.Architecture,
                 ["КЖ"] = Discipline.StructuralDesign,
                 ["КР"] = Discipline.StructuralDesign,
                 ["КГ"] = Discipline.StructuralDesign,

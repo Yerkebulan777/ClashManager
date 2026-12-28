@@ -18,7 +18,8 @@ namespace ClashManager.Models
         HeatingVentilation,    // Отопление и вентиляция (ОВ)
         PlumbingSystems,       // Водопровод и канализация (ВК)
         HVACSystems,           // Отопление, вентиляция и кондиционирование (ОВиК)
-        FireAlarmSystems       // Пожарная сигнализация (ПС)
+        FireAlarmSystems,      // Пожарная сигнализация (ПС)
+        FireSuppressionSystems // Автоматическое пожаротушение (АПТ)
     }
 
 
