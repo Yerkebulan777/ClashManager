@@ -312,6 +312,12 @@ namespace ClashManager.View
             }
 
             activeDocument = document;
+            // Null is only the pane being hidden: the isolated view stays remembered.
+            if (document != null && !ReferenceEquals(document, isolatedDocument))
+            {
+                ForgetIsolation();
+            }
+
             if (activeDocument != null && !activeDocument.IsDisposed)
             {
                 activeDocument.FileNameChanged += DocumentFileNameChanged;
@@ -570,6 +576,8 @@ namespace ClashManager.View
 
             try
             {
+                // The NWF saved below must not keep the isolated view, and new models would drop the way back.
+                RestoreIsolation();
                 fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out projectModelPaths, out failedNames);
 
                 List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
@@ -580,16 +588,13 @@ namespace ClashManager.View
                         "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
 
-                if (fileNames.Count == 0)
+                if (fileNames.Count == 0 && failedNames.Count == 0)
                 {
-                    if (failedNames.Count == 0)
-                    {
-                        MessageBox.Show(NavisApplication.Gui.MainWindow,
-                            $"В папке \"{projectPath}\" не найдено новых моделей (.nwc) для загрузки.",
-                            "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
+                    MessageBox.Show(NavisApplication.Gui.MainWindow,
+                        $"В папке \"{projectPath}\" не найдено новых моделей (.nwc) для загрузки.",
+                        "Загрузка моделей", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                else if (ReferenceEquals(document, activeDocument) && !document.IsClear)
+                else if (fileNames.Count > 0 && ReferenceEquals(document, activeDocument) && !document.IsClear)
                 {
                     step = "Сохранение NWF";
                     ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths, ConfirmNwfOverwrite);
@@ -608,11 +613,6 @@ namespace ClashManager.View
                 {
                     InvalidateExportStatus();
                     UploadPluginAllStateData();
-                }
-                else
-                {
-                    // Nothing was loaded: resume the property load canceled above.
-                    StartSearchPropertiesLoad();
                 }
             }
         }
@@ -793,8 +793,8 @@ namespace ClashManager.View
                 return false;
             }
 
-            // The check shows everything: there is no isolated view left to return from.
-            ForgetIsolation();
+            // The check shows everything, but it may also stop before that: leave no isolated view behind either way.
+            RestoreIsolation();
             string path = SelectedXmlTemplate;
             ClashRebuildResult update = path.Length > 0
                 ? RunXmlTemplate(document, clashData, path, AutoGroupResults)

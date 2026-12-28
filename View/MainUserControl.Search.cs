@@ -739,24 +739,6 @@ namespace ClashManager.View
             });
         }
 
-        private void Isolate_Click(object sender, RoutedEventArgs args)
-        {
-            if (hiddenBeforeIsolation != null)
-            {
-                RestoreView();
-                return;
-            }
-
-            RunOverConditions("Isolate", "Изолирование найденного", properties =>
-            {
-                var (matchCount, hiddenBefore) = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, properties);
-                if (hiddenBefore != null) RememberIsolation(activeDocument, hiddenBefore);
-                SearchStatus.Text = matchCount == 0
-                    ? "Ничего не найдено — вид не изменён."
-                    : $"Изолировано: {matchCount}. Остальные элементы скрыты.";
-            });
-        }
-
         private void RunOverConditions(string logName, string errorCaption, Action<Dictionary<string, DataProperty>> command)
         {
             if (activeDocument == null || Conditions.Count == 0 || !operations.TryEnter(PaneOperation.Searching))
@@ -783,7 +765,6 @@ namespace ClashManager.View
             finally
             {
                 operations.Exit();
-                StartSearchPropertiesLoad();
             }
         }
 

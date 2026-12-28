@@ -5,6 +5,7 @@ using ClashManager.ViewModels;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows;
 
 namespace ClashManager.View
 {
@@ -53,8 +54,27 @@ namespace ClashManager.View
         }
 
 
-        // Model events arrive on worker threads.
-        private void IsolatedModelsChanged(object sender, EventArgs args) => Dispatcher.Invoke(ForgetIsolation);
+        // Model events arrive on worker threads. Never wait for the UI thread: it may be waiting for this one.
+        private void IsolatedModelsChanged(object sender, EventArgs args) => Dispatcher.BeginInvoke(new Action(ForgetIsolation));
+
+
+        private void Isolate_Click(object sender, RoutedEventArgs args)
+        {
+            if (hiddenBeforeIsolation != null)
+            {
+                RestoreView();
+                return;
+            }
+
+            RunOverConditions("Isolate", "Изолирование найденного", properties =>
+            {
+                var (matchCount, hiddenBefore) = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, properties);
+                if (hiddenBefore != null) RememberIsolation(activeDocument, hiddenBefore);
+                SearchStatus.Text = matchCount == 0
+                    ? "Ничего не найдено — вид не изменён."
+                    : $"Изолировано: {matchCount}. Остальные элементы скрыты.";
+            });
+        }
 
 
         // Does nothing when the view is not isolated. A failure keeps the state, so the button can be pressed again.
@@ -90,7 +110,6 @@ namespace ClashManager.View
             finally
             {
                 operations.Exit();
-                StartSearchPropertiesLoad();
             }
         }
     }

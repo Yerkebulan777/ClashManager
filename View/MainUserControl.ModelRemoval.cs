@@ -56,6 +56,8 @@ namespace ClashManager.View
                         throw new InvalidOperationException("Состав набора изменился. Выберите модели заново.");
                     }
 
+                    // The NWF saved there must not keep the isolated view.
+                    RestoreIsolation();
                     DeleteModels(document, plannedModels, paths, saveAssembly ? assemblyPath : null, caption);
                 }
                 finally

@@ -104,7 +104,6 @@ namespace ClashManager.View
                 if (entered)
                 {
                     operations.Exit();
-                    StartSearchPropertiesLoad();
                 }
             }
         }
