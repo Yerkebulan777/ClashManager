@@ -2,6 +2,20 @@
 
 Плагин для Navisworks Manage 2026 и 2027. Проверяет коллизии в моделях NWC и сохраняет отчёты в Excel, HTML и XML.
 
+## Установка без сборки
+
+[Скачать ClashManager v1.0.0 для Navisworks Manage 2026 и 2027 (ZIP)](https://github.com/Yerkebulan777/ClashManager/releases/download/v1.0.0/ClashManager-v1.0.0-Navisworks-2026-2027.zip)
+
+Один архив содержит плагин для обеих версий Navisworks. Для работы нужны Windows x64 и .NET Framework 4.8.
+
+1. Закройте Navisworks и распакуйте ZIP.
+2. Нажмите **Win + R**, вставьте `%AppData%\Autodesk\ApplicationPlugins` и нажмите **Enter**. Если папки нет, создайте её.
+3. Скопируйте туда папку `ClashManager.bundle` из архива. При обновлении замените прежнюю папку целиком.
+4. Проверьте, что файл манифеста находится по пути `%AppData%\Autodesk\ApplicationPlugins\ClashManager.bundle\PackageContents.xml`.
+5. Запустите Navisworks Manage и откройте **IBIMTool → Загрузить модели**.
+
+## Проверка коллизий
+
 1. В **IBIMTool → Загрузить модели** выберите папку с `01_PROJECT`.
 2. На вкладке **Модели** проверьте дисциплины и отметки **Учитывать**.
 3. На вкладке **Коллизии** выберите проверки по дисциплинам или XML-шаблон. **Экспорт отчёта** пересоздаёт и запускает проверки, затем сохраняет отчёты рядом с документом.
