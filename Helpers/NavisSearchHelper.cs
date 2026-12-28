@@ -58,7 +58,7 @@ namespace ClashManager.Helpers
 
 
         // The caller disposes `Results`.
-        private static (ModelItemCollection Results, List<ConditionModel> Rows, string FirstProperty, string Description) FindByConditions(
+        private static (ModelItemCollection Results, List<ConditionModel> Rows, string FirstProperty, string LegacyName) FindByConditions(
             Document document, IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName)
         {
             if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
@@ -83,6 +83,9 @@ namespace ClashManager.Helpers
             var rows = new List<ConditionModel>(conditions.Count);
             var terms = new List<QueryTerm>(conditions.Count);
             string firstProperty = null;
+            // Before the rows: the buttons must report what the formula line shows.
+            SearchExpression.Parse(conditions, out string bracketError);
+            if (bracketError != null) throw new InvalidOperationException(bracketError);
             foreach (var condition in conditions)
             {
                 if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
@@ -96,7 +99,7 @@ namespace ClashManager.Helpers
                 rows.Add(saved);
             }
 
-            if (!query.TryAddRows(terms, out string bracketError)) throw new InvalidOperationException(bracketError);
+            query.TryAddRows(terms, out _);
             string description = SearchExpression.FormatRows(rows, row =>
                 $"{propertiesByName[row.SelectedDataPropertyName].DisplayName} {row.SearchConditionComparison} {row.ConditionValue}");
             return (rows, firstProperty, description);
@@ -269,7 +272,7 @@ namespace ClashManager.Helpers
         // What must hold together with `target`'s row; null when nothing does or the brackets do not match.
         // Unfilled rows and rows on the same property do not narrow it: «Категория = Оборудование» would leave
         // nothing else to pick.
-        internal static ExpressionNode<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
+        internal static ExpressionNode<ConditionModel> GetSuggestionFilter(IList<ConditionModel> conditions, ConditionModel target)
         {
             return SearchExpression.Narrowing(SearchExpression.Parse(conditions, out _), target,
                 row => !row.IsValidCondition() || row.SelectedDataPropertyName == target.SelectedDataPropertyName);

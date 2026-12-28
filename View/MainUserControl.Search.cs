@@ -375,7 +375,7 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            ExpressionNode<ConditionModel> filter = GetBoxFilters(condition);
+            ExpressionNode<ConditionModel> filter = GetBoxFilter(condition);
             string key = GetSuggestionKey(condition, filter);
             if (valueSuggestionCache.TryGetValue(key, out List<string> values))
             {
@@ -489,7 +489,7 @@ namespace ClashManager.View
                     continue;
                 }
 
-                if (GetSuggestionKey(condition, GetBoxFilters(condition)) != key)
+                if (GetSuggestionKey(condition, GetBoxFilter(condition)) != key)
                 {
                     // The row changed mid-scan. Only the box in use may start the next scan: two would keep cancelling each other.
                     if (finished && waiter.IsKeyboardFocusWithin) ShowValueSuggestions(waiter, waiter.IsDropDownOpen);
@@ -553,11 +553,11 @@ namespace ClashManager.View
         }
 
 
-        private ExpressionNode<ConditionModel> GetBoxFilters(ConditionModel condition)
+        private ExpressionNode<ConditionModel> GetBoxFilter(ConditionModel condition)
         {
             return condition.TypedQuery == null
                 ? null
-                : NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
+                : NavisSearchHelper.GetSuggestionFilter(Conditions, condition);
         }
 
 
@@ -601,11 +601,17 @@ namespace ClashManager.View
         }
 
 
-        private void Bracket_Click(object sender, RoutedEventArgs args)
+        private void OpenBracket_Click(object sender, RoutedEventArgs args)
         {
-            if (!(sender is FrameworkElement button) || !(button.DataContext is ConditionModel row)) return;
-            if (Equals(button.Tag, "(")) row.OpenBrackets = SearchExpression.NextBracketCount(row.OpenBrackets, Conditions.Count);
-            else row.CloseBrackets = SearchExpression.NextBracketCount(row.CloseBrackets, Conditions.Count);
+            if (sender is FrameworkElement button && button.DataContext is ConditionModel row)
+                row.OpenBrackets = SearchExpression.NextBracketCount(row.OpenBrackets, Conditions.Count);
+        }
+
+
+        private void CloseBracket_Click(object sender, RoutedEventArgs args)
+        {
+            if (sender is FrameworkElement button && button.DataContext is ConditionModel row)
+                row.CloseBrackets = SearchExpression.NextBracketCount(row.CloseBrackets, Conditions.Count);
         }
 
 

@@ -94,6 +94,12 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="AddRowsButtonStyle" TargetType="Button" BasedOn="{StaticResource RequiresPropertiesButtonStyle}">
+            <Setter Property="Template" Value="{StaticResource FlatButtonTemplate}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}" />
+            <Setter Property="Padding" Value="6,2" />
+        </Style>
         <Style TargetType="DataGrid">
             <Style.Resources>
                 <Style TargetType="Button" />
@@ -385,15 +391,10 @@
                         </ScrollViewer>
                     </Border>
                     <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
-                        <Button Content="+ Условие" Margin="0,0,4,0" Padding="6,2" Background="Transparent"
-                                Template="{StaticResource FlatButtonTemplate}"
-                                Foreground="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}"
-                                Style="{StaticResource RequiresPropertiesButtonStyle}" Click="AddCondition_Click" />
-                        <Button Content="Из XML…" Margin="0" Padding="6,2" Background="Transparent"
-                                Template="{StaticResource FlatButtonTemplate}"
-                                Foreground="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}"
-                                ToolTip="Добавить условия из XML-файла Navisworks"
-                                Style="{StaticResource RequiresPropertiesButtonStyle}" Click="LoadConditionsXml_Click" />
+                        <Button Content="+ Условие" Margin="0,0,4,0" Style="{StaticResource AddRowsButtonStyle}"
+                                Click="AddCondition_Click" />
+                        <Button Content="Из XML…" Margin="0" Style="{StaticResource AddRowsButtonStyle}"
+                                ToolTip="Добавить условия из XML-файла Navisworks" Click="LoadConditionsXml_Click" />
                     </WrapPanel>
                     <DataGrid x:Name="ConditionDataGrid"
                               ItemsSource="{Binding Conditions}"
@@ -429,7 +430,7 @@
                             <DataGridTemplateColumn Width="Auto" MinWidth="30">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
-                                        <Button Tag="(" Click="Bracket_Click"
+                                        <Button Click="OpenBracket_Click"
                                                 Content="{Binding OpenBrackets, Converter={StaticResource BracketLabel}, ConverterParameter='('}"
                                                 ToolTip="Щелчок добавляет скобку"
                                                 AutomationProperties.Name="Открывающие скобки"
@@ -534,7 +535,7 @@
                             <DataGridTemplateColumn Width="Auto" MinWidth="30">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
-                                        <Button Tag=")" Click="Bracket_Click"
+                                        <Button Click="CloseBracket_Click"
                                                 Content="{Binding CloseBrackets, Converter={StaticResource BracketLabel}, ConverterParameter=')'}"
                                                 ToolTip="Щелчок добавляет скобку"
                                                 AutomationProperties.Name="Закрывающие скобки"

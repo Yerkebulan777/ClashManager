@@ -34,7 +34,7 @@ namespace ClashManager.Helpers
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
 #endif
 
-            // `filter` comes from GetSuggestionFilters: only items that pass it are scanned.
+            // `filter` comes from GetSuggestionFilter: only items that pass it are scanned.
             public ValueScanSession(Document document, DataProperty property, int maxValues,
                 ExpressionNode<ConditionModel> filter, Dictionary<string, DataProperty> propertiesByName)
             {
