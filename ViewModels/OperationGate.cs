@@ -9,7 +9,8 @@ namespace ClashManager.ViewModels
         LoadingModels,
         Searching,
         Exporting,
-        DeletingModels
+        DeletingModels,
+        ListingTests
     }
 
 
@@ -41,7 +42,16 @@ namespace ClashManager.ViewModels
                 return false;
             }
 
-            Changed?.Invoke();
+            try
+            {
+                Changed?.Invoke();
+            }
+            catch
+            {
+                Exit();
+                throw;
+            }
+
             return true;
         }
 

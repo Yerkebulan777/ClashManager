@@ -77,14 +77,36 @@ namespace ClashManager.Tests
         }
 
 
+        // Callers open their try/finally after TryEnter, so a throwing handler must not leave the gate held.
+        [Fact]
+        public void Enter_WhenTheChangedHandlerThrows_ReleasesTheGate()
+        {
+            OperationGate gate = new OperationGate();
+            gate.Changed += () =>
+            {
+                if (gate.IsBusy)
+                {
+                    throw new InvalidOperationException();
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => gate.TryEnter(PaneOperation.Exporting));
+
+            Assert.False(gate.IsBusy);
+        }
+
+
         [Fact]
         public void Exit_WhenIdle_IsHarmless()
         {
             OperationGate gate = new OperationGate();
+            int changes = 0;
+            gate.Changed += () => changes++;
 
             gate.Exit();
 
             Assert.False(gate.IsBusy);
+            Assert.Equal(0, changes);
         }
     }
 
