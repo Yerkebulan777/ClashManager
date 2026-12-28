@@ -69,10 +69,6 @@ namespace ClashManager.Models
         }
 
 
-        // Set by the XML import on the first row of a set: while joined by OR it is never bracketed with the row above.
-        public bool StartsImportedGroup { get; set; }
-
-
         public VariantDataType SavedValueType { get; set; }
 
 
@@ -88,7 +84,6 @@ namespace ClashManager.Models
                 SearchConditionComparison = SearchConditionComparison,
                 ConditionValue = ConditionValue,
                 OrWithPrevious = OrWithPrevious,
-                StartsImportedGroup = StartsImportedGroup,
                 SavedValueType = SavedValueType
             };
         }

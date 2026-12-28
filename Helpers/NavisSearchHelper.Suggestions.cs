@@ -34,9 +34,9 @@ namespace ClashManager.Helpers
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
 #endif
 
-            // `filters` are the clauses from GetSuggestionFilters: only items that pass them are scanned. Rows that cannot be built are skipped.
+            // `filters` are the rows from GetSuggestionFilters: only items that pass them are scanned. Rows that cannot be built are skipped.
             public ValueScanSession(Document document, DataProperty property, int maxValues,
-                IEnumerable<List<ConditionModel>> filters, Dictionary<string, DataProperty> propertiesByName)
+                IEnumerable<ConditionModel> filters, Dictionary<string, DataProperty> propertiesByName)
             {
                 PropertyName = property.Name;
                 // A boolean has two values at most: stop as soon as both are seen.
@@ -46,20 +46,14 @@ namespace ClashManager.Helpers
                 {
                     search.Selection.SelectAll();
                     var query = new ElementQuery();
-                    var clauses = new List<List<QueryTerm>>();
-                    foreach (List<ConditionModel> filter in filters)
+                    var terms = new List<QueryTerm>();
+                    foreach (ConditionModel row in filters)
                     {
                         // A half-typed row does not narrow the suggestions.
-                        var terms = new List<QueryTerm>();
-                        foreach (ConditionModel row in filter)
-                        {
-                            if (TryReadValue(row, propertiesByName, out var value, out _, out _)) terms.Add(new QueryTerm(row, value));
-                        }
-
-                        if (terms.Count > 0) clauses.Add(terms);
+                        if (TryReadValue(row, propertiesByName, out var value, out _, out _)) terms.Add(new QueryTerm(row, value));
                     }
 
-                    query.AddClauses(clauses);
+                    query.AddAlternative(terms);
                     query.Apply(search, PropertyName);
                     items = search.FindIncremental(document, false).GetEnumerator();
                 }

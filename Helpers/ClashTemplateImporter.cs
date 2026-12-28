@@ -76,8 +76,7 @@ namespace ClashManager.Helpers
                     SelectedDataPropertyName = row.Property,
                     SearchConditionComparison = ToSearchComparison(row.Comparison),
                     ConditionValue = row.GridValue,
-                    OrWithPrevious = row.StartsGroup,
-                    StartsImportedGroup = row.StartsGroup
+                    OrWithPrevious = row.StartsGroup
                 })
                 .ToList();
         }

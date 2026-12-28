@@ -30,12 +30,39 @@ namespace ClashManager.Helpers
         }
 
 
-        // One search for all rows: conditions are ANDed, a row with OrWithPrevious starts a new OR group (see GroupRows
-        // for the rows of one property, which are bracketed instead). The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
+        // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
+        // The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
         public static (SearchPreset Saved, List<SearchPreset> Presets, bool PresetExisted, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
             if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
+            Stopwatch findTime = Stopwatch.StartNew();
+            var (results, rows, firstProperty, legacyName) = FindByConditions(document, conditions, propertiesByName);
+            using (results)
+            {
+                long findMs = findTime.ElapsedMilliseconds;
+                // The preset is written before the folder is applied: exclusions read from the XML, and a
+                // failed apply heals itself when the same conditions are searched again (the reuse keeps the name).
+                var reserved = ReservedNames(document).ToList();
+                var presets = SearchPreset.Load(reserved);
+                int previousCount = presets.Count;
+                var saved = SearchPreset.Save(presets, firstProperty, rows, reserved);
+                long presetMs = findTime.ElapsedMilliseconds - findMs;
+                if (results.Count > 0)
+                {
+                    ApplySearchResults(document, saved.Name, results, legacyName);
+                }
+                LogManager.Info(nameof(NavisSearchHelper),
+                    $"Property search: preset='{saved.Name}', rows={rows.Count}, matches={results.Count}, findMs={findMs}, presetMs={presetMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
+                return (saved, presets, presets.Count == previousCount, results.Count);
+            }
+        }
+
+
+        // The caller disposes `Results`.
+        private static (ModelItemCollection Results, List<ConditionModel> Rows, string FirstProperty, string Description) FindByConditions(
+            Document document, IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName)
+        {
             using (var search = new Search())
             {
                 search.PruneBelowMatch = false;
@@ -43,26 +70,7 @@ namespace ClashManager.Helpers
                 var query = new ElementQuery();
                 var (rows, firstProperty, description) = BuildRows(conditions, propertiesByName, query);
                 query.Apply(search);
-                string legacyName = description;
-                Stopwatch findTime = Stopwatch.StartNew();
-                using (ModelItemCollection results = search.FindAll(document, true))
-                {
-                    long findMs = findTime.ElapsedMilliseconds;
-                    // The preset is written before the folder is applied: exclusions read from the XML, and a
-                    // failed apply heals itself when the same conditions are searched again (the reuse keeps the name).
-                    var reserved = ReservedNames(document).ToList();
-                    var presets = SearchPreset.Load(reserved);
-                    int previousCount = presets.Count;
-                    var saved = SearchPreset.Save(presets, firstProperty, rows, reserved);
-                    long presetMs = findTime.ElapsedMilliseconds - findMs;
-                    if (results.Count > 0)
-                    {
-                        ApplySearchResults(document, saved.Name, results, legacyName);
-                    }
-                    LogManager.Info(nameof(NavisSearchHelper),
-                        $"Property search: preset='{saved.Name}', rows={rows.Count}, matches={results.Count}, findMs={findMs}, presetMs={presetMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
-                    return (saved, presets, presets.Count == previousCount, results.Count);
-                }
+                return (search.FindAll(document, true), rows, firstProperty, description);
             }
         }
 
@@ -103,23 +111,16 @@ namespace ClashManager.Helpers
             Dictionary<string, DataProperty> propertiesByName)
         {
             if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
-            using (var search = new Search())
+            var (results, rows, _, _) = FindByConditions(document, conditions, propertiesByName);
+            using (results)
             {
-                search.PruneBelowMatch = false;
-                search.Selection.SelectAll();
-                var query = new ElementQuery();
-                var (rows, _, _) = BuildRows(conditions, propertiesByName, query);
-                query.Apply(search);
-                using (ModelItemCollection results = search.FindAll(document, true))
+                if (results.Count > 0)
                 {
-                    if (results.Count > 0)
-                    {
-                        ApplyIsolation(document, results);
-                    }
-                    LogManager.Info(nameof(NavisSearchHelper),
-                        $"Isolate: rows={rows.Count}, matches={results.Count}.");
-                    return results.Count;
+                    ApplyIsolation(document, results);
                 }
+                LogManager.Info(nameof(NavisSearchHelper),
+                    $"Isolate: rows={rows.Count}, matches={results.Count}.");
+                return results.Count;
             }
         }
 
@@ -185,17 +186,16 @@ namespace ClashManager.Helpers
             // Any alternative is a match; the terms of one must all hold.
             private readonly List<List<QueryTerm>> alternatives = new List<List<QueryTerm>>();
 
-            // One expression as its rows show it. Separate calls are alternatives: presets never share a bracket.
+            // One expression as its rows show it. Separate calls are alternatives.
             public void AddRows(IList<QueryTerm> rows)
             {
-                foreach (var group in GroupRows(rows, term => term.Row.OrWithPrevious, term => term.Row.SelectedDataPropertyName,
-                    term => term.Row.StartsImportedGroup))
-                    AddClauses(group);
+                alternatives.AddRange(SplitByOr(rows, term => term.Row.OrWithPrevious));
             }
 
-            public void AddClauses(IEnumerable<List<QueryTerm>> clauses)
+            // Empty terms match everything that has the required property.
+            public void AddAlternative(List<QueryTerm> terms)
             {
-                alternatives.AddRange(Expand(clauses));
+                alternatives.Add(terms);
             }
 
             public void Apply(Search search, string requiredProperty = null)
@@ -265,69 +265,38 @@ namespace ClashManager.Helpers
         }
 
 
-        // The filled rows that narrow `target`, as clauses that must all hold (the rows of one clause are alternatives).
-        internal static List<List<ConditionModel>> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
+        // The other filled rows of `target`'s AND group: rows of other groups are alternatives to it.
+        // Rows on the same property do not narrow it: «Категория = Оборудование» would leave nothing else to pick.
+        internal static List<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
         {
-            return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName,
-                    row => row.StartsImportedGroup)
-                .Select(clause => clause.Where(row => row.IsValidCondition()).ToList())
-                .Where(clause => clause.Count > 0)
+            return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName)
+                .Where(row => row.IsValidCondition())
                 .ToList();
         }
 
 
-        // The clauses of `target`'s OR group: other groups are alternatives to it. Rows on the same property do not
-        // narrow it: «Категория = Оборудование» would leave nothing else to pick.
-        internal static IEnumerable<List<T>> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> orWithPrevious,
-            Func<T, string> property, Func<T, bool> startsImportedGroup)
+        // Generic so tests run without the Navisworks assemblies.
+        internal static IEnumerable<T> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> orWithPrevious, Func<T, string> property)
         {
             // A row removed while its values are still loading is in no group: nothing narrows it.
-            return GroupRows(rows, orWithPrevious, property, startsImportedGroup)
-                .Where(group => group.Any(clause => clause.Contains(target)))
+            return SplitByOr(rows, orWithPrevious)
+                .Where(group => group.Contains(target))
                 .SelectMany(group => group)
-                .Where(clause => property(clause[0]) != property(target));
+                .Where(row => property(row) != property(target));
         }
 
 
-        // OR groups of AND clauses of alternative rows. AND binds tighter than OR, except that neighbouring rows of one
-        // property joined only by OR are one clause: «Категория A, or Категория B, and Имя» is (A or B) and Имя.
-        // Rows of one property that mix AND and OR (two number ranges) keep the usual precedence, and so do the sets of
-        // an imported file. Generic so tests run without the Navisworks assemblies.
-        internal static List<List<List<T>>> GroupRows<T>(IList<T> rows, Func<T, bool> orWithPrevious, Func<T, string> property,
-            Func<T, bool> startsImportedGroup)
+        // AND groups of rows, any of which may match: AND binds tighter than OR.
+        internal static List<List<T>> SplitByOr<T>(IList<T> rows, Func<T, bool> orWithPrevious)
         {
-            var groups = new List<List<List<T>>>();
-            for (int start = 0, end; start < rows.Count; start = end)
+            var groups = new List<List<T>>();
+            foreach (T row in rows)
             {
-                bool onlyOr = true;
-                for (end = start + 1; end < rows.Count && property(rows[end]) == property(rows[start])
-                    && !(orWithPrevious(rows[end]) && startsImportedGroup(rows[end])); end++)
-                {
-                    onlyOr &= orWithPrevious(rows[end]);
-                }
-
-                List<T> run = rows.Skip(start).Take(end - start).ToList();
-                foreach (List<T> clause in onlyOr ? new[] { run } : run.Select(row => new List<T> { row }))
-                {
-                    if (groups.Count == 0 || orWithPrevious(clause[0])) groups.Add(new List<List<T>>());
-                    groups[groups.Count - 1].Add(clause);
-                }
+                if (groups.Count == 0 || orWithPrevious(row)) groups.Add(new List<T>());
+                groups[groups.Count - 1].Add(row);
             }
 
             return groups;
-        }
-
-
-        // Every way to take one alternative from each clause (Navisworks search has no brackets).
-        internal static List<List<T>> Expand<T>(IEnumerable<List<T>> clauses)
-        {
-            var combinations = new List<List<T>> { new List<T>() };
-            foreach (List<T> clause in clauses)
-            {
-                combinations = combinations.SelectMany(head => clause.Select(term => new List<T>(head) { term })).ToList();
-            }
-
-            return combinations;
         }
 
 

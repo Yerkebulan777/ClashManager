@@ -76,20 +76,9 @@ namespace ClashManager.Tests
         {
             var rows = Rows("category name category |name");
 
-            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property, row => row.Imported);
+            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property);
 
-            Assert.Equal(expected, string.Join(" ", narrowing.SelectMany(clause => clause).Select(row => row.Id)));
-        }
-
-
-        [Fact]
-        public void BracketOfTheAndGroup_NarrowsAsOneClause()
-        {
-            var rows = Rows("category |category name");
-
-            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[2], row => row.Or, row => row.Property, row => row.Imported);
-
-            Assert.Equal("0,1", string.Join("&", narrowing.Select(clause => string.Join(",", clause.Select(row => row.Id)))));
+            Assert.Equal(expected, string.Join(" ", narrowing.Select(row => row.Id)));
         }
 
 
@@ -98,65 +87,30 @@ namespace ClashManager.Tests
         {
             var rows = Rows("category name");
 
-            Assert.Empty(NavisSearchHelper.NarrowingRows(rows, (Id: 7, Or: false, Property: "name", Imported: false), row => row.Or,
-                row => row.Property, row => row.Imported));
+            Assert.Empty(NavisSearchHelper.NarrowingRows(rows, (Id: 7, Or: false, Property: "name"), row => row.Or, row => row.Property));
         }
 
 
-        // Expected: «|» between OR groups, «&» between their clauses, «,» between the alternatives of a clause.
+        // Expected: «|» between OR groups, «&» between the rows of one. Rows of one property get no special treatment:
+        // presets saved by the released version must keep their meaning.
         [Theory]
-        [InlineData("category |category name", "0,1&2")]
-        [InlineData("name category |category |category", "0&1,2,3")]
+        [InlineData("category |category name", "0|1&2")]
         [InlineData("category name |category name", "0&1|2&3")]
-        [InlineData("length length |length length", "0&1|2&3")]
-        [InlineData("category |name |name", "0|1,2")]
-        // «!» starts a group read from XML: it keeps the file's meaning while the row is still joined by OR.
-        [InlineData("category |category! name", "0|1&2")]
-        [InlineData("category! |category name", "0,1&2")]
-        [InlineData("category category! name", "0&1&2")]
-        public void OnlyOrRowsOfOneProperty_AreBracketed(string input, string expected)
+        [InlineData("category |name |name", "0|1|2")]
+        [InlineData("|category name", "0&1")]
+        public void AndBindsTighterThanOr(string input, string expected)
         {
-            var groups = NavisSearchHelper.GroupRows(Rows(input), row => row.Or, row => row.Property, row => row.Imported);
+            var groups = NavisSearchHelper.SplitByOr(Rows(input), row => row.Or);
 
-            Assert.Equal(expected, string.Join("|", groups.Select(group =>
-                string.Join("&", group.Select(clause => string.Join(",", clause.Select(row => row.Id)))))));
-        }
-
-
-        [Fact]
-        public void Expanding_TakesOneAlternativeFromEveryClause()
-        {
-            var clauses = new[] { new List<int> { 1, 2 }, new List<int> { 3 }, new List<int> { 4, 5 } };
-
-            var expanded = NavisSearchHelper.Expand(clauses);
-
-            Assert.Equal("134 135 234 235", string.Join(" ", expanded.Select(terms => string.Concat(terms))));
-        }
-
-
-        [Fact]
-        public void SetsReadFromXml_AreNeverBracketedTogether()
-        {
-            // Ducts, then pipe fittings of at least 100 mm: two sets of one file.
-            var rows = new List<ExchangeSearchRow>
-            {
-                new ExchangeSearchRow { Property = "category", GridValue = "ducts", StartsGroup = true },
-                new ExchangeSearchRow { Property = "category", GridValue = "fittings", StartsGroup = true },
-                new ExchangeSearchRow { Property = "size", GridValue = "100" },
-            };
-
-            var groups = NavisSearchHelper.GroupRows(rows, row => row.StartsGroup, row => row.Property, row => row.StartsGroup);
-
-            Assert.Equal("ducts|fittings&100", string.Join("|", groups.Select(group =>
-                string.Join("&", group.Select(clause => string.Join(",", clause.Select(row => row.GridValue)))))));
+            Assert.Equal(expected, string.Join("|", groups.Select(group => string.Join("&", group.Select(row => row.Id)))));
         }
 
 
         // «category |name» is two rows, the second joined by OR.
-        private static (int Id, bool Or, string Property, bool Imported)[] Rows(string input)
+        private static (int Id, bool Or, string Property)[] Rows(string input)
         {
             return input.Split(' ')
-                .Select((token, id) => (id, token.StartsWith("|"), token.Trim('|', '!'), token.EndsWith("!")))
+                .Select((token, id) => (id, token.StartsWith("|"), token.Trim('|')))
                 .ToArray();
         }
 

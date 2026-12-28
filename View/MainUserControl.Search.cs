@@ -354,11 +354,10 @@ namespace ClashManager.View
 
 
         // Values depend on the other rows ANDed with this one, so the cache key carries them.
-        private static string GetSuggestionKey(ConditionModel condition, List<List<ConditionModel>> filters)
+        private static string GetSuggestionKey(ConditionModel condition, List<ConditionModel> filters)
         {
-            // \u001d separates the clauses: «A или B» and «A и B» must not share a list.
-            return condition.SelectedDataPropertyName + string.Concat(filters.Select(clause => "\u001d" + string.Concat(clause.Select(filter =>
-                $"\u001f{filter.SelectedDataPropertyName}\u001e{filter.SearchConditionComparison}\u001e{filter.ConditionValue}"))));
+            return condition.SelectedDataPropertyName + string.Concat(filters.Select(filter =>
+                $"\u001f{filter.SelectedDataPropertyName}\u001e{filter.SearchConditionComparison}\u001e{filter.ConditionValue}"));
         }
 
 
@@ -372,7 +371,7 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            List<List<ConditionModel>> filters = GetBoxFilters(condition);
+            List<ConditionModel> filters = GetBoxFilters(condition);
             string key = GetSuggestionKey(condition, filters);
             if (valueSuggestionCache.TryGetValue(key, out List<string> values))
             {
@@ -550,10 +549,10 @@ namespace ClashManager.View
         }
 
 
-        private List<List<ConditionModel>> GetBoxFilters(ConditionModel condition)
+        private List<ConditionModel> GetBoxFilters(ConditionModel condition)
         {
             return condition.TypedQuery == null
-                ? new List<List<ConditionModel>>()
+                ? new List<ConditionModel>()
                 : NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
         }
 
