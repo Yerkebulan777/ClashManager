@@ -75,6 +75,11 @@ namespace ClashManager.Models
 
         public VariantDataType SavedValueType { get; set; }
 
+
+        // UI state, never saved: the text typed into the value box, or null after its arrow, which offers every value
+        // of the property. A typed query also narrows the values by the other rows.
+        internal string TypedQuery { get; set; }
+
         internal ConditionModel Copy()
         {
             return new ConditionModel
