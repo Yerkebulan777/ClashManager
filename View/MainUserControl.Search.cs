@@ -353,11 +353,12 @@ namespace ClashManager.View
         }
 
 
-        // Values depend on the other rows ANDed with this one, so the cache key carries them.
-        private static string GetSuggestionKey(ConditionModel condition, List<ConditionModel> filters)
+        // Values depend on what must hold together with this row, so the cache key carries it.
+        private static string GetSuggestionKey(ConditionModel condition, ExpressionNode<ConditionModel> filter)
         {
-            return condition.SelectedDataPropertyName + string.Concat(filters.Select(filter =>
-                $"\u001f{filter.SelectedDataPropertyName}\u001e{filter.SearchConditionComparison}\u001e{filter.ConditionValue}"));
+            return filter == null ? condition.SelectedDataPropertyName : condition.SelectedDataPropertyName + "\u001f" +
+                SearchExpression.Format(filter, row =>
+                    $"{row.SelectedDataPropertyName}\u001e{row.SearchConditionComparison}\u001e{row.ConditionValue}");
         }
 
 
@@ -371,8 +372,8 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            List<ConditionModel> filters = GetBoxFilters(condition);
-            string key = GetSuggestionKey(condition, filters);
+            ExpressionNode<ConditionModel> filter = GetBoxFilters(condition);
+            string key = GetSuggestionKey(condition, filter);
             if (valueSuggestionCache.TryGetValue(key, out List<string> values))
             {
                 if (valueScan == null) ShowValueColumnState(values);
@@ -399,7 +400,7 @@ namespace ClashManager.View
                 try
                 {
                     job = new ValueScanJob(key,
-                        new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions, filters, propertiesByName));
+                        new NavisSearchHelper.ValueScanSession(activeDocument, property, MaxValueSuggestions, filter, propertiesByName));
                 }
                 catch (Exception ex)
                 {
@@ -549,10 +550,10 @@ namespace ClashManager.View
         }
 
 
-        private List<ConditionModel> GetBoxFilters(ConditionModel condition)
+        private ExpressionNode<ConditionModel> GetBoxFilters(ConditionModel condition)
         {
             return condition.TypedQuery == null
-                ? new List<ConditionModel>()
+                ? null
                 : NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
         }
 

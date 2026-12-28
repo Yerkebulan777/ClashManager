@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 
 
 namespace ClashManager.Helpers
@@ -30,7 +29,7 @@ namespace ClashManager.Helpers
         }
 
 
-        // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
+        // One search for all rows: brackets first, then AND, then OR (a row with OrWithPrevious).
         // The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
         public static (SearchPreset Saved, List<SearchPreset> Presets, bool PresetExisted, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
@@ -76,33 +75,31 @@ namespace ClashManager.Helpers
 
 
         // Validates the rows, queues them in the query and returns saved copies with the type bound.
-        // `description` mirrors the legacy folder title: first property, comparison and value of every row.
+        // `description` mirrors the legacy folder title: property, comparison and value of every row. Brackets keep
+        // a bracketed search from taking over the folder of the same rows without them.
         private static (List<ConditionModel> Rows, string FirstProperty, string Description) BuildRows(
             IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName, ElementQuery query)
         {
             var rows = new List<ConditionModel>(conditions.Count);
             var terms = new List<QueryTerm>(conditions.Count);
-            var description = new StringBuilder();
             string firstProperty = null;
             foreach (var condition in conditions)
             {
                 if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
                     throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
 
-                bool startsGroup = rows.Count > 0 && condition.OrWithPrevious;
                 terms.Add(new QueryTerm(condition, value));
                 if (rows.Count == 0) firstProperty = property.DisplayName;
-                else description.Append(startsGroup ? " ИЛИ " : " И ");
-                description.Append(property.DisplayName).Append(' ').Append(condition.SearchConditionComparison)
-                    .Append(' ').Append(condition.ConditionValue);
 
                 var saved = condition.Copy();
                 saved.SavedValueType = property.DataType;
                 rows.Add(saved);
             }
 
-            query.AddRows(terms);
-            return (rows, firstProperty, description.ToString());
+            if (!query.TryAddRows(terms, out string bracketError)) throw new InvalidOperationException(bracketError);
+            string description = SearchExpression.FormatRows(rows, row =>
+                $"{propertiesByName[row.SelectedDataPropertyName].DisplayName} {row.SearchConditionComparison} {row.ConditionValue}");
+            return (rows, firstProperty, description);
         }
 
 
@@ -183,16 +180,20 @@ namespace ClashManager.Helpers
             // Any alternative is a match; the terms of one must all hold.
             private readonly List<List<QueryTerm>> alternatives = new List<List<QueryTerm>>();
 
-            // One expression as its rows show it. Separate calls are alternatives.
-            public void AddRows(IList<QueryTerm> rows)
+            // One formula as its rows and brackets show it; separate calls are alternatives.
+            // False with the reason when the brackets do not match.
+            public bool TryAddRows(IList<QueryTerm> rows, out string error)
             {
-                alternatives.AddRange(SplitByOr(rows, term => term.Row.OrWithPrevious));
+                var byRow = rows.ToDictionary(term => term.Row);
+                var formula = SearchExpression.Parse(rows.Select(term => term.Row).ToList(), out error);
+                if (formula != null) Add(SearchExpression.Map(formula, row => byRow[row]));
+                return error == null;
             }
 
-            // Empty terms match everything that has the required property.
-            public void AddAlternative(List<QueryTerm> terms)
+            // A null formula matches everything that has the required property.
+            public void Add(ExpressionNode<QueryTerm> formula)
             {
-                alternatives.Add(terms);
+                alternatives.AddRange(SearchExpression.Expand(formula));
             }
 
             // Repeat the complete expression per schema: (A AND B) OR (legacy A AND legacy B).
@@ -251,7 +252,8 @@ namespace ClashManager.Helpers
                     }
 
                     rowCount += rows.Count;
-                    query.AddRows(terms);
+                    if (!query.TryAddRows(terms, out string error))
+                        throw new InvalidOperationException($"Заготовка «{preset.Name}»: {error}");
                 }
 
                 query.Apply(search);
@@ -264,38 +266,13 @@ namespace ClashManager.Helpers
         }
 
 
-        // The other filled rows of `target`'s AND group: rows of other groups are alternatives to it.
-        // Rows on the same property do not narrow it: «Категория = Оборудование» would leave nothing else to pick.
-        internal static List<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
+        // What must hold together with `target`'s row; null when nothing does or the brackets do not match.
+        // Unfilled rows and rows on the same property do not narrow it: «Категория = Оборудование» would leave
+        // nothing else to pick.
+        internal static ExpressionNode<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
         {
-            return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName)
-                .Where(row => row.IsValidCondition())
-                .ToList();
-        }
-
-
-        // Generic so tests run without the Navisworks assemblies.
-        internal static IEnumerable<T> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> orWithPrevious, Func<T, string> property)
-        {
-            // A row removed while its values are still loading is in no group: nothing narrows it.
-            return SplitByOr(rows, orWithPrevious)
-                .Where(group => group.Contains(target))
-                .SelectMany(group => group)
-                .Where(row => property(row) != property(target));
-        }
-
-
-        // AND groups of rows, any of which may match: AND binds tighter than OR.
-        internal static List<List<T>> SplitByOr<T>(IList<T> rows, Func<T, bool> orWithPrevious)
-        {
-            var groups = new List<List<T>>();
-            foreach (T row in rows)
-            {
-                if (groups.Count == 0 || orWithPrevious(row)) groups.Add(new List<T>());
-                groups[groups.Count - 1].Add(row);
-            }
-
-            return groups;
+            return SearchExpression.Narrowing(SearchExpression.Parse(conditions, out _), target,
+                row => !row.IsValidCondition() || row.SelectedDataPropertyName == target.SelectedDataPropertyName);
         }
 
 

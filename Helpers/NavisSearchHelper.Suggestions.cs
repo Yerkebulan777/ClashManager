@@ -34,9 +34,9 @@ namespace ClashManager.Helpers
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
 #endif
 
-            // `filters` are the rows from GetSuggestionFilters: only items that pass them are scanned. Rows that cannot be built are skipped.
+            // `filter` comes from GetSuggestionFilters: only items that pass it are scanned.
             public ValueScanSession(Document document, DataProperty property, int maxValues,
-                IEnumerable<ConditionModel> filters, Dictionary<string, DataProperty> propertiesByName)
+                ExpressionNode<ConditionModel> filter, Dictionary<string, DataProperty> propertiesByName)
             {
                 PropertyName = property.Name;
                 // A boolean has two values at most: stop as soon as both are seen.
@@ -46,13 +46,9 @@ namespace ClashManager.Helpers
                 {
                     search.Selection.SelectAll();
                     var query = new ElementQuery();
-                    var terms = new List<QueryTerm>();
-                    foreach (ConditionModel row in filters)
-                    {
-                        if (TryReadValue(row, propertiesByName, out var value, out _, out _)) terms.Add(new QueryTerm(row, value));
-                    }
-
-                    query.AddAlternative(terms);
+                    // A row that cannot be built drops out like an unfilled one.
+                    query.Add(SearchExpression.Map(filter, row =>
+                        TryReadValue(row, propertiesByName, out var value, out _, out _) ? new QueryTerm(row, value) : null));
                     query.Apply(search, PropertyName);
                     items = search.FindIncremental(document, false).GetEnumerator();
                 }

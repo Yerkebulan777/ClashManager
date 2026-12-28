@@ -100,6 +100,21 @@ namespace ClashManager.Tests
         }
 
         [Fact]
+        public void NameShowsTheBrackets()
+        {
+            Assert.Equal("(Обобщенные модели или Оборудование) и ~Задание",
+                SearchPreset.ShortName("Категория", "=", "Обобщенные модели", new string[0],
+                    new[] { (true, "Оборудование"), (false, "~Задание") }, new[] { (1, 0), (0, 1), (0, 0) }));
+        }
+
+        [Fact]
+        public void TruncatedNameHasNoBrackets()
+        {
+            Assert.DoesNotContain("(", SearchPreset.ShortName("Тип", "=", new string('а', 60), new string[0],
+                new[] { (true, new string('б', 60)) }, new[] { (1, 0), (0, 1) }));
+        }
+
+        [Fact]
         public void ShortNameKeepsValidXmlWhenCuttingASurrogatePair()
         {
             string start = new string('x', 92);

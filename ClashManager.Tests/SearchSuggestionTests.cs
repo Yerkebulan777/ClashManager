@@ -68,53 +68,6 @@ namespace ClashManager.Tests
         }
 
 
-        [Theory]
-        [InlineData(2, "1")]
-        [InlineData(1, "0 2")]
-        [InlineData(3, "")]
-        public void OnlyOtherPropertiesOfTheAndGroup_NarrowTheSuggestions(int target, string expected)
-        {
-            var rows = Rows("category name category |name");
-
-            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property);
-
-            Assert.Equal(expected, string.Join(" ", narrowing.Select(row => row.Id)));
-        }
-
-
-        [Fact]
-        public void RemovedRow_IsNarrowedByNothing()
-        {
-            var rows = Rows("category name");
-
-            Assert.Empty(NavisSearchHelper.NarrowingRows(rows, (Id: 7, Or: false, Property: "name"), row => row.Or, row => row.Property));
-        }
-
-
-        // Expected: «|» between OR groups, «&» between the rows of one. Rows of one property get no special treatment:
-        // presets saved by the released version must keep their meaning.
-        [Theory]
-        [InlineData("category |category name", "0|1&2")]
-        [InlineData("category name |category name", "0&1|2&3")]
-        [InlineData("category |name |name", "0|1|2")]
-        [InlineData("|category name", "0&1")]
-        public void AndBindsTighterThanOr(string input, string expected)
-        {
-            var groups = NavisSearchHelper.SplitByOr(Rows(input), row => row.Or);
-
-            Assert.Equal(expected, string.Join("|", groups.Select(group => string.Join("&", group.Select(row => row.Id)))));
-        }
-
-
-        // «category |name» is two rows, the second joined by OR.
-        private static (int Id, bool Or, string Property)[] Rows(string input)
-        {
-            return input.Split(' ')
-                .Select((token, id) => (id, token.StartsWith("|"), token.Trim('|')))
-                .ToArray();
-        }
-
-
         [Fact]
         public void Result_IsCappedAndKeepsTheOrderOfTheInput()
         {

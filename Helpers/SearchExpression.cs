@@ -106,6 +106,7 @@ namespace ClashManager.Helpers
 
         // The alternatives of the formula: any one is a match, the rows of one must all hold.
         // No formula is one empty alternative.
+        // shortcut: the alternatives multiply with every AND of ORs; cap them if formulas grow past a few groups.
         public static List<List<T>> Expand<T>(ExpressionNode<T> node) where T : class
         {
             if (node == null) return new List<List<T>> { new List<T>() };

@@ -1,11 +1,13 @@
 ﻿using Autodesk.Navisworks.Api;
+using ClashManager.Helpers;
 using ClashManager.ViewModels;
+using System;
 using System.Collections.Generic;
 
 
 namespace ClashManager.Models
 {
-    public sealed class ConditionModel : ViewModelBase
+    public sealed class ConditionModel : ViewModelBase, IExpressionRow
     {
 
         private SearchConditionComparison condition = SearchConditionComparison.None;
@@ -69,6 +71,31 @@ namespace ClashManager.Models
         }
 
 
+        // The «(» before the row and the «)» after it.
+        private int openBrackets;
+        public int OpenBrackets
+        {
+            get => openBrackets;
+            set
+            {
+                openBrackets = Math.Max(0, value);
+                OnPropertyChanged(nameof(OpenBrackets));
+            }
+        }
+
+
+        private int closeBrackets;
+        public int CloseBrackets
+        {
+            get => closeBrackets;
+            set
+            {
+                closeBrackets = Math.Max(0, value);
+                OnPropertyChanged(nameof(CloseBrackets));
+            }
+        }
+
+
         public VariantDataType SavedValueType { get; set; }
 
 
@@ -84,6 +111,8 @@ namespace ClashManager.Models
                 SearchConditionComparison = SearchConditionComparison,
                 ConditionValue = ConditionValue,
                 OrWithPrevious = OrWithPrevious,
+                OpenBrackets = OpenBrackets,
+                CloseBrackets = CloseBrackets,
                 SavedValueType = SavedValueType
             };
         }

@@ -147,6 +147,7 @@ namespace ClashManager.Models
                 if (a.SelectedDataPropertyName != b.SelectedDataPropertyName ||
                     a.SearchConditionComparison != b.SearchConditionComparison ||
                     a.ConditionValue != b.ConditionValue || a.SavedValueType != b.SavedValueType ||
+                    a.OpenBrackets != b.OpenBrackets || a.CloseBrackets != b.CloseBrackets ||
                     (i > 0 && a.OrWithPrevious != b.OrWithPrevious)) return false;
             }
             return true;
@@ -185,7 +186,8 @@ namespace ClashManager.Models
         private static string NameFor(string property, List<ConditionModel> rows, IEnumerable<string> taken)
         {
             return ShortName(property, ComparisonLabel(rows[0].SearchConditionComparison.ToString()), rows[0].ConditionValue, taken,
-                rows.Skip(1).Select(r => (r.OrWithPrevious, ConditionMark(r.SearchConditionComparison.ToString(), r.ConditionValue))));
+                rows.Skip(1).Select(r => (r.OrWithPrevious, ConditionMark(r.SearchConditionComparison.ToString(), r.ConditionValue))),
+                rows.Select(r => (r.OpenBrackets, r.CloseBrackets)).ToList());
         }
 
         // Pure string logic so unit tests never load the Navisworks API.
@@ -199,8 +201,9 @@ namespace ClashManager.Models
         }
 
         // All row values joined by "и"/"или" (the last ones counted as "+N" when too long): "Оборудование или Обобщенные модели и ~Задание".
+        // `brackets`, one pair per row, are shown only when every row fits: a cut name would leave them unpaired.
         internal static string ShortName(string property, string comparison, string value, IEnumerable<string> names,
-            IEnumerable<(bool Or, string Mark)> rest = null)
+            IEnumerable<(bool Or, string Mark)> rest = null, IList<(int Open, int Close)> brackets = null)
         {
             var taken = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
             // A category value ("Оборудование") names the preset by itself, so the property word is dropped;
@@ -210,13 +213,16 @@ namespace ClashManager.Models
             string head = category
                 ? (comparison == "=" ? "" : comparison + " ") + value.Trim()
                 : $"{trimmedProperty} {comparison} {value.Trim()}";
-            var parts = new List<string> { head };
-            if (rest != null)
-                parts.AddRange(rest.Where(r => r.Mark != null).Select(r => (r.Or ? " или " : " и ") + r.Mark));
+            var rows = new List<(string Joiner, string Mark)> { ("", head) };
+            if (rest != null) rows.AddRange(rest.Select(r => (r.Or ? " или " : " и ", r.Mark)));
+            var parts = rows.Where(r => r.Mark != null).Select(r => r.Joiner + r.Mark).ToList();
+            string bracketed = brackets == null || parts.Count != rows.Count ? null : string.Concat(rows.Select((r, i) =>
+                r.Joiner + new string('(', brackets[i].Open) + r.Mark + new string(')', brackets[i].Close)));
             for (int n = 1; ; n++)
             {
                 string suffix = n == 1 ? "" : $" ({n})";
-                string name = FitName(parts, MaxNameLength - suffix.Length) + suffix;
+                int limit = MaxNameLength - suffix.Length;
+                string name = (bracketed?.Length <= limit ? Clip(bracketed, limit) : FitName(parts, limit)) + suffix;
                 if (!taken.Contains(name)) return name;
             }
         }
