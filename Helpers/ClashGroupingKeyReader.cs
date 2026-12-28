@@ -189,7 +189,8 @@ namespace ClashManager.Helpers
                     break;
                 }
 
-                // Every object read here is a native wrapper with a finalizer: freed at once, only strings are kept.
+                // Native objects are freed at once, only strings are kept. Never dispose `category.Properties`: the
+                // category hands out the same collection again and frees it itself.
                 using (PropertyCategoryCollection categories = node.PropertyCategories)
                 {
                     if (categories == null)
@@ -200,11 +201,9 @@ namespace ClashManager.Helpers
                     using (PropertyCategory level = categories.FindCategoryByDisplayName("Level") ?? categories.FindCategoryByDisplayName("Уровень"))
                     using (PropertyCategory element = categories.FindCategoryByName(NavisSearchHelper.ElementCategoryName)
                         ?? categories.FindCategoryByDisplayName("Element") ?? categories.FindCategoryByDisplayName("Элемент"))
-                    using (DataPropertyCollection levelProperties = level?.Properties)
-                    using (DataPropertyCollection elementProperties = element?.Properties)
                     {
-                        string name = ReadStoreyValue(levelProperties?.FindPropertyByName(RevitElementNameProperty))
-                            ?? ReadStoreyParameter(elementProperties);
+                        string name = ReadStoreyValue(level?.Properties.FindPropertyByName(RevitElementNameProperty))
+                            ?? ReadStoreyParameter(element?.Properties);
                         if (name != null)
                         {
                             return (name, "element property");
@@ -544,9 +543,8 @@ namespace ClashManager.Helpers
         private static string FindProperty(PropertyCategoryCollection categories, string categoryName, string propertyName)
         {
             using (PropertyCategory category = categories?.FindCategoryByName(categoryName))
-            using (DataPropertyCollection properties = category?.Properties)
             {
-                return ReadValue(properties?.FindPropertyByName(propertyName));
+                return ReadValue(category?.Properties.FindPropertyByName(propertyName));
             }
         }
 
@@ -554,16 +552,15 @@ namespace ClashManager.Helpers
         private static string FindSystem(PropertyCategoryCollection categories)
         {
             using (PropertyCategory category = categories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName))
-            using (DataPropertyCollection properties = category?.Properties)
             {
-                if (properties == null)
+                if (category == null)
                 {
                     return null;
                 }
 
                 foreach (string propertyName in SystemPropertyNames)
                 {
-                    string system = ReadValue(properties.FindPropertyByDisplayName(propertyName));
+                    string system = ReadValue(category.Properties.FindPropertyByDisplayName(propertyName));
                     if (system != null)
                     {
                         return system;

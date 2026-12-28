@@ -382,8 +382,7 @@ namespace ClashManager.Helpers
 
             try
             {
-                using (DataPropertyCollection properties = category?.Properties)
-                using (DataProperty categoryProp = properties?.FindPropertyByName(RevitCategoryProperty))
+                using (DataProperty categoryProp = category?.Properties.FindPropertyByName(RevitCategoryProperty))
                 using (VariantData val = categoryProp?.Value)
                 {
                     if (val != null && !val.IsDisposed)
@@ -421,15 +420,12 @@ namespace ClashManager.Helpers
                 return null;
             }
 
-            using (DataPropertyCollection properties = category.Properties)
+            foreach (string propertyName in displayNames)
             {
-                foreach (string propertyName in displayNames)
+                string value = ClashGroupingKeyReader.ReadValue(category.Properties.FindPropertyByDisplayName(propertyName));
+                if (value != null)
                 {
-                    string value = ClashGroupingKeyReader.ReadValue(properties.FindPropertyByDisplayName(propertyName));
-                    if (value != null)
-                    {
-                        return value;
-                    }
+                    return value;
                 }
             }
 
