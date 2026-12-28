@@ -240,18 +240,14 @@ namespace ClashManager.Helpers
                 foreach (var (preset, rows) in SearchPreset.RowsPerPreset(presets, p => p.Rows))
                 {
                     var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
-                    var terms = new Dictionary<ConditionModel, QueryTerm>(rows.Count);
-                    foreach (ConditionModel row in rows)
-                    {
-                        if (!row.IsValidCondition())
-                            throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
-                        terms.Add(row, new QueryTerm(row, GetVariantData(row.SavedValueType, row.ConditionValue, culture)));
-                    }
+                    if (rows.Any(row => !row.IsValidCondition()))
+                        throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
 
                     rowCount += rows.Count;
                     var formula = SearchExpression.Parse(rows, out string error);
                     if (error != null) throw new InvalidOperationException($"Заготовка «{preset.Name}»: {error}");
-                    query.Add(SearchExpression.Map(formula, row => terms[row]));
+                    query.Add(SearchExpression.Map(formula, row =>
+                        new QueryTerm(row, GetVariantData(row.SavedValueType, row.ConditionValue, culture))));
                 }
 
                 query.Apply(search);
