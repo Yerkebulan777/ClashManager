@@ -248,48 +248,91 @@ namespace ClashManager.Helpers
 
 
         // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
-        public static (List<ConditionModel> Rows, string FirstProperty, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
+        // The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
+        public static (SearchPreset Saved, List<SearchPreset> Presets, bool PresetExisted, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
             if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
-            var rows = new List<ConditionModel>(conditions.Count);
-            var description = new StringBuilder();
-            string firstProperty = null;
             using (var search = new Search())
             {
                 search.PruneBelowMatch = false;
                 search.Selection.SelectAll();
                 var query = new ElementQuery();
-                foreach (var condition in conditions)
-                {
-                    if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
-                        throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
-
-                    bool startsGroup = rows.Count > 0 && condition.OrWithPrevious;
-                    query.Add(condition, value, startsGroup);
-                    if (rows.Count == 0) firstProperty = property.DisplayName;
-                    else description.Append(startsGroup ? " ИЛИ " : " И ");
-                    description.Append(property.DisplayName).Append(' ').Append(condition.SearchConditionComparison)
-                        .Append(' ').Append(condition.ConditionValue);
-
-                    var saved = condition.Copy();
-                    saved.SavedValueType = property.DataType;
-                    rows.Add(saved);
-                }
-
+                var (rows, firstProperty, description) = BuildRows(conditions, propertiesByName, query);
                 query.Apply(search);
-                string searchName = description.ToString();
+                string legacyName = description;
                 Stopwatch findTime = Stopwatch.StartNew();
                 using (ModelItemCollection results = search.FindAll(document, true))
                 {
                     long findMs = findTime.ElapsedMilliseconds;
+                    // The preset is written before the folder is applied: exclusions read from the XML, and a
+                    // failed apply heals itself when the same conditions are searched again (the reuse keeps the name).
+                    var reserved = ReservedNames(document).ToList();
+                    var presets = SearchPreset.Load(reserved);
+                    int previousCount = presets.Count;
+                    var saved = SearchPreset.Save(presets, firstProperty, rows, reserved);
                     if (results.Count > 0)
                     {
-                        ApplySearchResults(document, searchName, results);
+                        ApplySearchResults(document, saved.Name, results, legacyName);
                     }
                     LogManager.Info(nameof(NavisSearchHelper),
-                        $"Property search: rows={rows.Count}, matches={results.Count}, findMs={findMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
-                    return (rows, firstProperty, results.Count);
+                        $"Property search: preset='{saved.Name}', rows={rows.Count}, matches={results.Count}, findMs={findMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
+                    return (saved, presets, presets.Count == previousCount, results.Count);
+                }
+            }
+        }
+
+
+        // Validates the rows, queues them in the query and returns saved copies with the type bound.
+        // `description` mirrors the legacy folder title: first property, comparison and value of every row.
+        private static (List<ConditionModel> Rows, string FirstProperty, string Description) BuildRows(
+            IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName, ElementQuery query)
+        {
+            var rows = new List<ConditionModel>(conditions.Count);
+            var description = new StringBuilder();
+            string firstProperty = null;
+            foreach (var condition in conditions)
+            {
+                if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
+                    throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
+
+                bool startsGroup = rows.Count > 0 && condition.OrWithPrevious;
+                query.Add(condition, value, startsGroup);
+                if (rows.Count == 0) firstProperty = property.DisplayName;
+                else description.Append(startsGroup ? " ИЛИ " : " И ");
+                description.Append(property.DisplayName).Append(' ').Append(condition.SearchConditionComparison)
+                    .Append(' ').Append(condition.ConditionValue);
+
+                var saved = condition.Copy();
+                saved.SavedValueType = property.DataType;
+                rows.Add(saved);
+            }
+
+            return (rows, firstProperty, description.ToString());
+        }
+
+
+        // Isolated view: everything without a match is hidden, matches stay visible and selected. No preset is saved.
+        public static int IsolateByConditions(Document document, IList<ConditionModel> conditions,
+            Dictionary<string, DataProperty> propertiesByName)
+        {
+            if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
+            using (var search = new Search())
+            {
+                search.PruneBelowMatch = false;
+                search.Selection.SelectAll();
+                var query = new ElementQuery();
+                var (rows, _, _) = BuildRows(conditions, propertiesByName, query);
+                query.Apply(search);
+                using (ModelItemCollection results = search.FindAll(document, true))
+                {
+                    if (results.Count > 0)
+                    {
+                        ApplyIsolation(document, results);
+                    }
+                    LogManager.Info(nameof(NavisSearchHelper),
+                        $"Isolate: rows={rows.Count}, matches={results.Count}.");
+                    return results.Count;
                 }
             }
         }
@@ -376,7 +419,7 @@ namespace ClashManager.Helpers
         internal static ModelItemCollection FindExclusions(Document document)
         {
             var timer = Stopwatch.StartNew();
-            var presets = SearchPreset.Load();
+            var presets = SearchPreset.Load(ReservedNames(document));
             if (presets.Count == 0)
             {
                 LogManager.Info(nameof(NavisSearchHelper), "Exclusions: no saved presets.");
@@ -443,8 +486,80 @@ namespace ClashManager.Helpers
         }
 
 
+        // Isolate: hide everything without a match, reveal the matches together with their hidden ancestors and select
+        // them; undoes all of it on failure. The full-tree walk is unsliced on purpose: Isolate is one explicit action
+        // and native FindAll already crosses the same tree — revisit only if the largest project model feels slow.
+        private static void ApplyIsolation(Document document, ModelItemCollection results)
+        {
+            var matches = new HashSet<ModelItem>(results);
+            var hidden = new List<ModelItem>();
+            var reveal = new HashSet<ModelItem>();
+            for (int i = document.Models.Count - 1; i >= 0; i--)
+            {
+                ModelItem root = document.Models[i].RootItem;
+                if (root == null || root.IsDisposed)
+                {
+                    LogManager.Warn(nameof(NavisSearchHelper), $"Isolate: model #{i} has no usable root item.");
+                    continue;
+                }
+
+                PlanSubtree(root, matches, hidden, reveal);
+            }
+
+            List<ModelItem> previousSelection = document.CurrentSelection.SelectedItems.ToList();
+            try
+            {
+                document.CurrentSelection.CopyFrom(results);
+                if (reveal.Count > 0)
+                {
+                    document.Models.SetHidden(reveal, false);
+                }
+                if (hidden.Count > 0)
+                {
+                    document.Models.SetHidden(hidden, true);
+                }
+            }
+            catch
+            {
+                document.CurrentSelection.CopyFrom(previousSelection);
+                if (hidden.Count > 0)
+                {
+                    document.Models.SetHidden(hidden, false);
+                }
+                if (reveal.Count > 0)
+                {
+                    document.Models.SetHidden(reveal, true);
+                }
+
+                throw;
+            }
+        }
+
+
+        // True when the subtree holds a match. Non-matching subtrees the user had not hidden go to `hidden` whole at
+        // their top item; hidden items above matches (the matches included) go to `reveal` — a hidden parent would keep
+        // the matches invisible. Recursion is safe here: real Navisworks hierarchies are far too shallow to overflow.
+        private static bool PlanSubtree(ModelItem item, HashSet<ModelItem> matches, List<ModelItem> hidden, HashSet<ModelItem> reveal)
+        {
+            bool contains = matches.Contains(item);
+            foreach (ModelItem child in item.Children)
+            {
+                if (child == null || child.IsDisposed) continue;
+                if (PlanSubtree(child, matches, hidden, reveal)) contains = true;
+            }
+
+            if (contains)
+            {
+                if (item.IsHidden) reveal.Add(item);
+            }
+            else if (!item.IsHidden) hidden.Add(item);
+            return contains;
+        }
+
+
         // Saves the matches as a selection set, selects them and hides them; undoes all of it if any step fails.
-        private static void ApplySearchResults(Document document, string name, ModelItemCollection results)
+        // `legacyName` is the pre-short-name folder title: folders with it are stale duplicates to remove.
+        private static void ApplySearchResults(Document document, string name, ModelItemCollection results, string legacyName)
         {
             using (FolderItem folder = CreateSelectionSet(name, results))
             {
@@ -457,7 +572,7 @@ namespace ClashManager.Helpers
                     {
                         document.Models.SetHidden(visibleMatches, true);
                     }
-                    SaveSearchFolder(document, folder);
+                    SaveSearchFolder(document, folder, legacyName);
                 }
                 catch
                 {
@@ -473,33 +588,38 @@ namespace ClashManager.Helpers
         }
 
 
-        private static void SaveSearchFolder(Document document, FolderItem folder)
+        private static void SaveSearchFolder(Document document, FolderItem folder, string legacyName)
         {
             var sets = document.SelectionSets;
             var items = sets.Value;
             var matches = new List<int>();
+            var stale = new List<int>();
             for (int i = 0; i < items.Count; i++)
             {
                 // Search results contain only static sets, one per model.
-                if (items[i] is FolderItem existing && existing.DisplayName == folder.DisplayName
-                    && existing.Children.Count > 0
+                if (items[i] is FolderItem existing && existing.Children.Count > 0
                     && existing.Children.All(child => child is SelectionSet set && !set.HasSearch))
-                    matches.Add(i);
+                {
+                    if (existing.DisplayName == folder.DisplayName) matches.Add(i);
+                    else if (existing.DisplayName == legacyName) stale.Add(i);
+                }
             }
 
-            if (matches.Count == 0)
+            if (matches.Count == 0 && stale.Count == 0)
             {
                 sets.AddCopy(folder);
                 return;
             }
 
             // Remove older duplicates from the end so the first folder keeps its position.
+            var doomed = new List<int>(stale);
+            if (matches.Count > 0) doomed.AddRange(matches.Skip(1));
+            doomed.Sort((a, b) => b.CompareTo(a));
             var removed = new Stack<(int Index, SavedItem Copy)>();
             try
             {
-                for (int i = matches.Count - 1; i > 0; i--)
+                foreach (int index in doomed)
                 {
-                    int index = matches[i];
                     var copy = sets.Value[index].CreateCopy();
                     try
                     {
@@ -515,7 +635,13 @@ namespace ClashManager.Helpers
                     }
                     removed.Push((index, copy));
                 }
-                sets.ReplaceWithCopy(matches[0], folder);
+                if (matches.Count > 0)
+                {
+                    // Removals below the first match shift it: compensate before replacing.
+                    int target = matches[0] - doomed.Count(index => index < matches[0]);
+                    sets.ReplaceWithCopy(target, folder);
+                }
+                else sets.AddCopy(folder);
             }
             catch
             {
@@ -527,6 +653,16 @@ namespace ClashManager.Helpers
             {
                 foreach (var item in removed)
                     item.Copy.Dispose();
+            }
+        }
+
+        // Document names a new preset must avoid: SaveSearchFolder replaces same-named folders and must never touch a foreign one.
+        internal static IEnumerable<string> ReservedNames(Document document)
+        {
+            if (document == null) yield break;
+            foreach (SavedItem item in document.SelectionSets.Value)
+            {
+                yield return item.DisplayName;
             }
         }
 

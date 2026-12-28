@@ -51,6 +51,13 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="RequiresConditionsButtonStyle" TargetType="Button" BasedOn="{StaticResource RequiresPropertiesButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasItems, ElementName=ConditionDataGrid}" Value="False">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style TargetType="DataGrid">
             <Style.Resources>
                 <Style TargetType="Button" />
@@ -303,18 +310,11 @@
                         </Grid>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="Найти и сохранить" Margin="0,0,0,6"
-                                    FontWeight="SemiBold" Click="Search_Click"
-                                    ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений.">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource RequiresPropertiesButtonStyle}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasItems, ElementName=ConditionDataGrid}" Value="False">
-                                                <Setter Property="IsEnabled" Value="False" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
+                                    FontWeight="SemiBold" Click="Search_Click" Style="{StaticResource RequiresConditionsButtonStyle}"
+                                    ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений." />
+                            <Button DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,6" Click="Isolate_Click"
+                                    Style="{StaticResource RequiresConditionsButtonStyle}"
+                                    ToolTip="Показать только найденные элементы, скрыв всё остальное. Заготовка не сохраняется. Вернуть вид — «Показать всё» на ленте Navisworks." />
                             <WrapPanel>
                                 <Button Content="+ Условие" Style="{StaticResource RequiresPropertiesButtonStyle}" Click="AddCondition_Click" />
                                 <Button Content="Из XML…" ToolTip="Добавить условия из XML-файла Navisworks"

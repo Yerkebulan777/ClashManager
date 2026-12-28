@@ -550,7 +550,7 @@ namespace ClashManager.View
             conditionsLoaded = true;
             try
             {
-                var presets = SearchPreset.Load();
+                var presets = SearchPreset.Load(NavisSearchHelper.ReservedNames(activeDocument));
                 PresetList.ItemsSource = presets;
                 if (File.Exists(SearchPreset.FilePath))
                 {
@@ -1483,11 +1483,8 @@ namespace ClashManager.View
             {
                 SearchStatus.ClearValue(TextBlock.TextProperty);
                 CompleteSearchPropertiesSync();
-                var (rows, firstProperty, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, propertiesByName);
-                var presets = SearchPreset.Load();
-                int previousCount = presets.Count;
-                var saved = SearchPreset.Save(presets, firstProperty, rows);
-                string status = presets.Count == previousCount ? "Заготовка уже сохранена" : "Заготовка сохранена";
+                var (saved, presets, presetExisted, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, propertiesByName);
+                string status = presetExisted ? "Заготовка уже сохранена" : "Заготовка сохранена";
                 PresetList.ItemsSource = presets;
                 // The editor already contains the saved rows. Keep its bindings and suggestion state.
                 PresetList.SelectionChanged -= PresetChanged;
@@ -1508,6 +1505,38 @@ namespace ClashManager.View
             catch (Exception ex)
             {
                 ShowCommandError("Поиск и сохранение заготовки", ex);
+            }
+            finally
+            {
+                operations.Exit();
+            }
+        }
+
+        private void Isolate_Click(object sender, RoutedEventArgs args)
+        {
+            if (activeDocument == null || Conditions.Count == 0 || !operations.TryEnter(PaneOperation.Searching))
+            {
+                LogManager.Warn(nameof(MainUserControl),
+                    $"Isolate ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, active={operations.Active}.");
+                return;
+            }
+
+            try
+            {
+                SearchStatus.ClearValue(TextBlock.TextProperty);
+                CompleteSearchPropertiesSync();
+                int matchCount = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, propertiesByName);
+                SearchStatus.Text = matchCount == 0
+                    ? "Ничего не найдено — вид не изменён."
+                    : $"Изолировано: {matchCount}. Остальные элементы скрыты.";
+            }
+            catch (CanceledOperationException)
+            {
+                LogManager.Info(nameof(MainUserControl), "Isolate by properties was canceled by the user.");
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Изолирование найденного", ex);
             }
             finally
             {

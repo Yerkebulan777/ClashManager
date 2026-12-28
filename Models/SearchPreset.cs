@@ -17,7 +17,8 @@ namespace ClashManager.Models
         public string Name { get; set; }
         public List<ConditionModel> Rows { get; set; } = new List<ConditionModel>();
 
-        internal static List<SearchPreset> Load()
+        // `reservedNames` (existing document sets) keep upgraded legacy names away from foreign folders.
+        internal static List<SearchPreset> Load(IEnumerable<string> reservedNames = null)
         {
             List<SearchPreset> presets;
             try
@@ -37,7 +38,7 @@ namespace ClashManager.Models
                 string label = ComparisonLabel(first.SearchConditionComparison.ToString());
                 if (label == "~" && TryUpgradeContainsName(preset.Name, first.ConditionValue, preset.Rows.Count, out var field))
                 {
-                    preset.Name = ShortName(field, label, first.ConditionValue, preset.Rows.Count, presets.Select(p => p.Name));
+                    preset.Name = ShortName(field, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames));
                     continue;
                 }
                 string marker = " · ";
@@ -54,9 +55,16 @@ namespace ClashManager.Models
                 string stem = property + marker + Clip(first.ConditionValue, 16);
                 if (preset.Rows.Count > 1) stem += $" +{preset.Rows.Count - 1}";
                 if (preset.Name != stem && !preset.Name.StartsWith(stem + " (", StringComparison.Ordinal)) continue;
-                preset.Name = ShortName(property, label, first.ConditionValue, preset.Rows.Count, presets.Select(p => p.Name));
+                preset.Name = ShortName(property, label, first.ConditionValue, preset.Rows.Count, TakenNames(presets, reservedNames));
             }
             return presets;
+        }
+
+        // Preset names plus document set names: an upgraded legacy name must not collide with either.
+        private static IEnumerable<string> TakenNames(List<SearchPreset> presets, IEnumerable<string> reservedNames)
+        {
+            IEnumerable<string> names = presets.Select(p => p.Name);
+            return reservedNames == null ? names : names.Concat(reservedNames);
         }
 
         internal static bool TryUpgradeContainsName(string name, string value, int count, out string field)
@@ -97,7 +105,10 @@ namespace ClashManager.Models
             return presets;
         }
 
-        internal static SearchPreset Save(List<SearchPreset> presets, string property, List<ConditionModel> rows)
+        // `reservedNames` (existing document sets) only constrain new names: a reused preset keeps its name,
+        // so its folder is found and refreshed by SaveSearchFolder.
+        internal static SearchPreset Save(List<SearchPreset> presets, string property, List<ConditionModel> rows,
+            IEnumerable<string> reservedNames = null)
         {
             var existing = presets.Find(p => p.HasSameConditions(rows));
             if (existing != null)
@@ -106,8 +117,10 @@ namespace ClashManager.Models
                 return existing;
             }
 
+            IEnumerable<string> names = presets.Select(p => p.Name);
+            if (reservedNames != null) names = names.Concat(reservedNames);
             string name = ShortName(property, ComparisonLabel(rows[0].SearchConditionComparison.ToString()),
-                rows[0].ConditionValue, rows.Count, presets.Select(p => p.Name));
+                rows[0].ConditionValue, rows.Count, names);
             var saved = new SearchPreset { Name = name, Rows = rows, CultureName = CultureInfo.CurrentCulture.Name };
             presets.Add(saved);
             XmlHelper.SaveToFile(presets, FilePath);
