@@ -432,7 +432,7 @@
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <Button Click="OpenBracket_Click"
                                                 Content="{Binding OpenBrackets, Converter={StaticResource BracketLabel}, ConverterParameter='('}"
-                                                ToolTip="Щелчок добавляет скобку"
+                                                ToolTip="Щелчок добавляет скобку; после предела ячейка очищается"
                                                 AutomationProperties.Name="Открывающие скобки"
                                                 AutomationProperties.HelpText="{Binding OpenBrackets}">
                                             <Button.Style>
@@ -537,7 +537,7 @@
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <Button Click="CloseBracket_Click"
                                                 Content="{Binding CloseBrackets, Converter={StaticResource BracketLabel}, ConverterParameter=')'}"
-                                                ToolTip="Щелчок добавляет скобку"
+                                                ToolTip="Щелчок добавляет скобку; после предела ячейка очищается"
                                                 AutomationProperties.Name="Закрывающие скобки"
                                                 AutomationProperties.HelpText="{Binding CloseBrackets}">
                                             <Button.Style>

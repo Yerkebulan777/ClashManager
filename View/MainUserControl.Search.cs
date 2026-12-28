@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -645,7 +646,9 @@ namespace ClashManager.View
             if (!row.IsValidCondition() || propertiesByName == null
                 || !propertiesByName.TryGetValue(row.SelectedDataPropertyName, out DataProperty property))
                 return "…";
-            return $"{property.DisplayName} {ComparisonLabelConverter.Label(row.SearchConditionComparison).ToLower()} «{row.ConditionValue}»";
+            // Named as the list names it: two properties may share a display name.
+            object name = propertyLabels.Convert(property, typeof(string), null, CultureInfo.CurrentCulture);
+            return $"{name} {ComparisonLabelConverter.Label(row.SearchConditionComparison).ToLower()} «{row.ConditionValue}»";
         }
 
 
