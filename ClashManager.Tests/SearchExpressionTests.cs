@@ -60,6 +60,64 @@ namespace ClashManager.Tests
         }
 
 
+        [Theory]
+        [InlineData("(A |B) C |D", "C", "", "A ИЛИ B")]
+        [InlineData("(A |B) C |D", "A", "", "C")]
+        [InlineData("(A |B) C |D", "D", "", null)]
+        [InlineData("(A |B) C", "C", "B", null)]
+        [InlineData("A (B |C) D", "A", "", "(B ИЛИ C) И D")]
+        public void Narrowing_TakesOnlyWhatMustAlsoHold(string input, string target, string dropped, string expected)
+        {
+            var rows = Rows(input);
+
+            var narrowing = SearchExpression.Narrowing(
+                SearchExpression.Parse(rows, out _), rows.Single(r => r.Name == target), r => r.Name == dropped);
+
+            Assert.Equal(expected, narrowing == null ? null : SearchExpression.Format(narrowing, r => r.Name));
+        }
+
+
+        [Fact]
+        public void Narrowing_UnbalancedOrRemovedRow_IsNull()
+        {
+            var rows = Rows("(A B");
+            Assert.Null(SearchExpression.Narrowing(SearchExpression.Parse(rows, out _), rows[1], r => false));
+
+            var other = Rows("A B");
+            Assert.Null(SearchExpression.Narrowing(SearchExpression.Parse(other, out _), new Row { Name = "X" }, r => false));
+        }
+
+
+        [Fact]
+        public void Formula_KeepsTheBracketsOfTheRows() =>
+            Assert.Equal("((A ИЛИ B)) И C", SearchExpression.FormatRows(Rows("((A |B)) C"), r => r.Name));
+
+
+        [Theory]
+        [InlineData("(A |B) C", 0, "(B) C")]
+        [InlineData("X |(A B)", 1, "X |(B)")]
+        [InlineData("A (B |C)", 2, "A (B)")]
+        [InlineData("A (B) C", 1, "A C")]
+        [InlineData("A |B C", 1, "A |C")]
+        [InlineData("A B |C", 1, "A |C")]
+        [InlineData("(A |B) C", 1, "(A) C")]
+        [InlineData("A (B", 1, "A")]
+        [InlineData("A) B", 0, "B")]
+        public void RemovingARow_KeepsBracketsAndTheGroupConnector(string input, int index, string expected)
+        {
+            var rows = Rows(input);
+
+            SearchExpression.RemoveRow(rows, index);
+
+            Assert.Equal(expected, Text(rows));
+        }
+
+
+        // The rows written back the way Rows reads them.
+        private static string Text(IList<Row> rows) => string.Join(" ", rows.Select(row =>
+            (row.OrWithPrevious ? "|" : "") + new string('(', row.OpenBrackets) + row.Name + new string(')', row.CloseBrackets)));
+
+
         private sealed class Row : IExpressionRow
         {
             public string Name;

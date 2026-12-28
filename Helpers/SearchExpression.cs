@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace ClashManager.Helpers
 {
@@ -113,6 +114,84 @@ namespace ClashManager.Helpers
 
             return node.Children.Aggregate(Expand<T>(null), (variants, child) =>
                 variants.SelectMany(left => Expand(child).Select(right => left.Concat(right).ToList())).ToList());
+        }
+
+
+        // What must hold together with `target`, from the ANDs on the way to it; null when nothing does.
+        public static ExpressionNode<T> Narrowing<T>(ExpressionNode<T> root, T target, Func<T, bool> excluded) where T : class
+        {
+            var required = new List<ExpressionNode<T>>();
+            bool found = CollectRequired(root, target, row => excluded(row) ? null : row, required);
+            return found && required.Count > 0 ? Join(false, required) : null;
+        }
+
+
+        // True when the target is under the node.
+        private static bool CollectRequired<T>(ExpressionNode<T> node, T target, Func<T, T> keep, List<ExpressionNode<T>> required) where T : class
+        {
+            if (node == null) return false;
+            if (node.Children == null) return ReferenceEquals(node.Row, target);
+
+            int index = node.Children.FindIndex(child => CollectRequired(child, target, keep, required));
+            if (index < 0) return false;
+            if (!node.IsOr)
+            {
+                required.AddRange(node.Children.Where((child, i) => i != index)
+                    .Select(child => Map(child, keep)).Where(child => child != null));
+            }
+
+            return true;
+        }
+
+
+        // The formula as it is searched: brackets only around an OR inside an AND.
+        public static string Format<T>(ExpressionNode<T> node, Func<T, string> text) where T : class
+        {
+            if (node.Children == null) return text(node.Row);
+            return string.Join(node.IsOr ? " ИЛИ " : " И ", node.Children.Select(child =>
+                !node.IsOr && child.IsOr ? $"({Format(child, text)})" : Format(child, text)));
+        }
+
+
+        // The formula as the user wrote it: the brackets of the rows.
+        public static string FormatRows<T>(IList<T> rows, Func<T, string> text) where T : IExpressionRow
+        {
+            var formula = new StringBuilder();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (i > 0) formula.Append(rows[i].OrWithPrevious ? " ИЛИ " : " И ");
+                formula.Append('(', rows[i].OpenBrackets).Append(text(rows[i])).Append(')', rows[i].CloseBrackets);
+            }
+
+            return formula.ToString();
+        }
+
+
+        // Removes a row and hands its unpaired brackets to the neighbours. The neighbours change first,
+        // so a list that raises events is consistent after its last one.
+        public static void RemoveRow<T>(IList<T> rows, int index) where T : class, IExpressionRow
+        {
+            T removed = rows[index];
+            int pairs = Math.Min(removed.OpenBrackets, removed.CloseBrackets);
+            int open = removed.OpenBrackets - pairs;
+            int close = removed.CloseBrackets - pairs;
+            if (close > 0 && index > 0) rows[index - 1].CloseBrackets += close;
+            if (index + 1 < rows.Count)
+            {
+                T next = rows[index + 1];
+                if (open > 0)
+                {
+                    // The next row now opens the group, so it takes over how the group is joined.
+                    next.OpenBrackets += open;
+                    next.OrWithPrevious = removed.OrWithPrevious;
+                }
+                else if (removed.OrWithPrevious && close == 0)
+                {
+                    next.OrWithPrevious = true;
+                }
+            }
+
+            rows.RemoveAt(index);
         }
 
 
