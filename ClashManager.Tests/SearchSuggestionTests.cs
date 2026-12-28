@@ -1,4 +1,5 @@
 using ClashManager.Helpers;
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 
@@ -83,7 +84,61 @@ namespace ClashManager.Tests
 
             var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[target], row => row.Or, row => row.Property);
 
-            Assert.Equal(expected, string.Join(" ", narrowing.Select(row => row.Id)));
+            Assert.Equal(expected, string.Join(" ", narrowing.SelectMany(clause => clause).Select(row => row.Id)));
+        }
+
+
+        [Fact]
+        public void BracketOfTheAndGroup_NarrowsAsOneClause()
+        {
+            var rows = Rows("category |category name");
+
+            var narrowing = NavisSearchHelper.NarrowingRows(rows, rows[2], row => row.Or, row => row.Property);
+
+            Assert.Equal("0,1", string.Join("&", narrowing.Select(clause => string.Join(",", clause.Select(row => row.Id)))));
+        }
+
+
+        [Fact]
+        public void RemovedRow_IsNarrowedByNothing()
+        {
+            var rows = Rows("category name");
+
+            Assert.Empty(NavisSearchHelper.NarrowingRows(rows, (Id: 7, Or: false, Property: "name"), row => row.Or, row => row.Property));
+        }
+
+
+        // Expected: «|» between OR groups, «&» between their clauses, «,» between the alternatives of a clause.
+        [Theory]
+        [InlineData("category |category name", "0,1&2")]
+        [InlineData("name category |category |category", "0&1,2,3")]
+        [InlineData("category name |category name", "0&1|2&3")]
+        [InlineData("length length |length length", "0&1|2&3")]
+        [InlineData("category |name |name", "0|1,2")]
+        public void OnlyOrRowsOfOneProperty_AreBracketed(string input, string expected)
+        {
+            var groups = NavisSearchHelper.GroupRows(Rows(input), row => row.Or, row => row.Property);
+
+            Assert.Equal(expected, string.Join("|", groups.Select(group =>
+                string.Join("&", group.Select(clause => string.Join(",", clause.Select(row => row.Id)))))));
+        }
+
+
+        [Fact]
+        public void Expanding_TakesOneAlternativeFromEveryClause()
+        {
+            var clauses = new[] { new List<int> { 1, 2 }, new List<int> { 3 }, new List<int> { 4, 5 } };
+
+            var expanded = NavisSearchHelper.Expand(clauses);
+
+            Assert.Equal("134 135 234 235", string.Join(" ", expanded.Select(terms => string.Concat(terms))));
+        }
+
+
+        // «category |name» is two rows, the second joined by OR.
+        private static (int Id, bool Or, string Property)[] Rows(string input)
+        {
+            return input.Split(' ').Select((token, id) => (id, token.StartsWith("|"), token.TrimStart('|'))).ToArray();
         }
 
 

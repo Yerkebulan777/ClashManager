@@ -1349,10 +1349,11 @@ namespace ClashManager.View
 
 
         // Values depend on the other rows ANDed with this one, so the cache key carries them.
-        private static string GetSuggestionKey(ConditionModel condition, List<ConditionModel> filters)
+        private static string GetSuggestionKey(ConditionModel condition, List<List<ConditionModel>> filters)
         {
-            return condition.SelectedDataPropertyName + string.Concat(filters.Select(filter =>
-                $"\u001f{filter.SelectedDataPropertyName}\u001e{filter.SearchConditionComparison}\u001e{filter.ConditionValue}"));
+            // \u001d separates the clauses: «A или B» and «A и B» must not share a list.
+            return condition.SelectedDataPropertyName + string.Concat(filters.Select(clause => "\u001d" + string.Concat(clause.Select(filter =>
+                $"\u001f{filter.SelectedDataPropertyName}\u001e{filter.SearchConditionComparison}\u001e{filter.ConditionValue}"))));
         }
 
 
@@ -1366,7 +1367,7 @@ namespace ClashManager.View
                 return new List<string>();
             }
 
-            List<ConditionModel> filters = GetBoxFilters(waiter, condition);
+            List<List<ConditionModel>> filters = GetBoxFilters(waiter, condition);
             string key = GetSuggestionKey(condition, filters);
             if (valueSuggestionCache.TryGetValue(key, out List<string> values))
             {
@@ -1550,10 +1551,10 @@ namespace ClashManager.View
 
         // A value box's Tag: null after the arrow (offer every value of the property), else the typed query, which also
         // narrows the values by the other rows.
-        private List<ConditionModel> GetBoxFilters(ComboBox box, ConditionModel condition)
+        private List<List<ConditionModel>> GetBoxFilters(ComboBox box, ConditionModel condition)
         {
             return box.Tag == null
-                ? new List<ConditionModel>()
+                ? new List<List<ConditionModel>>()
                 : NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
         }
 

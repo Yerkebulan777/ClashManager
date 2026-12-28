@@ -234,19 +234,15 @@ namespace ClashManager.Models
             return Clip(string.Concat(parts.Take(kept)), limit - tail.Length) + tail;
         }
 
-        internal static IEnumerable<(TPreset Preset, T Row, bool StartGroup)> Combine<TPreset, T>(
-            IEnumerable<TPreset> presets, Func<TPreset, List<T>> getRows, Func<T, bool> orWithPrevious)
+        // An empty preset must not turn the exclusions into an unfiltered search.
+        internal static IEnumerable<(TPreset Preset, List<T> Rows)> RowsPerPreset<TPreset, T>(
+            IEnumerable<TPreset> presets, Func<TPreset, List<T>> getRows)
         {
-            bool first = true;
             foreach (var preset in presets)
             {
                 var rows = getRows(preset);
                 if (rows == null || rows.Count == 0) throw new InvalidDataException("Пустая заготовка исключений.");
-                for (int i = 0; i < rows.Count; i++)
-                {
-                    yield return (preset, rows[i], !first && (i == 0 || orWithPrevious(rows[i])));
-                    first = false;
-                }
+                yield return (preset, rows);
             }
         }
     }

@@ -353,7 +353,7 @@
                             <DataGridTemplateColumn Width="56">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Связь"
-                                               ToolTip="По умолчанию должны выполняться все условия. «ИЛИ» начинает новую группу условий." />
+                                               ToolTip="По умолчанию должны выполняться все условия. «ИЛИ» начинает новую группу; соседние строки одного свойства, связанные «ИЛИ», берутся в скобки: (A или B) и C." />
                                 </DataGridTemplateColumn.Header>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">

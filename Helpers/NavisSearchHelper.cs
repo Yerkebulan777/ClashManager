@@ -270,8 +270,8 @@ namespace ClashManager.Helpers
         }
 
 
-        // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
-        // The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
+        // One search for all rows: conditions are ANDed, a row with OrWithPrevious starts a new OR group (see GroupRows
+        // for the rows of one property, which are bracketed instead). The saved preset is resolved here so the Navisworks folder and the UI preset list share one name.
         public static (SearchPreset Saved, List<SearchPreset> Presets, bool PresetExisted, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
@@ -313,6 +313,7 @@ namespace ClashManager.Helpers
             IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName, ElementQuery query)
         {
             var rows = new List<ConditionModel>(conditions.Count);
+            var terms = new List<(ConditionModel, VariantData)>(conditions.Count);
             var description = new StringBuilder();
             string firstProperty = null;
             foreach (var condition in conditions)
@@ -321,7 +322,7 @@ namespace ClashManager.Helpers
                     throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
 
                 bool startsGroup = rows.Count > 0 && condition.OrWithPrevious;
-                query.Add(condition, value, startsGroup);
+                terms.Add((condition, value));
                 if (rows.Count == 0) firstProperty = property.DisplayName;
                 else description.Append(startsGroup ? " ИЛИ " : " И ");
                 description.Append(property.DisplayName).Append(' ').Append(condition.SearchConditionComparison)
@@ -332,6 +333,7 @@ namespace ClashManager.Helpers
                 rows.Add(saved);
             }
 
+            query.AddRows(terms);
             return (rows, firstProperty, description.ToString());
         }
 
@@ -407,35 +409,43 @@ namespace ClashManager.Helpers
         // Alternating schemas per row would break the AND groups.
         private sealed class ElementQuery
         {
-            private readonly List<(ConditionModel Row, VariantData Value, bool StartGroup)> terms =
-                new List<(ConditionModel, VariantData, bool)>();
+            // Any alternative is a match; the terms of one must all hold.
+            private readonly List<List<(ConditionModel Row, VariantData Value)>> alternatives =
+                new List<List<(ConditionModel, VariantData)>>();
 
-            public void Add(ConditionModel row, VariantData value, bool startGroup = false)
+            // One expression as its rows show it. Separate calls are alternatives: presets never share a bracket.
+            public void AddRows(IList<(ConditionModel Row, VariantData Value)> rows)
             {
-                terms.Add((row, value, startGroup));
+                foreach (var group in GroupRows(rows, term => term.Row.OrWithPrevious, term => term.Row.SelectedDataPropertyName))
+                    AddClauses(group);
+            }
+
+            public void AddClauses(IEnumerable<List<(ConditionModel Row, VariantData Value)>> clauses)
+            {
+                alternatives.AddRange(Expand(clauses));
             }
 
             public void Apply(Search search, string requiredProperty = null)
             {
-                Append(search, ElementCategoryName, false, requiredProperty);
-                Append(search, LegacyElementCategoryName, true, requiredProperty);
+                Append(search, ElementCategoryName, requiredProperty);
+                Append(search, LegacyElementCategoryName, requiredProperty);
             }
 
-            private void Append(Search search, string category, bool startGroup, string requiredProperty)
+            private void Append(Search search, string category, string requiredProperty)
             {
-                foreach (var term in terms)
+                foreach (var terms in alternatives)
                 {
-                    var condition = SearchCondition.HasPropertyByName(category, term.Row.SelectedDataPropertyName)
-                        .CompareWith(term.Row.SearchConditionComparison, term.Value);
-                    if (term.Value.IsDisplayString) condition = condition.IgnoreStringValueCase();
-                    search.SearchConditions.Add(startGroup || term.StartGroup ? condition.StartGroup() : condition);
-                    startGroup = false;
-                }
+                    var conditions = terms.Select(term =>
+                    {
+                        var condition = SearchCondition.HasPropertyByName(category, term.Row.SelectedDataPropertyName)
+                            .CompareWith(term.Row.SearchConditionComparison, term.Value);
+                        return term.Value.IsDisplayString ? condition.IgnoreStringValueCase() : condition;
+                    }).ToList();
+                    if (requiredProperty != null) conditions.Add(SearchCondition.HasPropertyByName(category, requiredProperty));
 
-                if (requiredProperty != null)
-                {
-                    var condition = SearchCondition.HasPropertyByName(category, requiredProperty);
-                    search.SearchConditions.Add(startGroup ? condition.StartGroup() : condition);
+                    // Every alternative is its own OR group; the very first one needs no mark.
+                    if (search.SearchConditions.Count > 0) conditions[0] = conditions[0].StartGroup();
+                    foreach (var condition in conditions) search.SearchConditions.Add(condition);
                 }
             }
         }
@@ -457,15 +467,19 @@ namespace ClashManager.Helpers
                 search.PruneBelowMatch = true;
                 var query = new ElementQuery();
                 int rowCount = 0;
-                var groups = SearchPreset.Combine(presets, p => p.Rows, r => r.OrWithPrevious);
-                foreach (var (preset, row, startGroup) in groups)
+                foreach (var (preset, rows) in SearchPreset.RowsPerPreset(presets, p => p.Rows))
                 {
-                    rowCount++;
-                    if (!row.IsValidCondition())
-                        throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
                     var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
-                    var value = GetVariantData(row.SavedValueType, row.ConditionValue, culture);
-                    query.Add(row, value, startGroup);
+                    var terms = new List<(ConditionModel, VariantData)>(rows.Count);
+                    foreach (ConditionModel row in rows)
+                    {
+                        if (!row.IsValidCondition())
+                            throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
+                        terms.Add((row, GetVariantData(row.SavedValueType, row.ConditionValue, culture)));
+                    }
+
+                    rowCount += rows.Count;
+                    query.AddRows(terms);
                 }
 
                 query.Apply(search);
@@ -478,33 +492,72 @@ namespace ClashManager.Helpers
         }
 
 
-        // The other filled rows of `target`'s AND group: a row with OrWithPrevious starts a new group, rows of other groups are alternatives to it.
-        // Rows on the same property do not narrow it: «Категория = Оборудование» would leave nothing else to pick.
-        internal static List<ConditionModel> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
+        // The filled rows that narrow `target`, as clauses that must all hold (the rows of one clause are alternatives).
+        internal static List<List<ConditionModel>> GetSuggestionFilters(IList<ConditionModel> conditions, ConditionModel target)
         {
             return NarrowingRows(conditions, target, row => row.OrWithPrevious, row => row.SelectedDataPropertyName)
-                .Where(row => row.IsValidCondition())
+                .Select(clause => clause.Where(row => row.IsValidCondition()).ToList())
+                .Where(clause => clause.Count > 0)
                 .ToList();
         }
 
 
-        // Generic so tests run without the Navisworks assemblies.
-        internal static IEnumerable<T> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> startsGroup, Func<T, string> property)
+        // The clauses of `target`'s OR group: other groups are alternatives to it. Rows on the same property do not
+        // narrow it: «Категория = Оборудование» would leave nothing else to pick.
+        internal static IEnumerable<List<T>> NarrowingRows<T>(IList<T> rows, T target, Func<T, bool> orWithPrevious,
+            Func<T, string> property)
         {
-            int first = rows.IndexOf(target);
-            int last = first;
-            while (first > 0 && !startsGroup(rows[first]))
+            // A row removed while its values are still loading is in no group: nothing narrows it.
+            return GroupRows(rows, orWithPrevious, property)
+                .Where(group => group.Any(clause => clause.Contains(target)))
+                .SelectMany(group => group)
+                .Where(clause => property(clause[0]) != property(target));
+        }
+
+
+        // OR groups of AND clauses of alternative rows. AND binds tighter than OR, except that neighbouring rows of one
+        // property joined only by OR are one clause: «Категория A, or Категория B, and Имя» is (A or B) and Имя.
+        // Rows of one property that mix AND and OR (two number ranges) keep the usual precedence.
+        // Generic so tests run without the Navisworks assemblies.
+        internal static List<List<List<T>>> GroupRows<T>(IList<T> rows, Func<T, bool> orWithPrevious, Func<T, string> property)
+        {
+            var groups = new List<List<List<T>>>();
+            for (int start = 0, end; start < rows.Count; start = end)
             {
-                first--;
+                bool onlyOr = true;
+                for (end = start + 1; end < rows.Count && property(rows[end]) == property(rows[start]); end++)
+                {
+                    onlyOr &= orWithPrevious(rows[end]);
+                }
+
+                for (int i = start; i < end; i++)
+                {
+                    if (onlyOr && i > start)
+                    {
+                        List<List<T>> open = groups[groups.Count - 1];
+                        open[open.Count - 1].Add(rows[i]);
+                        continue;
+                    }
+
+                    if (groups.Count == 0 || orWithPrevious(rows[i])) groups.Add(new List<List<T>>());
+                    groups[groups.Count - 1].Add(new List<T> { rows[i] });
+                }
             }
 
-            while (last + 1 < rows.Count && !startsGroup(rows[last + 1]))
+            return groups;
+        }
+
+
+        // Every way to take one alternative from each clause (Navisworks search has no brackets).
+        internal static List<List<T>> Expand<T>(IEnumerable<List<T>> clauses)
+        {
+            var combinations = new List<List<T>> { new List<T>() };
+            foreach (List<T> clause in clauses)
             {
-                last++;
+                combinations = combinations.SelectMany(head => clause.Select(term => new List<T>(head) { term })).ToList();
             }
 
-            return rows.Skip(first).Take(last - first + 1)
-                .Where(row => !Equals(row, target) && property(row) != property(target));
+            return combinations;
         }
 
 
@@ -746,9 +799,9 @@ namespace ClashManager.Helpers
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
 #endif
 
-            // `filters` are the rows above the value box: only items that pass them are scanned. Rows that cannot be built are skipped.
+            // `filters` are the clauses from GetSuggestionFilters: only items that pass them are scanned. Rows that cannot be built are skipped.
             public ValueScanSession(Document document, DataProperty property, int maxValues,
-                IEnumerable<ConditionModel> filters, Dictionary<string, DataProperty> propertiesByName)
+                IEnumerable<List<ConditionModel>> filters, Dictionary<string, DataProperty> propertiesByName)
             {
                 PropertyName = property.Name;
                 // A boolean has two values at most: stop as soon as both are seen.
@@ -758,15 +811,20 @@ namespace ClashManager.Helpers
                 {
                     search.Selection.SelectAll();
                     var query = new ElementQuery();
-                    foreach (ConditionModel filter in filters)
+                    var clauses = new List<List<(ConditionModel, VariantData)>>();
+                    foreach (List<ConditionModel> filter in filters)
                     {
                         // A half-typed row does not narrow the suggestions.
-                        if (TryReadValue(filter, propertiesByName, out var value, out _, out _))
+                        var terms = new List<(ConditionModel, VariantData)>();
+                        foreach (ConditionModel row in filter)
                         {
-                            query.Add(filter, value);
+                            if (TryReadValue(row, propertiesByName, out var value, out _, out _)) terms.Add((row, value));
                         }
+
+                        if (terms.Count > 0) clauses.Add(terms);
                     }
 
+                    query.AddClauses(clauses);
                     query.Apply(search, PropertyName);
                     items = search.FindIncremental(document, false).GetEnumerator();
                 }
