@@ -129,7 +129,9 @@ namespace ClashManager.Helpers
             List<string> exportErrors = new List<string>();
             if (outdatedNames.Count > 0)
             {
-                warnings.Add("NWC старше исходного файла: " + string.Join(", ", outdatedNames));
+                // The bot gets counts only; the names stay in the log.
+                LogManager.Warn(nameof(BackgroundClashRun), $"Outdated NWC: {string.Join(", ", outdatedNames)}");
+                warnings.Add($"NWC старше исходного файла: {outdatedNames.Count}");
             }
 
             int templateIndex = 0;
@@ -137,11 +139,13 @@ namespace ClashManager.Helpers
             {
                 templateIndex++;
                 string name = Path.GetFileNameWithoutExtension(template);
+                // The short folder name keeps the bot messages readable.
+                string title = ExportHelpers.GetTemplateFolderName(name);
                 LogManager.Info(nameof(BackgroundClashRun), $"Template [{templateIndex}/{templates.Count}] '{name}': running clash checks.");
                 ClashRebuildResult run = ClashTemplateImporter.ImportAndRun(document, clashData, template, models, groupResults: true);
                 if (!run.CanExport(clashData.RootTests().Count) || run.WasProcessingCanceled)
                 {
-                    throw new InvalidOperationException($"Выполнены не все проверки шаблона «{name}».");
+                    throw new InvalidOperationException($"Выполнены не все проверки шаблона «{title}».");
                 }
 
                 if (File.GetLastWriteTimeUtc(nwfPath) != knownWriteTime)
@@ -165,8 +169,7 @@ namespace ClashManager.Helpers
                         throw new InvalidOperationException("NWF сохранён. " + ClashStatusFormatter.ExportCanceledMessage(export));
                     }
 
-                    // Templates are picked in TemplateNames order; the short name keeps the reason readable in the bot.
-                    exportErrors.Add($"{TemplateNames[templateIndex - 1]}: {ClashStatusFormatter.ExportFailureMessage(export)}");
+                    exportErrors.Add($"{title}: {ClashStatusFormatter.ExportFailureMessage(export)}");
                 }
 
                 savedFiles.AddRange(export.SavedFiles);
@@ -177,11 +180,11 @@ namespace ClashManager.Helpers
                 excelReports.AddRange(templateExcelReports);
                 LogManager.Info(nameof(BackgroundClashRun),
                     $"Template [{templateIndex}/{templates.Count}] '{name}': report export completed (saved={export.SavedFiles.Count}, excel={templateExcelReports.Count}, dir='{export.TargetDirectory}').");
-                summary.Add($"{name}: проверок {run.ExecutedCount}, коллизий {clashData.RootTests().OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
-                string emptyWarning = ClashStatusFormatter.EmptySelectionWarning(export.EmptyTestNames);
-                if (emptyWarning != null)
+                summary.Add($"{title}: проверок {run.ExecutedCount}, коллизий {clashData.RootTests().OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
+                if (export.EmptyTestNames.Count > 0)
                 {
-                    warnings.Add($"{name}. {emptyWarning}");
+                    // ExportHelpers has already logged the test names.
+                    warnings.Add($"{title}: пустой набор, ничего не проверено: {export.EmptyTestNames.Count}");
                 }
             }
 
@@ -204,15 +207,14 @@ namespace ClashManager.Helpers
                 return done;
             }
 
-            ClashReportBatchExportResult export = new ClashReportBatchExportResult(string.Empty, savedFiles, errors);
             if (savedFiles.Count == 0)
             {
-                throw new InvalidOperationException("NWF сохранён. " + ClashStatusFormatter.ExportFailureMessage(export));
+                throw new InvalidOperationException("NWF сохранён. " + string.Join(Environment.NewLine, errors));
             }
 
             // Done, so the bot still sends the reports that were saved. The errors go first: the bot shows the start.
-            done.WarningMessage = string.Join("\n", new[] { ClashStatusFormatter.ExportPartialMessage(export), done.WarningMessage }
-                .Where(text => text != null));
+            string partial = ClashStatusFormatter.BackgroundPartialMessage(errors);
+            done.WarningMessage = string.Join("\n", new[] { partial, done.WarningMessage }.Where(text => text != null));
             return done;
         }
     }

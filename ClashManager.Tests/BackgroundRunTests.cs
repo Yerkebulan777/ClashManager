@@ -110,19 +110,20 @@ namespace ClashManager.Tests
             BackgroundResult done = new BackgroundResult { Status = BackgroundResult.DoneStatus };
             Assert.Same(done, BackgroundClashRun.Finish(done, new List<string>(), new List<string>()));
 
-            List<string> errors = new List<string> { "Высокая_критичность: Excel занят" };
+            List<string> errors = new List<string> { "Высокая критичность: Excel занят" };
             done.WarningMessage = "NWC старше";
 
             BackgroundResult partial = BackgroundClashRun.Finish(done, new List<string> { "a.html" }, errors);
 
             Assert.Equal(BackgroundResult.DoneStatus, partial.Status);
             Assert.StartsWith("Часть отчётов не удалось сохранить.", partial.WarningMessage);
-            Assert.Contains("Ошибки:" + Environment.NewLine + "Высокая_критичность: Excel занят", partial.WarningMessage);
+            Assert.Contains("Ошибки:" + Environment.NewLine + "Высокая критичность: Excel занят", partial.WarningMessage);
             Assert.EndsWith("\nNWC старше", partial.WarningMessage);
+            Assert.DoesNotContain("a.html", partial.WarningMessage);
 
             Exception error = Assert.Throws<InvalidOperationException>(
                 () => BackgroundClashRun.Finish(done, new List<string>(), errors));
-            Assert.Equal("NWF сохранён. Высокая_критичность: Excel занят", error.Message);
+            Assert.Equal("NWF сохранён. Высокая критичность: Excel занят", error.Message);
         }
 
         [Fact]

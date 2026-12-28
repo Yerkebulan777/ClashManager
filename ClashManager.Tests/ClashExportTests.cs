@@ -1005,8 +1005,8 @@ namespace ClashManager.Tests
         }
 
         [Theory]
-        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\По умолчанию\Model HTML Reports", @"C:\Projects\Sub\По умолчанию\Model XML Reports")]
-        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\По умолчанию\Model HTML Reports", @"\\server\share\dir\По умолчанию\Model XML Reports")]
+        [InlineData(@"C:\Projects\Sub\Model.nwf", @"C:\Projects\Sub\По умолчанию\HTML", @"C:\Projects\Sub\По умолчанию\XML")]
+        [InlineData(@"\\server\share\dir\Model.nwf", @"\\server\share\dir\По умолчанию\HTML", @"\\server\share\dir\По умолчанию\XML")]
         public void TryResolveDocumentReportTarget_ResolvesReportSubdirectories(
             string documentPath,
             string expectedHtmlDirectory,
@@ -1023,21 +1023,21 @@ namespace ClashManager.Tests
         [InlineData(
             @"C:\Projects\Sub\Model.nwf",
             "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
-            @"C:\Projects\Sub\ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
-            @"C:\Projects\Sub\ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022\Model HTML Reports",
-            @"C:\Projects\Sub\ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022\Model XML Reports")]
+            @"C:\Projects\Sub\Высокая критичность",
+            @"C:\Projects\Sub\Высокая критичность\HTML",
+            @"C:\Projects\Sub\Высокая критичность\XML")]
         [InlineData(
             @"C:\Model.nwf",
             "MediumChecks",
             @"C:\MediumChecks",
-            @"C:\MediumChecks\Model HTML Reports",
-            @"C:\MediumChecks\Model XML Reports")]
+            @"C:\MediumChecks\HTML",
+            @"C:\MediumChecks\XML")]
         [InlineData(
             @"\\server\share\dir\Model.nwf",
             "Средняя критичность",
             @"\\server\share\dir\Средняя критичность",
-            @"\\server\share\dir\Средняя критичность\Model HTML Reports",
-            @"\\server\share\dir\Средняя критичность\Model XML Reports")]
+            @"\\server\share\dir\Средняя критичность\HTML",
+            @"\\server\share\dir\Средняя критичность\XML")]
         public void TryResolveDocumentReportTarget_CreatesSeparateFolderPerTemplate(
             string documentPath,
             string templateName,
@@ -1393,6 +1393,8 @@ namespace ClashManager.Tests
         [InlineData("...", ExportHelpers.DefaultTemplateFolderName)]
         [InlineData("CON", "_CON")]
         [InlineData("Template.v1", "Template.v1")]
+        [InlineData("ClashDetectiveSettings_Средняя_критичность_Navisworks_28062022", "Средняя критичность")]
+        [InlineData("Настройки_критичность_1", "Настройки критичность")]
         [InlineData("Высокая/критичность", "Высокая_критичность")]
         public void GetTemplateFolderName_NormalizesAndFallsBackToDefault(
             string templateName,

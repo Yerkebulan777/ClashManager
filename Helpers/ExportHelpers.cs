@@ -46,8 +46,8 @@ namespace ClashManager.Helpers
         {
             DirectoryPath = directoryPath;
             ExcelFilePath = Path.Combine(directoryPath, $"{title} Total ClashData{ExcelClashReportExporter.DefaultExtension}");
-            HtmlDirectoryPath = Path.Combine(directoryPath, $"{title} HTML Reports");
-            XmlDirectoryPath = Path.Combine(directoryPath, $"{title} XML Reports");
+            HtmlDirectoryPath = Path.Combine(directoryPath, "HTML");
+            XmlDirectoryPath = Path.Combine(directoryPath, "XML");
         }
 
         public string DirectoryPath { get; }
@@ -67,7 +67,20 @@ namespace ClashManager.Helpers
 
         public static string GetTemplateFolderName(string templateName)
         {
-            return ClashReportFileWriter.SanitizeFileName(templateName, null, DefaultTemplateFolderName);
+            // "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022" → "Высокая критичность".
+            string shortName = string.Join(" ", (templateName ?? string.Empty)
+                .Split(new[] { '_', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(word => !IsNoiseWord(word)));
+            return ClashReportFileWriter.SanitizeFileName(
+                shortName.Length > 0 ? shortName : templateName, null, DefaultTemplateFolderName);
+        }
+
+        // Numbers go too: templates that differ only by one share a folder, and the newer export replaces it.
+        private static bool IsNoiseWord(string word)
+        {
+            return word.Equals("ClashDetectiveSettings", StringComparison.OrdinalIgnoreCase)
+                || word.Equals("Navisworks", StringComparison.OrdinalIgnoreCase)
+                || word.All(char.IsDigit);
         }
 
         internal static string GetDocumentFilePath(Document doc)

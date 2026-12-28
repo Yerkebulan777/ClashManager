@@ -93,15 +93,32 @@ namespace ClashManager.Helpers
 
         public static string ExportPartialToolTip(ClashReportBatchExportResult result)
         {
-            return $"Ошибки:{Environment.NewLine}{string.Join(Environment.NewLine, result.Errors)}"
+            return ErrorList(result.Errors)
                 + $"{Environment.NewLine}{Environment.NewLine}Сохранено файлов ({result.SavedFiles.Count}):"
                 + $"{Environment.NewLine}{FileListPreview(result.SavedFiles, 10)}";
         }
 
 
+        private const string PartialHeader = "Часть отчётов не удалось сохранить.";
+
+
+        // TelegramBot looks for the "Ошибки:" line.
+        private static string ErrorList(IEnumerable<string> errors)
+        {
+            return $"Ошибки:{Environment.NewLine}{string.Join(Environment.NewLine, errors)}";
+        }
+
+
         public static string ExportPartialMessage(ClashReportBatchExportResult result)
         {
-            return $"Часть отчётов не удалось сохранить.{Environment.NewLine}{Environment.NewLine}{ExportPartialToolTip(result)}";
+            return $"{PartialHeader}{Environment.NewLine}{Environment.NewLine}{ExportPartialToolTip(result)}";
+        }
+
+
+        // No list of saved files, unlike the pane: the bot attaches the reports itself.
+        public static string BackgroundPartialMessage(IEnumerable<string> errors)
+        {
+            return $"{PartialHeader}{Environment.NewLine}{ErrorList(errors)}";
         }
 
 
