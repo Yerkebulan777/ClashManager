@@ -49,7 +49,6 @@ namespace ClashManager.Helpers
                     var terms = new List<QueryTerm>();
                     foreach (ConditionModel row in filters)
                     {
-                        // A half-typed row does not narrow the suggestions.
                         if (TryReadValue(row, propertiesByName, out var value, out _, out _)) terms.Add(new QueryTerm(row, value));
                     }
 

@@ -35,7 +35,6 @@ namespace ClashManager.Helpers
         public static (SearchPreset Saved, List<SearchPreset> Presets, bool PresetExisted, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
-            if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
             Stopwatch findTime = Stopwatch.StartNew();
             var (results, rows, firstProperty, legacyName) = FindByConditions(document, conditions, propertiesByName);
             using (results)
@@ -63,6 +62,7 @@ namespace ClashManager.Helpers
         private static (ModelItemCollection Results, List<ConditionModel> Rows, string FirstProperty, string Description) FindByConditions(
             Document document, IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName)
         {
+            if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
             using (var search = new Search())
             {
                 search.PruneBelowMatch = false;
@@ -110,7 +110,6 @@ namespace ClashManager.Helpers
         public static int IsolateByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
-            if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
             var (results, rows, _, _) = FindByConditions(document, conditions, propertiesByName);
             using (results)
             {
@@ -166,8 +165,6 @@ namespace ClashManager.Helpers
             return true;
         }
 
-        // Repeat the complete expression per schema: (A AND B) OR (legacy A AND legacy B).
-        // Alternating schemas per row would break the AND groups.
         // A search row with its parsed value.
         private sealed class QueryTerm
         {
@@ -198,6 +195,8 @@ namespace ClashManager.Helpers
                 alternatives.Add(terms);
             }
 
+            // Repeat the complete expression per schema: (A AND B) OR (legacy A AND legacy B).
+            // Alternating schemas per row would break the AND groups.
             public void Apply(Search search, string requiredProperty = null)
             {
                 Append(search, ElementCategoryName, requiredProperty);
