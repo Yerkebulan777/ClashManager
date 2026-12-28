@@ -61,6 +61,22 @@ namespace ClashManager.Tests
         }
 
 
+        // The pane locks itself on this event, so every real change of state has to raise it.
+        [Fact]
+        public void Changed_IsRaisedOnEnterAndExit_ButNotOnARefusedEnter()
+        {
+            OperationGate gate = new OperationGate();
+            List<bool> busy = new List<bool>();
+            gate.Changed += () => busy.Add(gate.IsBusy);
+
+            gate.TryEnter(PaneOperation.Exporting);
+            gate.TryEnter(PaneOperation.Searching);
+            gate.Exit();
+
+            Assert.Equal(new[] { true, false }, busy);
+        }
+
+
         [Fact]
         public void Exit_WhenIdle_IsHarmless()
         {

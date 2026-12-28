@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 
 namespace ClashManager.ViewModels
@@ -18,6 +19,9 @@ namespace ClashManager.ViewModels
     {
         private int active;
 
+        // Raised on the caller's thread after an operation starts or ends.
+        public event Action Changed;
+
 
         public bool IsBusy => Active != PaneOperation.None;
 
@@ -32,13 +36,22 @@ namespace ClashManager.ViewModels
         // Returns false when another operation is already running.
         public bool TryEnter(PaneOperation operation)
         {
-            return Interlocked.CompareExchange(ref active, (int)operation, (int)PaneOperation.None) == (int)PaneOperation.None;
+            if (Interlocked.CompareExchange(ref active, (int)operation, (int)PaneOperation.None) != (int)PaneOperation.None)
+            {
+                return false;
+            }
+
+            Changed?.Invoke();
+            return true;
         }
 
 
         public void Exit()
         {
-            Volatile.Write(ref active, (int)PaneOperation.None);
+            if (Interlocked.Exchange(ref active, (int)PaneOperation.None) != (int)PaneOperation.None)
+            {
+                Changed?.Invoke();
+            }
         }
     }
 }
