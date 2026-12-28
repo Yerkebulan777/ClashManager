@@ -280,6 +280,7 @@ namespace ClashManager.View
                 if (propertyDataCollection != value)
                 {
                     propertyDataCollection = value;
+                    if (value.Count > 0 && Conditions.Count == 0) Conditions.Add(new ConditionModel());
                     propertiesByName = value.ToDictionary(item => item.Name);
                     propertyLabels.AmbiguousDisplayNames = NavisSearchHelper.GetAmbiguousDisplayNames(value);
                     OnPropertyChanged(nameof(PropertyDataCollection));
@@ -508,6 +509,7 @@ namespace ClashManager.View
             searchPropertiesDirty = true;
             valueSuggestionCache.Clear();
             CancelValueScan();
+            SearchStatus.ClearValue(TextBlock.TextProperty);
             PropertyDataCollection = new ObservableCollection<DataProperty>();
             if (SearchTab.IsSelected)
             {
@@ -1411,33 +1413,41 @@ namespace ClashManager.View
 
         private void RemoveCondition_Click(object sender, RoutedEventArgs args)
         {
-            if (Conditions.Count > 0)
-            {
-                int index = ConditionDataGrid.SelectedIndex;
-                Conditions.RemoveAt(index >= 0 ? index : Conditions.Count - 1);
-            }
+            if (sender is FrameworkElement button && button.DataContext is ConditionModel row)
+                Conditions.Remove(row);
         }
 
 
         private void Search_Click(object sender, RoutedEventArgs args)
         {
-            if (activeDocument == null || Conditions.Count == 0 || operations.IsBusy)
+            if (activeDocument == null || Conditions.Count == 0 || !operations.TryEnter(PaneOperation.Searching))
             {
                 LogManager.Warn(nameof(MainUserControl),
-                    $"Search ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, busy={operations.IsBusy}, active={operations.Active}.");
-                return;
-            }
-
-            if (!operations.TryEnter(PaneOperation.Searching))
-            {
-                LogManager.Warn(nameof(MainUserControl), "Search ignored: operation gate refused entry.");
+                    $"Search ignored: document={(activeDocument == null ? "null" : "set")}, conditions={Conditions.Count}, active={operations.Active}.");
                 return;
             }
 
             try
             {
+                SearchStatus.ClearValue(TextBlock.TextProperty);
                 CompleteSearchPropertiesSync();
-                NavisSearchHelper.SearchByConditions(activeDocument, Conditions, propertiesByName);
+                var (rows, firstProperty, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, propertiesByName);
+                var presets = SearchPreset.Load();
+                int previousCount = presets.Count;
+                var saved = SearchPreset.Save(presets, firstProperty, rows);
+                string status = presets.Count == previousCount ? "Заготовка уже сохранена" : "Заготовка сохранена";
+                PresetList.ItemsSource = presets;
+                // The editor already contains the saved rows. Keep its bindings and suggestion state.
+                PresetList.SelectionChanged -= PresetChanged;
+                try
+                {
+                    PresetList.SelectedItem = saved;
+                }
+                finally
+                {
+                    PresetList.SelectionChanged += PresetChanged;
+                }
+                SearchStatus.Text = $"Найдено: {matchCount}. {status}.";
             }
             catch (CanceledOperationException)
             {
@@ -1445,7 +1455,7 @@ namespace ClashManager.View
             }
             catch (Exception ex)
             {
-                ShowCommandError("Поиск по свойствам", ex);
+                ShowCommandError("Поиск и сохранение заготовки", ex);
             }
             finally
             {
@@ -1482,6 +1492,9 @@ namespace ClashManager.View
                             + (skipped.Count > 0 ? "\n" + string.Join("\n", skipped) : string.Empty));
                     }
 
+                    if (Conditions.Count == 1 && string.IsNullOrEmpty(Conditions[0].SelectedDataPropertyName)
+                        && string.IsNullOrEmpty(Conditions[0].ConditionValue))
+                        Conditions.Clear();
                     rows.ForEach(Conditions.Add);
                     if (skipped.Count > 0)
                     {
@@ -1500,18 +1513,17 @@ namespace ClashManager.View
         private void PresetChanged(object sender, SelectionChangedEventArgs args)
         {
             if (!(PresetList.SelectedItem is SearchPreset preset)) return;
-            PresetName.Text = preset.Name;
+            SearchStatus.ClearValue(TextBlock.TextProperty);
             Conditions.Clear();
             foreach (var row in preset.Rows) Conditions.Add(row.Copy());
         }
 
         private void NewPreset_Click(object sender, RoutedEventArgs args)
         {
+            SearchStatus.ClearValue(TextBlock.TextProperty);
             PresetList.SelectedIndex = -1;
-            PresetName.Clear();
             Conditions.Clear();
             Conditions.Add(new ConditionModel());
-            PresetName.Focus();
         }
 
         private void DeletePreset_Click(object sender, RoutedEventArgs args)
@@ -1523,35 +1535,14 @@ namespace ClashManager.View
             try
             {
                 PresetList.ItemsSource = SearchPreset.Delete(preset.Name);
-                PresetName.Clear();
+                SearchStatus.ClearValue(TextBlock.TextProperty);
                 Conditions.Clear();
                 if (PresetList.Items.Count > 0) PresetList.SelectedIndex = 0;
+                else Conditions.Add(new ConditionModel());
             }
             catch (Exception ex)
             {
                 ShowCommandError("Удаление заготовки", ex);
-            }
-        }
-
-        private void SaveConditionBtn_Click(object sender, RoutedEventArgs args)
-        {
-            try
-            {
-                string name = PresetName.Text.Trim();
-                if (name.Length == 0) throw new InvalidOperationException("Введите название заготовки.");
-                var rows = NavisSearchHelper.Snapshot(Conditions, propertiesByName);
-                var presets = SearchPreset.Load();
-                if (presets.Any(p => p.MatchesName(name))
-                    && MessageBox.Show(NavisApplication.Gui.MainWindow, $"Заменить заготовку «{name}»?",
-                        "Исключения", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-
-                var saved = SearchPreset.Save(presets, name, rows);
-                PresetList.ItemsSource = presets;
-                PresetList.SelectedItem = saved;
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError("Сохранение заготовки", ex);
             }
         }
 

@@ -116,7 +116,10 @@ namespace ClashManager.Helpers
                 bool finished = activeFrame == null && pendingContainers.Count == 0;
                 if (finished)
                 {
-                    LogManager.Info(nameof(NavisSearchHelper), $"Property scan finished: properties={properties.Count}.");
+                    if (properties.Count == 0)
+                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: no supported properties in {ElementCategoryName}.");
+                    else
+                        LogManager.Info(nameof(NavisSearchHelper), $"Property scan finished: properties={properties.Count}.");
                 }
 
                 return finished;
@@ -236,44 +239,46 @@ namespace ClashManager.Helpers
 
 
         // One search for all rows, like Find Items: conditions are ANDed, a row with OrWithPrevious starts a new OR group.
-        public static void SearchByConditions(Document document, IEnumerable<ConditionModel> conditions,
+        public static (List<ConditionModel> Rows, string FirstProperty, int MatchCount) SearchByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
-            StringBuilder searchName = new StringBuilder();
-            using (Search search = new Search())
+            if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
+            var rows = new List<ConditionModel>(conditions.Count);
+            var description = new StringBuilder();
+            string firstProperty = null;
+            using (var search = new Search())
             {
                 search.PruneBelowMatch = false;
                 search.Selection.SelectAll();
-                int row = 0;
-                foreach (ConditionModel condition in conditions)
+                foreach (var condition in conditions)
                 {
-                    row++;
-                    if (!TryBuildCondition(condition, propertiesByName, out SearchCondition query, out DataProperty property, out string error))
-                    {
-                        throw new InvalidOperationException($"Строка {row}: {error}");
-                    }
+                    if (!TryBuildCondition(condition, propertiesByName, out var query, out var property, out var error))
+                        throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
 
-                    SearchConditionComparison comparison = condition.SearchConditionComparison;
-                    bool startsGroup = row > 1 && condition.OrWithPrevious;
-                    if (startsGroup)
-                    {
-                        query = query.StartGroup();
-                    }
+                    bool startsGroup = rows.Count > 0 && condition.OrWithPrevious;
+                    search.SearchConditions.Add(startsGroup ? query.StartGroup() : query);
+                    if (rows.Count == 0) firstProperty = property.DisplayName;
+                    else description.Append(startsGroup ? " ИЛИ " : " И ");
+                    description.Append(property.DisplayName).Append(' ').Append(condition.SearchConditionComparison)
+                        .Append(' ').Append(condition.ConditionValue);
 
-                    search.SearchConditions.Add(query);
-                    searchName.Append(row == 1 ? "" : startsGroup ? " ИЛИ " : " И ")
-                        .Append($"{property.DisplayName} {comparison} {condition.ConditionValue}");
+                    var saved = condition.Copy();
+                    saved.SavedValueType = property.DataType;
+                    rows.Add(saved);
                 }
 
+                string searchName = description.ToString();
                 Stopwatch findTime = Stopwatch.StartNew();
                 using (ModelItemCollection results = search.FindAll(document, true))
                 {
-                    LogManager.Info(nameof(NavisSearchHelper),
-                        $"Search '{searchName}': matches={results.Count}, elapsedMs={findTime.ElapsedMilliseconds}.");
+                    long findMs = findTime.ElapsedMilliseconds;
                     if (results.Count > 0)
                     {
-                        ApplySearchResults(document, searchName.ToString(), results);
+                        ApplySearchResults(document, searchName, results);
                     }
+                    LogManager.Info(nameof(NavisSearchHelper),
+                        $"Property search: rows={rows.Count}, matches={results.Count}, findMs={findMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
+                    return (rows, firstProperty, results.Count);
                 }
             }
         }
@@ -281,10 +286,10 @@ namespace ClashManager.Helpers
 
         // False with the reason (a fragment: callers add the row) when the row cannot be searched.
         private static bool TryBuildCondition(ConditionModel condition, Dictionary<string, DataProperty> propertiesByName,
-            out SearchCondition query, out DataProperty property, out string error)
+            out SearchCondition query, out (string DisplayName, VariantDataType DataType) metadata, out string error)
         {
             query = null;
-            property = null;
+            metadata = default;
             error = null;
             if (!condition.IsValidCondition())
             {
@@ -292,14 +297,15 @@ namespace ClashManager.Helpers
                 return false;
             }
 
-            if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out property))
+            if (!propertiesByName.TryGetValue(condition.SelectedDataPropertyName, out var property))
             {
                 error = "свойство недоступно в текущем документе.";
                 return false;
             }
 
             SearchConditionComparison comparison = condition.SearchConditionComparison;
-            if (!GetComparisons(property.Value).Contains(comparison))
+            var sample = property.Value;
+            if (!GetComparisons(sample).Contains(comparison))
             {
                 error = "сравнение недоступно для этого свойства.";
                 return false;
@@ -308,7 +314,8 @@ namespace ClashManager.Helpers
             VariantData value;
             try
             {
-                value = GetVariantData(property.Value.DataType, condition.ConditionValue, CultureInfo.CurrentCulture);
+                metadata = (property.DisplayName, sample.DataType);
+                value = GetVariantData(metadata.DataType, condition.ConditionValue, CultureInfo.CurrentCulture);
             }
             catch (Exception ex) when (ex is FormatException || ex is OverflowException)
             {
@@ -323,39 +330,29 @@ namespace ClashManager.Helpers
         private static SearchCondition BuildQuery(string name, SearchConditionComparison comparison, VariantData value)
         {
             var query = SearchCondition.HasPropertyByName(ElementCategoryName, name).CompareWith(comparison, value);
-            return value.IsDisplayString || value.IsIdentifierString ? query.IgnoreStringValueCase() : query;
-        }
-
-        internal static List<ConditionModel> Snapshot(IEnumerable<ConditionModel> conditions,
-            Dictionary<string, DataProperty> properties)
-        {
-            var rows = new List<ConditionModel>();
-            foreach (var condition in conditions)
-            {
-                if (!TryBuildCondition(condition, properties, out _, out var property, out var error))
-                    throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
-
-                var row = condition.Copy();
-                row.SavedValueType = property.Value.DataType;
-                rows.Add(row);
-            }
-            if (rows.Count == 0) throw new InvalidOperationException("Добавьте хотя бы одно условие.");
-            return rows;
+            return value.IsDisplayString ? query.IgnoreStringValueCase() : query;
         }
 
         internal static ModelItemCollection FindExclusions(Document document)
         {
+            var timer = Stopwatch.StartNew();
             var presets = SearchPreset.Load();
-            if (presets.Count == 0) return null;
+            if (presets.Count == 0)
+            {
+                LogManager.Info(nameof(NavisSearchHelper), "Exclusions: no saved presets.");
+                return null;
+            }
 
             using (var search = new Search())
             {
                 search.Selection.SelectAll();
                 // Hiding a parent hides its descendants as well.
                 search.PruneBelowMatch = true;
+                int rowCount = 0;
                 var groups = SearchPreset.Combine(presets, p => p.Rows, r => r.OrWithPrevious);
                 foreach (var (preset, row, startGroup) in groups)
                 {
+                    rowCount++;
                     if (!row.IsValidCondition())
                         throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
                     var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
@@ -364,7 +361,10 @@ namespace ClashManager.Helpers
                     search.SearchConditions.Add(startGroup ? query.StartGroup() : query);
                 }
 
-                return search.FindAll(document, false);
+                var matches = search.FindAll(document, false);
+                LogManager.Info(nameof(NavisSearchHelper),
+                    $"Exclusions: presets={presets.Count}, rows={rowCount}, matches={matches.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+                return matches;
             }
         }
 
@@ -454,7 +454,9 @@ namespace ClashManager.Helpers
             private readonly HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
             private readonly Search search;
             private readonly IEnumerator<ModelItem> items;
+#if DEBUG
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
+#endif
 
             // `filters` are the rows above the value box: only items that pass them are scanned. Rows that cannot be built are skipped.
             public ValueScanSession(Document document, DataProperty property, int maxValues,
@@ -510,8 +512,10 @@ namespace ClashManager.Helpers
 
             public List<string> BuildResult()
             {
-                LogManager.Info(nameof(NavisSearchHelper),
+#if DEBUG
+                LogManager.Debug(nameof(NavisSearchHelper),
                     $"Property values '{PropertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}.");
+#endif
                 return values.OrderBy(value => value, StringComparer.CurrentCulture).ToList();
             }
 

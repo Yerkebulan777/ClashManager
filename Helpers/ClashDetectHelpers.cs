@@ -875,20 +875,45 @@ namespace ClashManager.Helpers
             }
 
             // Both entry points reset visibility before scheduling. Keep matches in the native collection.
-            using (var exclusions = NavisSearchHelper.FindExclusions(document))
+            var timer = Stopwatch.StartNew();
+            string stage = "find exclusions";
+            LogManager.Info(nameof(ClashDetectHelpers), $"Starting clash checks: tests={testsToRun.Count}, models={document.Models.Count}.");
+            try
             {
-                if (exclusions == null || exclusions.Count == 0)
-                    return ExecuteTests(document, clashData, testsToRun, progress, out wasCanceled);
-
-                try
+                using (var exclusions = NavisSearchHelper.FindExclusions(document))
                 {
-                    document.Models.SetHidden(exclusions, true);
-                    return ExecuteTests(document, clashData, testsToRun, progress, out wasCanceled);
+                    int count = exclusions?.Count ?? 0;
+                    try
+                    {
+                        if (count > 0)
+                        {
+                            stage = "hide exclusions";
+                            document.Models.SetHidden(exclusions, true);
+                            LogManager.Info(nameof(ClashDetectHelpers), $"Hidden for clash checks: items={count}.");
+                        }
+                        stage = "run tests";
+                        var executed = ExecuteTests(document, clashData, testsToRun, progress, out wasCanceled);
+                        LogManager.Info(nameof(ClashDetectHelpers),
+                            $"Checks executed={executed.Count}/{testsToRun.Count}, canceled={wasCanceled}, elapsedMs={timer.ElapsedMilliseconds}.");
+                        return executed;
+                    }
+                    finally
+                    {
+                        if (count > 0)
+                        {
+                            string previousStage = stage;
+                            stage = "restore visibility";
+                            document.Models.SetHidden(exclusions, false);
+                            stage = previousStage;
+                            LogManager.Info(nameof(ClashDetectHelpers), $"Visibility restored: items={count}.");
+                        }
+                    }
                 }
-                finally
-                {
-                    document.Models.SetHidden(exclusions, false);
-                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Warn(nameof(ClashDetectHelpers), $"Stopped at '{stage}': {ex.GetType().Name}, elapsedMs={timer.ElapsedMilliseconds}.");
+                throw;
             }
         }
 

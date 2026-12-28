@@ -42,11 +42,8 @@
             <Setter Property="Margin" Value="0,0,6,6" />
             <Setter Property="Padding" Value="8,3" />
         </Style>
-        <!-- Search tab toolbar: all buttons share one minimum width. -->
-        <Style x:Key="SearchToolbarButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="MinWidth" Value="140" />
-        </Style>
-        <Style x:Key="RequiresPropertiesButtonStyle" TargetType="Button" BasedOn="{StaticResource SearchToolbarButtonStyle}">
+        <local:ComparisonLabelConverter x:Key="ComparisonLabel" />
+        <Style x:Key="RequiresPropertiesButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding PropertyDataCollection.Count}" Value="0">
                     <Setter Property="IsEnabled" Value="False" />
@@ -256,69 +253,102 @@
             </TabItem>
 
             <TabItem x:Name="SearchTab" Header="Поиск по свойствам">
-                <DockPanel Margin="6">
+                <DockPanel Margin="8">
                     <StackPanel DockPanel.Dock="Top">
-                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,6"
-                                   Text="Все сохранённые заготовки исключают совпадения из ручных и автоматических проверок во всех проектах текущего пользователя Windows." />
-                        <WrapPanel>
-                            <ComboBox x:Name="PresetList" Width="180" Margin="0,0,6,6"
+                        <TextBlock Margin="0,0,0,5" TextWrapping="Wrap"
+                                   ToolTip="При ручном и автоматическом запуске во всех проектах этого пользователя">
+                            <Run FontWeight="SemiBold" Text="Исключения" />
+                            <Run FontWeight="SemiBold" Text="{Binding Items.Count, ElementName=PresetList, Mode=OneWay, StringFormat='({0})'}" />
+                            <Run Text=" · Все заготовки активны во всех проектах" />
+                        </TextBlock>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="PresetList" AutomationProperties.Name="Заготовки исключений"
                                       DisplayMemberPath="Name" SelectionChanged="PresetChanged"
-                                      ToolTip="Выберите заготовку для редактирования" />
-                            <Button Content="Новая" Click="NewPreset_Click" Style="{StaticResource SearchToolbarButtonStyle}" />
-                            <Button Content="Удалить заготовку" Click="DeletePreset_Click" Style="{StaticResource SearchToolbarButtonStyle}" />
-                        </WrapPanel>
-                        <WrapPanel>
-                            <TextBlock Text="Название" VerticalAlignment="Center" Margin="0,0,6,6" />
-                            <TextBox x:Name="PresetName" Width="180" Margin="0,0,6,6" VerticalContentAlignment="Center" />
-                            <Button Content="Сохранить заготовку" Style="{StaticResource RequiresPropertiesButtonStyle}"
-                                    ToolTip="Введите другое название, чтобы сохранить копию" Click="SaveConditionBtn_Click" />
-                        </WrapPanel>
-                    </StackPanel>
-                    <DockPanel DockPanel.Dock="Top">
-                        <Button DockPanel.Dock="Right"
-                                Content="Найти"
-                                Style="{StaticResource SearchToolbarButtonStyle}"
-                                ToolTip="Найти элементы по условиям (И / ИЛИ), скрыть их и создать один набор выбора"
-                                IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
-                                Click="Search_Click" />
-                        <WrapPanel>
-                            <Button Content="Добавить условие"
-                                    Style="{StaticResource RequiresPropertiesButtonStyle}"
-                                    Click="AddCondition_Click" />
-                            <Button Content="Удалить"
-                                    Style="{StaticResource SearchToolbarButtonStyle}"
-                                    IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
-                                    Click="RemoveCondition_Click" />
-                            <Button Content="XML…"
-                                    ToolTip="Загрузить условия из наборов (selectionset) XML-файла Navisworks"
-                                    Style="{StaticResource RequiresPropertiesButtonStyle}"
-                                    Click="LoadConditionsXml_Click" />
-                            <TextBlock VerticalAlignment="Center"
-                                       Margin="4,0,0,6"
-                                       Foreground="Gray"
-                                       Text="Загрузка свойств...">
+                                      VerticalContentAlignment="Center" MinHeight="26"
+                                      ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}" />
+                            <TextBlock Text="Новая заготовка" IsHitTestVisible="False" Margin="6,0,24,0"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsLoadingSearchProperties}" Value="True">
+                                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=PresetList}" Value="-1">
                                                 <Setter Property="Visibility" Value="Visible" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                        </WrapPanel>
-                    </DockPanel>
+                            <Button Grid.Column="1" Content="Новая" Margin="6,0,0,0" Click="NewPreset_Click"
+                                    ToolTip="Начать с пустого условия" />
+                            <Button Grid.Column="2" Content="Удалить" Margin="6,0,0,0" Click="DeletePreset_Click"
+                                    ToolTip="Удалить выбранную заготовку" AutomationProperties.Name="Удалить заготовку">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=PresetList}" Value="-1">
+                                                <Setter Property="IsEnabled" Value="False" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </Grid>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Найти и сохранить" Margin="0,0,0,6"
+                                    FontWeight="SemiBold" Click="Search_Click"
+                                    ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений.">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource RequiresPropertiesButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasItems, ElementName=ConditionDataGrid}" Value="False">
+                                                <Setter Property="IsEnabled" Value="False" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <WrapPanel>
+                                <Button Content="+ Условие" Style="{StaticResource RequiresPropertiesButtonStyle}" Click="AddCondition_Click" />
+                                <Button Content="Из XML…" ToolTip="Добавить условия из XML-файла Navisworks"
+                                        Style="{StaticResource RequiresPropertiesButtonStyle}" Click="LoadConditionsXml_Click" />
+                            </WrapPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="SearchStatus" TextWrapping="Wrap" Margin="0,0,0,6">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="" />
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                        <DataTrigger Binding="{Binding PropertyDataCollection.Count}" Value="0">
+                                            <Setter Property="Text" Value="Нет доступных свойств Revit. Проверьте загруженные модели." />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsLoadingSearchProperties}" Value="True">
+                                            <Setter Property="Text" Value="Загрузка свойств…" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
                     <DataGrid x:Name="ConditionDataGrid"
                               ItemsSource="{Binding Conditions}"
+                              RowHeight="27"
                               AlternationCount="100000"
                               SelectionMode="Single">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Width="Auto">
+                            <DataGridTemplateColumn Width="56">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Связь"
-                                               ToolTip="Строки подряд объединяются по И: элемент должен подойти под все. Отметка «ИЛИ» начинает новую группу: подойдёт элемент, который удовлетворяет группе выше или этой." />
+                                               ToolTip="По умолчанию должны выполняться все условия. «ИЛИ» начинает новую группу условий." />
                                 </DataGridTemplateColumn.Header>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
@@ -357,13 +387,19 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Сравнение" Width="*" MinWidth="100">
+                            <DataGridTemplateColumn Header="Сравнение" Width="112">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <ComboBox AutomationProperties.Name="Сравнение"
                                                   ItemsSource="{Binding SearchConditionComparisonList}"
                                                   SelectedItem="{Binding SearchConditionComparison, Mode=OneWay}"
-                                                  SelectionChanged="SearchComparisonChanged" />
+                                                  SelectionChanged="SearchComparisonChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Converter={StaticResource ComparisonLabel}}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -377,6 +413,15 @@
                                                   Text="{Binding ConditionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   TextBoxBase.TextChanged="SearchValueTextChanged"
                                                   DropDownOpened="SearchValueDropDownOpened" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="28">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="×" FontSize="15" Background="Transparent" BorderThickness="0"
+                                                ToolTip="Удалить условие" AutomationProperties.Name="Удалить условие"
+                                                Click="RemoveCondition_Click" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
