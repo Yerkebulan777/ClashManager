@@ -78,10 +78,7 @@ namespace ClashManager.View
             valueBoxAwaitingProperties = null;
             SearchStatus.ClearValue(TextBlock.TextProperty);
             PropertyDataCollection = new ObservableCollection<DataProperty>();
-            if (SearchTab.IsSelected)
-            {
-                StartSearchPropertiesLoad();
-            }
+            StartSearchPropertiesLoad();
         }
 
 
@@ -157,6 +154,12 @@ namespace ClashManager.View
 
         private void StartSearchPropertiesLoad()
         {
+            // Callers also refresh from other tabs: nothing of the search tab is loaded until it is opened.
+            if (SearchTab?.IsSelected != true)
+            {
+                return;
+            }
+
             EnsureConditionsLoaded();
             if (!searchPropertiesDirty || operations.IsBusy)
             {

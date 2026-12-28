@@ -609,6 +609,11 @@ namespace ClashManager.View
                     InvalidateExportStatus();
                     UploadPluginAllStateData();
                 }
+                else
+                {
+                    // Nothing was loaded: resume the property load canceled above.
+                    StartSearchPropertiesLoad();
+                }
             }
         }
 
