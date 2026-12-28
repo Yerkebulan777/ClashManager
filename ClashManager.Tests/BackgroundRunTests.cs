@@ -1,5 +1,6 @@
 using ClashManager.Helpers;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -101,6 +102,27 @@ namespace ClashManager.Tests
 
             Assert.Equal("новый", XDocument.Load(path).Root.Element("errorMessage").Value);
             Assert.Equal(new[] { path }, Directory.GetFiles(_tempDir));
+        }
+
+        [Fact]
+        public void Finish_ReportsCollectedExportErrors()
+        {
+            BackgroundResult done = new BackgroundResult { Status = BackgroundResult.DoneStatus };
+            Assert.Same(done, BackgroundClashRun.Finish(done, new List<string>(), new List<string>()));
+
+            List<string> errors = new List<string> { "Высокая_критичность: Excel занят" };
+            done.WarningMessage = "NWC старше";
+
+            BackgroundResult partial = BackgroundClashRun.Finish(done, new List<string> { "a.html" }, errors);
+
+            Assert.Equal(BackgroundResult.DoneStatus, partial.Status);
+            Assert.StartsWith("Часть отчётов не удалось сохранить.", partial.WarningMessage);
+            Assert.Contains("Ошибки:" + Environment.NewLine + "Высокая_критичность: Excel занят", partial.WarningMessage);
+            Assert.EndsWith("\nNWC старше", partial.WarningMessage);
+
+            Exception error = Assert.Throws<InvalidOperationException>(
+                () => BackgroundClashRun.Finish(done, new List<string>(), errors));
+            Assert.Equal("NWF сохранён. Высокая_критичность: Excel занят", error.Message);
         }
 
         [Fact]

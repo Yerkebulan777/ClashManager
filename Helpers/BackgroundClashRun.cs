@@ -125,6 +125,8 @@ namespace ClashManager.Helpers
             List<string> excelReports = new List<string>();
             List<string> summary = new List<string> { $"Моделей: {document.Models.Count} из {modelPaths.Count}" };
             List<string> warnings = new List<string>();
+            List<string> savedFiles = new List<string>();
+            List<string> exportErrors = new List<string>();
             if (outdatedNames.Count > 0)
             {
                 warnings.Add("NWC старше исходного файла: " + string.Join(", ", outdatedNames));
@@ -158,13 +160,16 @@ namespace ClashManager.Helpers
                 {
                     LogManager.Warn(nameof(BackgroundClashRun),
                         $"Template [{templateIndex}/{templates.Count}] '{name}': report export failed (saved={export.SavedFiles.Count}, errors={export.Errors.Count}, canceled={export.CancelNotice != null}): {string.Join(" | ", export.Errors)}");
-                    string message = export.CancelNotice != null
-                        ? ClashStatusFormatter.ExportCanceledMessage(export)
-                        : export.SavedFiles.Count > 0
-                            ? ClashStatusFormatter.ExportPartialMessage(export)
-                            : ClashStatusFormatter.ExportFailureMessage(export);
-                    throw new InvalidOperationException("NWF сохранён. " + message);
+                    if (export.CancelNotice != null)
+                    {
+                        throw new InvalidOperationException("NWF сохранён. " + ClashStatusFormatter.ExportCanceledMessage(export));
+                    }
+
+                    // Templates are picked in TemplateNames order; the short name keeps the reason readable in the bot.
+                    exportErrors.Add($"{TemplateNames[templateIndex - 1]}: {ClashStatusFormatter.ExportFailureMessage(export)}");
                 }
+
+                savedFiles.AddRange(export.SavedFiles);
 
                 // The bot sends Excel attachments; HTML reports and their images are available in the project folder.
                 List<string> templateExcelReports = export.SavedFiles.Where(path =>
@@ -180,13 +185,35 @@ namespace ClashManager.Helpers
                 }
             }
 
-            return new BackgroundResult
+            BackgroundResult done = new BackgroundResult
             {
                 Status = BackgroundResult.DoneStatus,
                 WarningMessage = warnings.Count > 0 ? string.Join("\n", warnings) : null,
                 OutputFiles = string.Join("\n", excelReports),
                 SummaryMessage = string.Join("\n", summary)
             };
+            return Finish(done, savedFiles, exportErrors);
+        }
+
+
+        // Runs after all templates, so one busy report does not leave the others unchecked.
+        internal static BackgroundResult Finish(BackgroundResult done, List<string> savedFiles, List<string> errors)
+        {
+            if (errors.Count == 0)
+            {
+                return done;
+            }
+
+            ClashReportBatchExportResult export = new ClashReportBatchExportResult(string.Empty, savedFiles, errors);
+            if (savedFiles.Count == 0)
+            {
+                throw new InvalidOperationException("NWF сохранён. " + ClashStatusFormatter.ExportFailureMessage(export));
+            }
+
+            // Done, so the bot still sends the reports that were saved. The errors go first: the bot shows the start.
+            done.WarningMessage = string.Join("\n", new[] { ClashStatusFormatter.ExportPartialMessage(export), done.WarningMessage }
+                .Where(text => text != null));
+            return done;
         }
     }
 }
