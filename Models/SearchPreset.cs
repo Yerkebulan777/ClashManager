@@ -118,7 +118,7 @@ namespace ClashManager.Models
         }
 
         // `reservedNames` (existing document sets) only constrain new names: a reused preset keeps its name,
-        // so its folder is found and refreshed by SaveSearchFolder.
+        // so its set is found and refreshed by SaveSearchSet.
         internal static SearchPreset Save(List<SearchPreset> presets, string property, List<ConditionModel> rows,
             IEnumerable<string> reservedNames = null)
         {
