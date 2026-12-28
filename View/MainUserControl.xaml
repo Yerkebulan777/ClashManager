@@ -257,6 +257,23 @@
 
             <TabItem x:Name="SearchTab" Header="Поиск по свойствам">
                 <DockPanel Margin="6">
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock TextWrapping="Wrap" Margin="0,0,0,6"
+                                   Text="Все сохранённые заготовки исключают совпадения из ручных и автоматических проверок во всех проектах текущего пользователя Windows." />
+                        <WrapPanel>
+                            <ComboBox x:Name="PresetList" Width="180" Margin="0,0,6,6"
+                                      DisplayMemberPath="Name" SelectionChanged="PresetChanged"
+                                      ToolTip="Выберите заготовку для редактирования" />
+                            <Button Content="Новая" Click="NewPreset_Click" Style="{StaticResource SearchToolbarButtonStyle}" />
+                            <Button Content="Удалить заготовку" Click="DeletePreset_Click" Style="{StaticResource SearchToolbarButtonStyle}" />
+                        </WrapPanel>
+                        <WrapPanel>
+                            <TextBlock Text="Название" VerticalAlignment="Center" Margin="0,0,6,6" />
+                            <TextBox x:Name="PresetName" Width="180" Margin="0,0,6,6" VerticalContentAlignment="Center" />
+                            <Button Content="Сохранить заготовку" Style="{StaticResource RequiresPropertiesButtonStyle}"
+                                    ToolTip="Введите другое название, чтобы сохранить копию" Click="SaveConditionBtn_Click" />
+                        </WrapPanel>
+                    </StackPanel>
                     <DockPanel DockPanel.Dock="Top">
                         <Button DockPanel.Dock="Right"
                                 Content="Найти"
@@ -272,9 +289,6 @@
                                     Style="{StaticResource SearchToolbarButtonStyle}"
                                     IsEnabled="{Binding HasItems, ElementName=ConditionDataGrid}"
                                     Click="RemoveCondition_Click" />
-                            <Button Content="Сохранить"
-                                    Style="{StaticResource RequiresPropertiesButtonStyle}"
-                                    Click="SaveConditionBtn_Click" />
                             <Button Content="XML…"
                                     ToolTip="Загрузить условия из наборов (selectionset) XML-файла Navisworks"
                                     Style="{StaticResource RequiresPropertiesButtonStyle}"

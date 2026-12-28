@@ -69,6 +69,20 @@ namespace ClashManager.Models
         }
 
 
+        public VariantDataType SavedValueType { get; set; }
+
+        internal ConditionModel Copy()
+        {
+            return new ConditionModel
+            {
+                SelectedDataPropertyName = SelectedDataPropertyName,
+                SearchConditionComparison = SearchConditionComparison,
+                ConditionValue = ConditionValue,
+                OrWithPrevious = OrWithPrevious,
+                SavedValueType = SavedValueType
+            };
+        }
+
         internal bool IsValidCondition()
         {
             return !string.IsNullOrEmpty(searchValue)

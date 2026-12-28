@@ -308,7 +308,7 @@ namespace ClashManager.Helpers
             VariantData value;
             try
             {
-                value = GetVariantData(property.Value.DataType, condition.ConditionValue);
+                value = GetVariantData(property.Value.DataType, condition.ConditionValue, CultureInfo.CurrentCulture);
             }
             catch (Exception ex) when (ex is FormatException || ex is OverflowException)
             {
@@ -316,13 +316,56 @@ namespace ClashManager.Helpers
                 return false;
             }
 
-            query = SearchCondition.HasPropertyByName(ElementCategoryName, property.Name).CompareWith(comparison, value);
-            if (value.IsDisplayString || value.IsIdentifierString)
-            {
-                query = query.IgnoreStringValueCase();
-            }
-
+            query = BuildQuery(property.Name, comparison, value);
             return true;
+        }
+
+        private static SearchCondition BuildQuery(string name, SearchConditionComparison comparison, VariantData value)
+        {
+            var query = SearchCondition.HasPropertyByName(ElementCategoryName, name).CompareWith(comparison, value);
+            return value.IsDisplayString || value.IsIdentifierString ? query.IgnoreStringValueCase() : query;
+        }
+
+        internal static List<ConditionModel> Snapshot(IEnumerable<ConditionModel> conditions,
+            Dictionary<string, DataProperty> properties)
+        {
+            var rows = new List<ConditionModel>();
+            foreach (var condition in conditions)
+            {
+                if (!TryBuildCondition(condition, properties, out _, out var property, out var error))
+                    throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
+
+                var row = condition.Copy();
+                row.SavedValueType = property.Value.DataType;
+                rows.Add(row);
+            }
+            if (rows.Count == 0) throw new InvalidOperationException("Добавьте хотя бы одно условие.");
+            return rows;
+        }
+
+        internal static ModelItemCollection FindExclusions(Document document)
+        {
+            var presets = SearchPreset.Load();
+            if (presets.Count == 0) return null;
+
+            using (var search = new Search())
+            {
+                search.Selection.SelectAll();
+                // Hiding a parent hides its descendants as well.
+                search.PruneBelowMatch = true;
+                var groups = SearchPreset.Combine(presets, p => p.Rows, r => r.OrWithPrevious);
+                foreach (var (preset, row, startGroup) in groups)
+                {
+                    if (!row.IsValidCondition())
+                        throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
+                    var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
+                    var value = GetVariantData(row.SavedValueType, row.ConditionValue, culture);
+                    var query = BuildQuery(row.SelectedDataPropertyName, row.SearchConditionComparison, value);
+                    search.SearchConditions.Add(startGroup ? query.StartGroup() : query);
+                }
+
+                return search.FindAll(document, false);
+            }
         }
 
 
@@ -534,37 +577,37 @@ namespace ClashManager.Helpers
             return folder;
         }
 
-        private static VariantData GetVariantData(VariantDataType dataType, string value)
+        private static VariantData GetVariantData(VariantDataType dataType, string value, CultureInfo culture)
         {
             switch (dataType)
             {
                 case VariantDataType.Boolean:
                     return VariantData.FromBoolean(bool.Parse(value));
                 case VariantDataType.Int32:
-                    return VariantData.FromInt32(int.Parse(value, CultureInfo.CurrentCulture));
+                    return VariantData.FromInt32(int.Parse(value, culture));
                 case VariantDataType.DisplayString:
                     return VariantData.FromDisplayString(value);
                 case VariantDataType.DateTime:
-                    return VariantData.FromDateTime(DateTime.Parse(value, CultureInfo.CurrentCulture));
+                    return VariantData.FromDateTime(DateTime.Parse(value, culture));
                 case VariantDataType.Double:
-                    return VariantData.FromDouble(ParseNumber(value));
+                    return VariantData.FromDouble(ParseNumber(value, culture));
                 case VariantDataType.DoubleLength:
-                    return VariantData.FromDoubleLength(ParseNumber(value));
+                    return VariantData.FromDoubleLength(ParseNumber(value, culture));
                 case VariantDataType.DoubleAngle:
-                    return VariantData.FromDoubleAngle(ParseNumber(value));
+                    return VariantData.FromDoubleAngle(ParseNumber(value, culture));
                 case VariantDataType.DoubleArea:
-                    return VariantData.FromDoubleArea(ParseNumber(value));
+                    return VariantData.FromDoubleArea(ParseNumber(value, culture));
                 case VariantDataType.DoubleVolume:
-                    return VariantData.FromDoubleVolume(ParseNumber(value));
+                    return VariantData.FromDoubleVolume(ParseNumber(value, culture));
                 default:
                     throw new FormatException("Неподдерживаемый тип свойства.");
             }
         }
 
 
-        private static double ParseNumber(string value)
+        private static double ParseNumber(string value, CultureInfo culture)
         {
-            double number = double.Parse(value, NumberStyles.Float, CultureInfo.CurrentCulture);
+            double number = double.Parse(value, NumberStyles.Float, culture);
             if (double.IsNaN(number) || double.IsInfinity(number))
             {
                 throw new FormatException("Требуется конечное число.");

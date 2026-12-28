@@ -548,6 +548,14 @@ namespace ClashManager.View
             conditionsLoaded = true;
             try
             {
+                var presets = SearchPreset.Load();
+                PresetList.ItemsSource = presets;
+                if (File.Exists(SearchPreset.FilePath))
+                {
+                    if (presets.Count > 0) PresetList.SelectedIndex = 0;
+                    return;
+                }
+
                 List<ConditionModel> saved = XmlHelper.DeserializeFromFile<ConditionModel>(conditionDataPath)
                     .Where(model => model.IsValidCondition()).ToList();
                 // Files saved before AND/OR support have no OrWithPrevious element: their rows were alternatives to each other.
@@ -1489,18 +1497,61 @@ namespace ClashManager.View
         }
 
 
+        private void PresetChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (!(PresetList.SelectedItem is SearchPreset preset)) return;
+            PresetName.Text = preset.Name;
+            Conditions.Clear();
+            foreach (var row in preset.Rows) Conditions.Add(row.Copy());
+        }
+
+        private void NewPreset_Click(object sender, RoutedEventArgs args)
+        {
+            PresetList.SelectedIndex = -1;
+            PresetName.Clear();
+            Conditions.Clear();
+            Conditions.Add(new ConditionModel());
+            PresetName.Focus();
+        }
+
+        private void DeletePreset_Click(object sender, RoutedEventArgs args)
+        {
+            if (!(PresetList.SelectedItem is SearchPreset preset)) return;
+            if (MessageBox.Show(NavisApplication.Gui.MainWindow, $"Удалить заготовку «{preset.Name}»?",
+                "Исключения", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+            try
+            {
+                PresetList.ItemsSource = SearchPreset.Delete(preset.Name);
+                PresetName.Clear();
+                Conditions.Clear();
+                if (PresetList.Items.Count > 0) PresetList.SelectedIndex = 0;
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Удаление заготовки", ex);
+            }
+        }
+
         private void SaveConditionBtn_Click(object sender, RoutedEventArgs args)
         {
-            if (PropertyDataCollection.Count > 0)
+            try
             {
-                try
-                {
-                    XmlHelper.SaveToFile(Conditions.ToList(), conditionDataPath);
-                }
-                catch (Exception ex)
-                {
-                    ShowCommandError("Сохранение условий", ex);
-                }
+                string name = PresetName.Text.Trim();
+                if (name.Length == 0) throw new InvalidOperationException("Введите название заготовки.");
+                var rows = NavisSearchHelper.Snapshot(Conditions, propertiesByName);
+                var presets = SearchPreset.Load();
+                if (presets.Any(p => p.MatchesName(name))
+                    && MessageBox.Show(NavisApplication.Gui.MainWindow, $"Заменить заготовку «{name}»?",
+                        "Исключения", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+                var saved = SearchPreset.Save(presets, name, rows);
+                PresetList.ItemsSource = presets;
+                PresetList.SelectedItem = saved;
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Сохранение заготовки", ex);
             }
         }
 

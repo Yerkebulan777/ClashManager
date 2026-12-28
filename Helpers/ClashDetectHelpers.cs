@@ -874,6 +874,28 @@ namespace ClashManager.Helpers
                 return Array.Empty<Guid>();
             }
 
+            // Both entry points reset visibility before scheduling. Keep matches in the native collection.
+            using (var exclusions = NavisSearchHelper.FindExclusions(document))
+            {
+                if (exclusions == null || exclusions.Count == 0)
+                    return ExecuteTests(document, clashData, testsToRun, progress, out wasCanceled);
+
+                try
+                {
+                    document.Models.SetHidden(exclusions, true);
+                    return ExecuteTests(document, clashData, testsToRun, progress, out wasCanceled);
+                }
+                finally
+                {
+                    document.Models.SetHidden(exclusions, false);
+                }
+            }
+        }
+
+        private static IReadOnlyList<Guid> ExecuteTests(Document document, DocumentClashTests clashData,
+            List<(Guid Guid, string DisplayName, int Weight)> testsToRun, Progress progress, out bool wasCanceled)
+        {
+            wasCanceled = false;
             List<Guid> executedTestIds = new List<Guid>(testsToRun.Count);
             long remainingWeight = 0;
             for (int i = 0; i < testsToRun.Count; i++)
