@@ -446,8 +446,9 @@ namespace ClashManager.Helpers
 
                 query.Apply(search);
                 var matches = search.FindAll(document, false);
+                // Preset names name the document sets the hiding is expected to match, so they go into the log.
                 LogManager.Info(nameof(NavisSearchHelper),
-                    $"Exclusions: presets={presets.Count}, rows={rowCount}, matches={matches.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+                    $"Exclusions: presets={presets.Count} [{string.Join("; ", presets.Select(p => p.Name))}], rows={rowCount}, matches={matches.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
                 return matches;
             }
         }
