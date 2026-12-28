@@ -793,6 +793,8 @@ namespace ClashManager.View
                 return false;
             }
 
+            // The check shows everything: there is no isolated view left to return from.
+            ForgetIsolation();
             string path = SelectedXmlTemplate;
             ClashRebuildResult update = path.Length > 0
                 ? RunXmlTemplate(document, clashData, path, AutoGroupResults)

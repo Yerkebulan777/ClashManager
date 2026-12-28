@@ -699,6 +699,7 @@ namespace ClashManager.View
             SearchFormula.Text = error ?? SearchExpression.FormatRows(Conditions, DescribeCondition);
             if (error == null) SearchFormula.ClearValue(TextBlock.ForegroundProperty);
             else SearchFormula.Foreground = Brushes.Firebrick;
+            UpdateIsolateButton();
         }
 
 
@@ -717,6 +718,8 @@ namespace ClashManager.View
         {
             RunOverConditions("Search", "Поиск и сохранение заготовки", properties =>
             {
+                // Hiding the matches of an isolated view would leave nothing on screen.
+                RestoreIsolation();
                 var (saved, presets, presetExisted, matchCount) = NavisSearchHelper.SearchByConditions(activeDocument, Conditions, properties);
                 string status = presetExisted ? "Заготовка уже сохранена" : "Заготовка сохранена";
                 PresetList.ItemsSource = presets;
@@ -730,15 +733,24 @@ namespace ClashManager.View
                 {
                     PresetList.SelectionChanged += PresetChanged;
                 }
+                // The rows did not change, but they are saved now.
+                UpdateIsolateButton();
                 SearchStatus.Text = $"Найдено: {matchCount}. {status}.";
             });
         }
 
         private void Isolate_Click(object sender, RoutedEventArgs args)
         {
+            if (hiddenBeforeIsolation != null)
+            {
+                RestoreView();
+                return;
+            }
+
             RunOverConditions("Isolate", "Изолирование найденного", properties =>
             {
-                int matchCount = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, properties);
+                var (matchCount, hiddenBefore) = NavisSearchHelper.IsolateByConditions(activeDocument, Conditions, properties);
+                if (hiddenBefore != null) RememberIsolation(activeDocument, hiddenBefore);
                 SearchStatus.Text = matchCount == 0
                     ? "Ничего не найдено — вид не изменён."
                     : $"Изолировано: {matchCount}. Остальные элементы скрыты.";

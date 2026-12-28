@@ -137,6 +137,14 @@ namespace ClashManager.Models
             return saved;
         }
 
+        // Whether the editor rows are this saved preset: «Изолировать» is offered only then.
+        // Editor rows have no SavedValueType until they are saved, so it must not take part.
+        internal bool HasSameRows(IList<ConditionModel> rows)
+        {
+            // TODO(human): return true when `rows` are the same conditions as `Rows`.
+            return false;
+        }
+
         private bool HasSameConditions(List<ConditionModel> rows)
         {
             if (Rows.Count != rows.Count) return false;
