@@ -114,12 +114,14 @@ namespace ClashManager.Helpers
         public static (int MatchCount, List<ModelItem> HiddenBefore) IsolateByConditions(Document document,
             IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName)
         {
+            var timer = Stopwatch.StartNew();
             var (results, rows) = FindByConditions(document, conditions, propertiesByName);
             using (results)
             {
+                long findMs = timer.ElapsedMilliseconds;
                 List<ModelItem> hiddenBefore = results.Count > 0 ? ApplyIsolation(document, results) : null;
                 LogManager.Info(nameof(NavisSearchHelper),
-                    $"Isolate: rows={rows.Count}, matches={results.Count}, hiddenBefore={hiddenBefore?.Count ?? 0}.");
+                    $"Isolate: rows={rows.Count}, matches={results.Count}, hiddenBefore={hiddenBefore?.Count ?? 0}, findMs={findMs}, applyMs={timer.ElapsedMilliseconds - findMs}.");
                 return (results.Count, hiddenBefore);
             }
         }
@@ -127,17 +129,21 @@ namespace ClashManager.Helpers
 
         internal static void RestoreVisibility(Document document, List<ModelItem> hidden)
         {
+            var timer = Stopwatch.StartNew();
             document.Models.ResetAllHidden();
             if (hidden.Count > 0)
             {
                 document.Models.SetHidden(hidden, true);
             }
+
+            LogManager.Info(nameof(NavisSearchHelper), $"Visibility set: hidden={hidden.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
         }
 
 
         // Every item with its own hidden flag. A native search: walking the tree from here froze Navisworks.
         private static List<ModelItem> FindHidden(Document document)
         {
+            var timer = Stopwatch.StartNew();
             using (var search = new Search())
             {
                 search.Selection.SelectAll();
@@ -147,7 +153,9 @@ namespace ClashManager.Helpers
                     .EqualValue(VariantData.FromBoolean(true)));
                 using (ModelItemCollection hidden = search.FindAll(document, false))
                 {
-                    return hidden.ToList();
+                    List<ModelItem> items = hidden.ToList();
+                    LogManager.Info(nameof(NavisSearchHelper), $"Find hidden: items={items.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+                    return items;
                 }
             }
         }
