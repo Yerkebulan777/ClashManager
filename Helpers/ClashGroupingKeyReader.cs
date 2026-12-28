@@ -434,6 +434,7 @@ namespace ClashManager.Helpers
                 nodeKey = "node" + ordinal;
             }
 
+            PropertyCategoryCollection categories = element.PropertyCategories;
             return new ClashGroupingSide
             {
                 HasElement = true,
@@ -442,10 +443,10 @@ namespace ClashManager.Helpers
                 NodeKey = nodeKey,
                 Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
                 Category = ClashGroupingRules.FirstNonEmpty(
-                    FindProperty(element, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
+                    FindProperty(categories, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
                     element.ClassDisplayName,
                     null),
-                System = ClashGroupingSide.UsesSystem(discipline) ? FindSystem(element) : null,
+                System = ClashGroupingSide.UsesSystem(discipline) ? FindSystem(categories) : null,
                 ModelDiscipline = discipline
             };
         }
@@ -509,9 +510,11 @@ namespace ClashManager.Helpers
                     break;
                 }
 
+                // Every PropertyCategories read goes to Navisworks, so one serves all the sources.
+                PropertyCategoryCollection categories = node.PropertyCategories;
                 foreach ((string CategoryName, string PropertyName) source in IdentitySources)
                 {
-                    string id = FindProperty(node, source.CategoryName, source.PropertyName);
+                    string id = FindProperty(categories, source.CategoryName, source.PropertyName);
                     if (id != null)
                     {
                         return id;
@@ -523,26 +526,16 @@ namespace ClashManager.Helpers
         }
 
 
-        internal static string FindProperty(ModelItem item, string categoryName, string propertyName)
+        private static string FindProperty(PropertyCategoryCollection categories, string categoryName, string propertyName)
         {
-            if (IsDisposed(item) || item.PropertyCategories == null)
-            {
-                return null;
-            }
-
-            PropertyCategory category = item.PropertyCategories.FindCategoryByName(categoryName);
+            PropertyCategory category = categories?.FindCategoryByName(categoryName);
             return category == null ? null : ReadValue(category.Properties.FindPropertyByName(propertyName));
         }
 
 
-        private static string FindSystem(ModelItem element)
+        private static string FindSystem(PropertyCategoryCollection categories)
         {
-            if (IsDisposed(element) || element.PropertyCategories == null)
-            {
-                return null;
-            }
-
-            PropertyCategory category = element.PropertyCategories.FindCategoryByName(NavisSearchHelper.ElementCategoryName);
+            PropertyCategory category = categories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName);
             if (category == null)
             {
                 return null;
@@ -602,8 +595,7 @@ namespace ClashManager.Helpers
 
         internal static bool HasCategory(ModelItem item, string categoryName)
         {
-            return !IsDisposed(item) && item.PropertyCategories != null
-                && item.PropertyCategories.FindCategoryByName(categoryName) != null;
+            return !IsDisposed(item) && item.PropertyCategories?.FindCategoryByName(categoryName) != null;
         }
 
 
