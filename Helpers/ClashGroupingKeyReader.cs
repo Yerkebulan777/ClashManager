@@ -189,27 +189,34 @@ namespace ClashManager.Helpers
                     break;
                 }
 
-                PropertyCategoryCollection categories = node.PropertyCategories;
-                if (categories == null)
+                // Every object read here is a native wrapper with a finalizer: freed at once, only strings are kept.
+                using (PropertyCategoryCollection categories = node.PropertyCategories)
                 {
-                    continue;
-                }
+                    if (categories == null)
+                    {
+                        continue;
+                    }
 
-                PropertyCategory level = categories.FindCategoryByDisplayName("Level") ?? categories.FindCategoryByDisplayName("Уровень");
-                PropertyCategory element = categories.FindCategoryByName(NavisSearchHelper.ElementCategoryName)
-                    ?? categories.FindCategoryByDisplayName("Element") ?? categories.FindCategoryByDisplayName("Элемент");
-                string name = ReadStoreyValue(level?.Properties.FindPropertyByName(RevitElementNameProperty))
-                    ?? ReadStoreyParameter(element?.Properties);
-                if (name != null)
-                {
-                    return (name, "element property");
-                }
+                    using (PropertyCategory level = categories.FindCategoryByDisplayName("Level") ?? categories.FindCategoryByDisplayName("Уровень"))
+                    using (PropertyCategory element = categories.FindCategoryByName(NavisSearchHelper.ElementCategoryName)
+                        ?? categories.FindCategoryByDisplayName("Element") ?? categories.FindCategoryByDisplayName("Элемент"))
+                    using (DataPropertyCollection levelProperties = level?.Properties)
+                    using (DataPropertyCollection elementProperties = element?.Properties)
+                    {
+                        string name = ReadStoreyValue(levelProperties?.FindPropertyByName(RevitElementNameProperty))
+                            ?? ReadStoreyParameter(elementProperties);
+                        if (name != null)
+                        {
+                            return (name, "element property");
+                        }
 
-                // Revit exports the level branch as Item.Layer. CAD layers need not represent levels.
-                if (treeStorey == null && (element?.Name?.StartsWith("LcRevitData", StringComparison.Ordinal) == true
-                    || node.ClassName?.StartsWith("LcRevit", StringComparison.Ordinal) == true))
-                {
-                    treeStorey = ReadStoreyValue(categories.FindPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemLayer));
+                        // Revit exports the level branch as Item.Layer. CAD layers need not represent levels.
+                        if (treeStorey == null && (element?.Name?.StartsWith("LcRevitData", StringComparison.Ordinal) == true
+                            || node.ClassName?.StartsWith("LcRevit", StringComparison.Ordinal) == true))
+                        {
+                            treeStorey = ReadStoreyValue(categories.FindPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemLayer));
+                        }
+                    }
                 }
             }
 
@@ -246,20 +253,24 @@ namespace ClashManager.Helpers
         }
 
 
+        // Disposes `property`: every caller passes one it has just looked up.
         private static string ReadStoreyValue(DataProperty property)
         {
-            VariantData value = property?.Value;
-            if (IsDisposed(value))
+            using (property)
+            using (VariantData value = property?.Value)
             {
-                return null;
-            }
+                if (IsDisposed(value))
+                {
+                    return null;
+                }
 
-            if (value.IsNamedConstant)
-            {
-                return ClashGroupingRules.StoreyName(value.ToNamedConstant()?.DisplayName);
-            }
+                if (value.IsNamedConstant)
+                {
+                    return ClashGroupingRules.StoreyName(value.ToNamedConstant()?.DisplayName);
+                }
 
-            return value.IsDisplayString ? ClashGroupingRules.StoreyName(value.ToDisplayString()) : null;
+                return value.IsDisplayString ? ClashGroupingRules.StoreyName(value.ToDisplayString()) : null;
+            }
         }
 
 
@@ -434,21 +445,23 @@ namespace ClashManager.Helpers
                 nodeKey = "node" + ordinal;
             }
 
-            PropertyCategoryCollection categories = element.PropertyCategories;
-            return new ClashGroupingSide
+            using (PropertyCategoryCollection categories = element.PropertyCategories)
             {
-                HasElement = true,
-                SourceFile = sourceFile,
-                Id = id,
-                NodeKey = nodeKey,
-                Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
-                Category = ClashGroupingRules.FirstNonEmpty(
-                    FindProperty(categories, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
-                    element.ClassDisplayName,
-                    null),
-                System = ClashGroupingSide.UsesSystem(discipline) ? FindSystem(categories) : null,
-                ModelDiscipline = discipline
-            };
+                return new ClashGroupingSide
+                {
+                    HasElement = true,
+                    SourceFile = sourceFile,
+                    Id = id,
+                    NodeKey = nodeKey,
+                    Name = ClashGroupingRules.FirstNonEmpty(composite?.DisplayName, element.DisplayName, start.DisplayName),
+                    Category = ClashGroupingRules.FirstNonEmpty(
+                        FindProperty(categories, NavisSearchHelper.ElementCategoryName, RevitCategoryProperty),
+                        element.ClassDisplayName,
+                        null),
+                    System = ClashGroupingSide.UsesSystem(discipline) ? FindSystem(categories) : null,
+                    ModelDiscipline = discipline
+                };
+            }
         }
 
 
@@ -511,13 +524,15 @@ namespace ClashManager.Helpers
                 }
 
                 // Every PropertyCategories read goes to Navisworks, so one serves all the sources.
-                PropertyCategoryCollection categories = node.PropertyCategories;
-                foreach ((string CategoryName, string PropertyName) source in IdentitySources)
+                using (PropertyCategoryCollection categories = node.PropertyCategories)
                 {
-                    string id = FindProperty(categories, source.CategoryName, source.PropertyName);
-                    if (id != null)
+                    foreach ((string CategoryName, string PropertyName) source in IdentitySources)
                     {
-                        return id;
+                        string id = FindProperty(categories, source.CategoryName, source.PropertyName);
+                        if (id != null)
+                        {
+                            return id;
+                        }
                     }
                 }
             }
@@ -528,61 +543,71 @@ namespace ClashManager.Helpers
 
         private static string FindProperty(PropertyCategoryCollection categories, string categoryName, string propertyName)
         {
-            PropertyCategory category = categories?.FindCategoryByName(categoryName);
-            return category == null ? null : ReadValue(category.Properties.FindPropertyByName(propertyName));
+            using (PropertyCategory category = categories?.FindCategoryByName(categoryName))
+            using (DataPropertyCollection properties = category?.Properties)
+            {
+                return ReadValue(properties?.FindPropertyByName(propertyName));
+            }
         }
 
 
         private static string FindSystem(PropertyCategoryCollection categories)
         {
-            PropertyCategory category = categories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName);
-            if (category == null)
+            using (PropertyCategory category = categories?.FindCategoryByName(NavisSearchHelper.ElementCategoryName))
+            using (DataPropertyCollection properties = category?.Properties)
             {
+                if (properties == null)
+                {
+                    return null;
+                }
+
+                foreach (string propertyName in SystemPropertyNames)
+                {
+                    string system = ReadValue(properties.FindPropertyByDisplayName(propertyName));
+                    if (system != null)
+                    {
+                        return system;
+                    }
+                }
+
                 return null;
             }
-
-            foreach (string propertyName in SystemPropertyNames)
-            {
-                string system = ReadValue(category.Properties.FindPropertyByDisplayName(propertyName));
-                if (system != null)
-                {
-                    return system;
-                }
-            }
-
-            return null;
         }
 
 
+        // Disposes `property`: every caller passes one it has just looked up.
         internal static string ReadValue(DataProperty property)
         {
             try
             {
-                VariantData value = property == null ? null : property.Value;
-                if (value == null || value.IsDisposed)
+                using (property)
+                using (VariantData value = property?.Value)
                 {
-                    return null;
-                }
+                    if (value == null || value.IsDisposed)
+                    {
+                        return null;
+                    }
 
-                string text;
-                if (value.IsDisplayString)
-                {
-                    text = value.ToDisplayString();
-                }
-                else if (value.IsNamedConstant)
-                {
-                    text = value.ToNamedConstant()?.DisplayName;
-                }
-                else if (value.IsInt32)
-                {
-                    text = value.ToInt32().ToString(CultureInfo.InvariantCulture);
-                }
-                else
-                {
-                    return null;
-                }
+                    string text;
+                    if (value.IsDisplayString)
+                    {
+                        text = value.ToDisplayString();
+                    }
+                    else if (value.IsNamedConstant)
+                    {
+                        text = value.ToNamedConstant()?.DisplayName;
+                    }
+                    else if (value.IsInt32)
+                    {
+                        text = value.ToInt32().ToString(CultureInfo.InvariantCulture);
+                    }
+                    else
+                    {
+                        return null;
+                    }
 
-                return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+                    return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+                }
             }
             catch (Exception ex)
             {
@@ -595,7 +620,16 @@ namespace ClashManager.Helpers
 
         internal static bool HasCategory(ModelItem item, string categoryName)
         {
-            return !IsDisposed(item) && item.PropertyCategories?.FindCategoryByName(categoryName) != null;
+            if (IsDisposed(item))
+            {
+                return false;
+            }
+
+            using (PropertyCategoryCollection categories = item.PropertyCategories)
+            using (PropertyCategory category = categories?.FindCategoryByName(categoryName))
+            {
+                return category != null;
+            }
         }
 
 
