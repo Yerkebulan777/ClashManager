@@ -4,7 +4,7 @@
 
 ## Установка без сборки
 
-[Скачать ClashManager v1.0.1 для Navisworks Manage 2026 и 2027 (ZIP)](https://github.com/Yerkebulan777/ClashManager/releases/download/v1.0.1/ClashManager-v1.0.1-Navisworks-2026-2027.zip)
+[Скачать ClashManager v1.1.0 для Navisworks Manage 2026 и 2027 (ZIP)](https://github.com/Yerkebulan777/ClashManager/releases/download/v1.1.0/ClashManager-v1.1.0-Navisworks-2026-2027.zip)
 
 Один архив содержит плагин для обеих версий Navisworks. Для работы нужны Windows x64 и .NET Framework 4.8.
 

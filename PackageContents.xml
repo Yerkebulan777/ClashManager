@@ -3,7 +3,7 @@
                     AutodeskProduct="Navisworks"
                     Name="ClashManager"
                     Description="ClashManager plugin for Autodesk Navisworks Manage 2026 and 2027"
-                    AppVersion="1.0.1"
+                    AppVersion="1.1.0"
                     ProductType="Application"
                     ProductCode="{A4665052-B19D-4ABC-8B17-B8480E9CD2EA}">
   <CompanyDetails Name="IBIM" />
