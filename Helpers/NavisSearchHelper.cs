@@ -924,7 +924,7 @@ namespace ClashManager.Helpers
                 return top;
             }
 
-            return items.GroupBy(item => isTop(item) ? item : TopOf(parent(item)) ?? item);
+            return items.GroupBy(item => TopOf(item) ?? item);
         }
 
 

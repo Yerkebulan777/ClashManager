@@ -38,7 +38,6 @@ namespace ClashManager.View
         // Distinct model values per property; dropped whenever the model set changes.
         private readonly Dictionary<string, List<string>> valueSuggestionCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private bool updatingSuggestions;
-        private ComboBox everyValueBox;
         // At most one value scan runs; the boxes that asked for its property are filled when it finishes.
         private NavisSearchHelper.ValueScanSession valueScan;
         private string valueScanKey;
@@ -656,9 +655,7 @@ namespace ClashManager.View
                     return;
                 }
 
-                PropertyDataCollection = propertyScanSession.BuildResult();
-                CancelSearchPropertiesLoad();
-                searchPropertiesDirty = false;
+                CompleteSearchPropertiesLoad();
 
                 ComboBox awaiting = valueBoxAwaitingProperties;
                 valueBoxAwaitingProperties = null;
@@ -672,6 +669,14 @@ namespace ClashManager.View
                 LogManager.Error(nameof(MainUserControl), "Failed to load search properties.", ex);
                 CancelSearchPropertiesLoad();
             }
+        }
+
+
+        private void CompleteSearchPropertiesLoad()
+        {
+            PropertyDataCollection = propertyScanSession.BuildResult();
+            CancelSearchPropertiesLoad();
+            searchPropertiesDirty = false;
         }
 
 
@@ -709,7 +714,7 @@ namespace ClashManager.View
                     return null;
                 }
 
-                PropertyDataCollection = propertyScanSession.BuildResult();
+                CompleteSearchPropertiesLoad();
             }
             catch
             {
@@ -717,8 +722,6 @@ namespace ClashManager.View
                 throw;
             }
 
-            CancelSearchPropertiesLoad();
-            searchPropertiesDirty = false;
             return propertiesByName;
         }
 
@@ -1514,24 +1517,25 @@ namespace ClashManager.View
 
             UpdateSuggestions(comboBox, text =>
             {
-                string query = comboBox == everyValueBox ? string.Empty : text;
-                comboBox.Tag = query;
+                if (comboBox.Tag != null) comboBox.Tag = text;
                 comboBox.ItemsSource = all == null ? null
-                    : new ObservableCollection<string>(NavisSearchHelper.FilterSuggestions(all, query, GetShownLimit(comboBox)));
+                    : new ObservableCollection<string>(
+                        NavisSearchHelper.FilterSuggestions(all, comboBox.Tag as string, GetShownLimit(comboBox)));
             }, openDropDown);
         }
 
 
-        // The arrow offers every value of the property; typing narrows it by the text and the other rows.
+        // A value box's Tag: null after the arrow (offer every value of the property), else the typed query, which also
+        // narrows the values by the other rows.
         private List<ConditionModel> GetBoxFilters(ComboBox box, ConditionModel condition)
         {
-            return box == everyValueBox
+            return box.Tag == null
                 ? new List<ConditionModel>()
                 : NavisSearchHelper.GetSuggestionFilters(Conditions, condition);
         }
 
 
-        private int GetShownLimit(ComboBox box) => box == everyValueBox ? MaxValueSuggestions : MaxShownSuggestions;
+        private static int GetShownLimit(ComboBox box) => box.Tag == null ? MaxValueSuggestions : MaxShownSuggestions;
 
 
         private void SearchValueTextChanged(object sender, TextChangedEventArgs args)
@@ -1545,7 +1549,7 @@ namespace ClashManager.View
                 return;
             }
 
-            if (comboBox == everyValueBox) everyValueBox = null;
+            comboBox.Tag = comboBox.Text ?? string.Empty;
             ShowValueSuggestions(comboBox, true);
         }
 
@@ -1555,7 +1559,7 @@ namespace ClashManager.View
             // Opened by the user (arrow, F4), not by the typing above.
             if (!updatingSuggestions && sender is ComboBox comboBox)
             {
-                everyValueBox = comboBox;
+                comboBox.Tag = null;
                 ShowValueSuggestions(comboBox, false);
             }
         }

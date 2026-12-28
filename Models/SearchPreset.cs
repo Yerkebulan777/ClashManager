@@ -52,7 +52,7 @@ namespace ClashManager.Models
                 }
                 if (separator <= 0) continue;
                 string property = preset.Name.Substring(0, separator);
-                string stem = property + marker + Clip(first.ConditionValue, 16);
+                string stem = property + marker + Clip(first.ConditionValue, LegacyValueLength);
                 if (preset.Rows.Count > 1) stem += $" +{preset.Rows.Count - 1}";
                 if (preset.Name != stem && !preset.Name.StartsWith(stem + " (", StringComparison.Ordinal)) continue;
                 preset.Name = NameFor(property, preset.Rows, TakenNames(presets, reservedNames));
@@ -60,11 +60,14 @@ namespace ClashManager.Models
             return presets;
         }
 
-        // Old names over 30 characters clipped the value at 16. A new "property = value" name keeps it whole, so up to the
-        // new limit only a longer value tells them apart; with a shorter one both formats read the same.
+        // Old names over LegacyNameLength clipped the value at LegacyValueLength. A new "property = value" name keeps it
+        // whole, so up to the new limit only a longer value tells them apart; with a shorter one both formats read the same.
+        private const int LegacyNameLength = 30, LegacyValueLength = 16;
+
         internal static bool IsLongLegacyName(string name, string value)
         {
-            return name.Length > 30 && (name.Length > MaxNameLength || value?.Trim().Length > 16);
+            return name.Length > LegacyNameLength
+                && (name.Length > MaxNameLength || value?.Trim().Length > LegacyValueLength);
         }
 
         // Preset names plus document set names: an upgraded legacy name must not collide with either.
@@ -90,7 +93,7 @@ namespace ClashManager.Models
             string suffix = count > 1 ? $" +{count - 1}" : "";
             if (!tail.EndsWith(suffix, StringComparison.Ordinal)) return false;
             int length = tail.Length - suffix.Length;
-            if (length < 1 || length > 16 || tail != Clip(value, length) + suffix) return false;
+            if (length < 1 || length > LegacyValueLength || tail != Clip(value, length) + suffix) return false;
             field = name.Substring(0, index);
             return true;
         }

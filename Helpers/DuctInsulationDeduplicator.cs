@@ -79,14 +79,21 @@ namespace ClashManager.Helpers
                 : DuctLayerRole.None;
         }
 
-        // The first candidate with a role wins. Fixed arity, not params: this runs per element.
-        public static DuctLayerRole ClassifyCategory(string first, string second, string third, string fourth, string fifth = null)
+        public static DuctLayerRole ClassifyCategory(params string[] candidates)
         {
-            DuctLayerRole role = ClassifyCategory(first);
-            if (role == DuctLayerRole.None) role = ClassifyCategory(second);
-            if (role == DuctLayerRole.None) role = ClassifyCategory(third);
-            if (role == DuctLayerRole.None) role = ClassifyCategory(fourth);
-            return role == DuctLayerRole.None ? ClassifyCategory(fifth) : role;
+            if (candidates != null)
+            {
+                foreach (string candidate in candidates)
+                {
+                    DuctLayerRole role = ClassifyCategory(candidate);
+                    if (role != DuctLayerRole.None)
+                    {
+                        return role;
+                    }
+                }
+            }
+
+            return DuctLayerRole.None;
         }
 
         public static bool EnclosesAsOuterLayer(ClashElementSnapshot outer, ClashElementSnapshot inner)
