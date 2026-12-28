@@ -740,6 +740,8 @@ namespace ClashManager.Helpers
             private readonly HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
             private readonly Search search;
             private readonly IEnumerator<ModelItem> items;
+            // Runs inside Step only, so a parked scan is not counted.
+            private readonly Stopwatch scanTime = new Stopwatch();
 #if DEBUG
             private readonly Stopwatch totalTime = Stopwatch.StartNew();
 #endif
@@ -778,26 +780,35 @@ namespace ClashManager.Helpers
             // True when the scan is over (all items seen or the value cap reached).
             public bool Step(int timeBudgetMs)
             {
-                Stopwatch stopwatch = Stopwatch.StartNew();
+                long startMs = scanTime.ElapsedMilliseconds;
+                scanTime.Start();
+                bool finished = true;
                 int itemsChecked = 0;
                 while (items.MoveNext())
                 {
-                    var categories = items.Current.PropertyCategories;
-                    var property = categories.FindPropertyByName(ElementCategoryName, PropertyName)
-                        ?? categories.FindPropertyByName(LegacyElementCategoryName, PropertyName);
-                    string text = ToSuggestion(property?.Value);
-                    if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
+                    // Each of these is a new native wrapper with a finalizer: free them now, not on the finalizer thread.
+                    using (ModelItem item = items.Current)
+                    using (var categories = item.PropertyCategories)
+                    using (DataProperty property = categories.FindPropertyByName(ElementCategoryName, PropertyName)
+                        ?? categories.FindPropertyByName(LegacyElementCategoryName, PropertyName))
+                    using (VariantData value = property?.Value)
                     {
-                        return true;
+                        string text = ToSuggestion(value);
+                        if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
+                        {
+                            break;
+                        }
                     }
 
-                    if ((++itemsChecked & 15) == 0 && stopwatch.ElapsedMilliseconds >= timeBudgetMs)
+                    if ((++itemsChecked & 15) == 0 && scanTime.ElapsedMilliseconds - startMs >= timeBudgetMs)
                     {
-                        return false;
+                        finished = false;
+                        break;
                     }
                 }
 
-                return true;
+                scanTime.Stop();
+                return finished;
             }
 
             // Distinct values collected so far.
@@ -809,7 +820,7 @@ namespace ClashManager.Helpers
             {
 #if DEBUG
                 LogManager.Debug(nameof(NavisSearchHelper),
-                    $"Property values '{PropertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, elapsedMs={totalTime.ElapsedMilliseconds}.");
+                    $"Property values '{PropertyName}': distinct={values.Count}, capped={values.Count >= maxValues}, scanMs={scanTime.ElapsedMilliseconds}, elapsedMs={totalTime.ElapsedMilliseconds}.");
 #endif
                 return Snapshot();
             }
