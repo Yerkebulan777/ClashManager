@@ -85,7 +85,7 @@ namespace ClashManager.Helpers
             // With `required`, also stops once those properties are collected; the next call resumes the scan.
             public bool Step(int timeBudgetMs, IReadOnlyCollection<string> required = null)
             {
-                Stopwatch stopwatch = timeBudgetMs > 0 ? Stopwatch.StartNew() : null;
+                Stopwatch stopwatch = Stopwatch.StartNew();
                 int itemsChecked = 0;
                 int checkedCount = -1;
 
@@ -119,7 +119,7 @@ namespace ClashManager.Helpers
                         activeFrame = null;
                     }
 
-                    if (stopwatch != null && (++itemsChecked & 15) == 0 && stopwatch.ElapsedMilliseconds >= timeBudgetMs)
+                    if ((++itemsChecked & 15) == 0 && stopwatch.ElapsedMilliseconds >= timeBudgetMs)
                     {
                         break;
                     }

@@ -238,47 +238,6 @@ namespace ClashManager.View
         }
 
 
-        public ObservableCollection<ConditionModel> Conditions { get; } = new ObservableCollection<ConditionModel>();
-
-
-        private bool isLoadingSearchProperties;
-        public bool IsLoadingSearchProperties
-        {
-            get => isLoadingSearchProperties;
-            private set
-            {
-                if (isLoadingSearchProperties != value)
-                {
-                    isLoadingSearchProperties = value;
-                    OnPropertyChanged(nameof(IsLoadingSearchProperties));
-                }
-            }
-        }
-
-
-        private Dictionary<string, DataProperty> propertiesByName = new Dictionary<string, DataProperty>();
-        private PropertyLabelConverter propertyLabels;
-        private ObservableCollection<DataProperty> propertyDataCollection = new ObservableCollection<DataProperty>();
-        public ObservableCollection<DataProperty> PropertyDataCollection
-        {
-            get => propertyDataCollection;
-            set
-            {
-                if (propertyDataCollection != value)
-                {
-                    propertyDataCollection = value;
-                    if (value.Count > 0 && Conditions.Count == 0) Conditions.Add(new ConditionModel());
-                    propertiesByName = value.ToDictionary(item => item.Name);
-                    propertyLabels.AmbiguousDisplayNames = NavisSearchHelper.GetAmbiguousDisplayNames(value);
-                    OnPropertyChanged(nameof(PropertyDataCollection));
-                    // The formula shows display names, which come with the properties.
-                    UpdateSearchFormula();
-                    LogManager.Debug(nameof(MainUserControl), $"PropertyDataCollection count: {propertyDataCollection.Count}");
-                }
-            }
-        }
-
-
         #region PropertyChangedEventHandler
 
         public event PropertyChangedEventHandler PropertyChanged;
@@ -494,17 +453,7 @@ namespace ClashManager.View
             upcomingTestsKey = null;
             modelListDocument = document;
             ModelItemCollectionView = new ListCollectionView(itemViewModelList);
-            CancelSearchPropertiesLoad();
-            searchPropertiesDirty = true;
-            valueSuggestionCache.Clear();
-            DiscardValueScans();
-            valueBoxAwaitingProperties = null;
-            SearchStatus.ClearValue(TextBlock.TextProperty);
-            PropertyDataCollection = new ObservableCollection<DataProperty>();
-            if (SearchTab.IsSelected)
-            {
-                StartSearchPropertiesLoad();
-            }
+            ResetSearch();
         }
 
 

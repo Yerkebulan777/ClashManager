@@ -27,6 +27,64 @@ namespace ClashManager.View
 {
     public sealed partial class MainUserControl
     {
+        public ObservableCollection<ConditionModel> Conditions { get; } = new ObservableCollection<ConditionModel>();
+
+
+        private bool isLoadingSearchProperties;
+        public bool IsLoadingSearchProperties
+        {
+            get => isLoadingSearchProperties;
+            private set
+            {
+                if (isLoadingSearchProperties != value)
+                {
+                    isLoadingSearchProperties = value;
+                    OnPropertyChanged(nameof(IsLoadingSearchProperties));
+                }
+            }
+        }
+
+
+        private Dictionary<string, DataProperty> propertiesByName = new Dictionary<string, DataProperty>();
+        private PropertyLabelConverter propertyLabels;
+        private ObservableCollection<DataProperty> propertyDataCollection = new ObservableCollection<DataProperty>();
+        public ObservableCollection<DataProperty> PropertyDataCollection
+        {
+            get => propertyDataCollection;
+            set
+            {
+                if (propertyDataCollection != value)
+                {
+                    propertyDataCollection = value;
+                    if (value.Count > 0 && Conditions.Count == 0) Conditions.Add(new ConditionModel());
+                    propertiesByName = value.ToDictionary(item => item.Name);
+                    propertyLabels.AmbiguousDisplayNames = NavisSearchHelper.GetAmbiguousDisplayNames(value);
+                    OnPropertyChanged(nameof(PropertyDataCollection));
+                    // The formula shows display names, which come with the properties.
+                    UpdateSearchFormula();
+                    LogManager.Debug(nameof(MainUserControl), $"PropertyDataCollection count: {propertyDataCollection.Count}");
+                }
+            }
+        }
+
+
+        // Another set of models: its properties and values are not the old ones.
+        private void ResetSearch()
+        {
+            CancelSearchPropertiesLoad();
+            searchPropertiesDirty = true;
+            valueSuggestionCache.Clear();
+            DiscardValueScans();
+            valueBoxAwaitingProperties = null;
+            SearchStatus.ClearValue(TextBlock.TextProperty);
+            PropertyDataCollection = new ObservableCollection<DataProperty>();
+            if (SearchTab.IsSelected)
+            {
+                StartSearchPropertiesLoad();
+            }
+        }
+
+
         private bool searchPropertiesDirty = true;
         private const int MaxValueSuggestions = 2000;
         private const int MaxCachedValueLists = 200;
@@ -449,7 +507,7 @@ namespace ClashManager.View
             {
                 if (!job.Session.Step(35))
                 {
-                    if (NavisSearchHelper.ShouldPublishPartial(job.Session.Count, job.Partial?.Count ?? 0, job.SincePublished.ElapsedMilliseconds))
+                    if (SuggestionList.ShouldPublishPartial(job.Session.Count, job.Partial?.Count ?? 0, job.SincePublished.ElapsedMilliseconds))
                     {
                         job.Partial = job.Session.Snapshot();
                         job.SincePublished.Restart();
@@ -498,8 +556,8 @@ namespace ClashManager.View
                 else if (waiter.ItemsSource is ObservableCollection<string> shown && shown.Count > 0)
                 {
                     // Filtered by the typed query: after picking with the arrows the box text is the picked value.
-                    UpdateSuggestions(waiter, text => NavisSearchHelper.MergeSuggestions(shown,
-                        NavisSearchHelper.FilterSuggestions(values, condition.TypedQuery, GetShownLimit(condition))), false);
+                    UpdateSuggestions(waiter, text => SuggestionList.MergeSuggestions(shown,
+                        SuggestionList.FilterSuggestions(values, condition.TypedQuery, GetShownLimit(condition))), false);
                 }
                 else
                 {
@@ -549,7 +607,7 @@ namespace ClashManager.View
                 if (condition.TypedQuery != null) condition.TypedQuery = text;
                 comboBox.ItemsSource = all == null ? null
                     : new ObservableCollection<string>(
-                        NavisSearchHelper.FilterSuggestions(all, condition.TypedQuery, GetShownLimit(condition)));
+                        SuggestionList.FilterSuggestions(all, condition.TypedQuery, GetShownLimit(condition)));
             }, openDropDown);
         }
 

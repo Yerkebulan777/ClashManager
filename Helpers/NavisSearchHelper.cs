@@ -35,7 +35,7 @@ namespace ClashManager.Helpers
             Dictionary<string, DataProperty> propertiesByName)
         {
             Stopwatch findTime = Stopwatch.StartNew();
-            var (results, rows, firstProperty, legacyName) = FindByConditions(document, conditions, propertiesByName);
+            var (results, rows) = FindByConditions(document, conditions, propertiesByName);
             using (results)
             {
                 long findMs = findTime.ElapsedMilliseconds;
@@ -44,11 +44,11 @@ namespace ClashManager.Helpers
                 var reserved = ReservedNames(document).ToList();
                 var presets = SearchPreset.Load(reserved);
                 int previousCount = presets.Count;
-                var saved = SearchPreset.Save(presets, firstProperty, rows, reserved);
+                var saved = SearchPreset.Save(presets, propertiesByName[rows[0].SelectedDataPropertyName].DisplayName, rows, reserved);
                 long presetMs = findTime.ElapsedMilliseconds - findMs;
                 if (results.Count > 0)
                 {
-                    ApplySearchResults(document, saved.Name, results, legacyName);
+                    ApplySearchResults(document, saved.Name, results, LegacyFolderName(rows, propertiesByName));
                 }
                 LogManager.Info(nameof(NavisSearchHelper),
                     $"Property search: preset='{saved.Name}', rows={rows.Count}, matches={results.Count}, findMs={findMs}, presetMs={presetMs}, applyMs={findTime.ElapsedMilliseconds - findMs}.");
@@ -58,7 +58,7 @@ namespace ClashManager.Helpers
 
 
         // The caller disposes `Results`.
-        private static (ModelItemCollection Results, List<ConditionModel> Rows, string FirstProperty, string LegacyName) FindByConditions(
+        private static (ModelItemCollection Results, List<ConditionModel> Rows) FindByConditions(
             Document document, IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName)
         {
             if (conditions.Count == 0) throw new InvalidOperationException("Добавьте условие поиска.");
@@ -67,42 +67,45 @@ namespace ClashManager.Helpers
                 search.PruneBelowMatch = false;
                 search.Selection.SelectAll();
                 var query = new ElementQuery();
-                var (rows, firstProperty, description) = BuildRows(conditions, propertiesByName, query);
+                var rows = BuildRows(conditions, propertiesByName, query);
                 query.Apply(search);
-                return (search.FindAll(document, true), rows, firstProperty, description);
+                return (search.FindAll(document, true), rows);
             }
         }
 
 
-        // Validates the rows, queues them in the query and returns saved copies with the type bound.
-        // `description` mirrors the legacy folder title: property, comparison and value of every row. Brackets keep
-        // a bracketed search from taking over the folder of the same rows without them.
-        private static (List<ConditionModel> Rows, string FirstProperty, string Description) BuildRows(
+        // Validates the rows, adds their formula to the query and returns saved copies with the type bound.
+        private static List<ConditionModel> BuildRows(
             IList<ConditionModel> conditions, Dictionary<string, DataProperty> propertiesByName, ElementQuery query)
         {
             var rows = new List<ConditionModel>(conditions.Count);
-            var terms = new List<QueryTerm>(conditions.Count);
-            string firstProperty = null;
+            var terms = new Dictionary<ConditionModel, QueryTerm>(conditions.Count);
             // Before the rows: the buttons must report what the formula line shows.
-            SearchExpression.Parse(conditions, out string bracketError);
+            var formula = SearchExpression.Parse(conditions, out string bracketError);
             if (bracketError != null) throw new InvalidOperationException(bracketError);
             foreach (var condition in conditions)
             {
                 if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
                     throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
 
-                terms.Add(new QueryTerm(condition, value));
-                if (rows.Count == 0) firstProperty = property.DisplayName;
+                terms.Add(condition, new QueryTerm(condition, value));
 
                 var saved = condition.Copy();
                 saved.SavedValueType = property.DataType;
                 rows.Add(saved);
             }
 
-            query.TryAddRows(terms, out _);
-            string description = SearchExpression.FormatRows(rows, row =>
+            query.Add(SearchExpression.Map(formula, row => terms[row]));
+            return rows;
+        }
+
+
+        // The legacy folder title: property, comparison and value of every row. Brackets keep a bracketed
+        // search from taking over the folder of the same rows without them.
+        private static string LegacyFolderName(List<ConditionModel> rows, Dictionary<string, DataProperty> propertiesByName)
+        {
+            return SearchExpression.FormatRows(rows, row =>
                 $"{propertiesByName[row.SelectedDataPropertyName].DisplayName} {row.SearchConditionComparison} {row.ConditionValue}");
-            return (rows, firstProperty, description);
         }
 
 
@@ -110,7 +113,7 @@ namespace ClashManager.Helpers
         public static int IsolateByConditions(Document document, IList<ConditionModel> conditions,
             Dictionary<string, DataProperty> propertiesByName)
         {
-            var (results, rows, _, _) = FindByConditions(document, conditions, propertiesByName);
+            var (results, rows) = FindByConditions(document, conditions, propertiesByName);
             using (results)
             {
                 if (results.Count > 0)
@@ -183,16 +186,7 @@ namespace ClashManager.Helpers
             // Any alternative is a match; the terms of one must all hold.
             private readonly List<List<QueryTerm>> alternatives = new List<List<QueryTerm>>();
 
-            // One formula as its rows and brackets show it; separate calls are alternatives.
-            // False with the reason when the brackets do not match.
-            public bool TryAddRows(IList<QueryTerm> rows, out string error)
-            {
-                var byRow = rows.ToDictionary(term => term.Row);
-                var formula = SearchExpression.Parse(rows.Select(term => term.Row).ToList(), out error);
-                if (formula != null) Add(SearchExpression.Map(formula, row => byRow[row]));
-                return error == null;
-            }
-
+            // One formula; separate calls are alternatives.
             // A null formula matches everything that has the required property.
             public void Add(ExpressionNode<QueryTerm> formula)
             {
@@ -246,17 +240,18 @@ namespace ClashManager.Helpers
                 foreach (var (preset, rows) in SearchPreset.RowsPerPreset(presets, p => p.Rows))
                 {
                     var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
-                    var terms = new List<QueryTerm>(rows.Count);
+                    var terms = new Dictionary<ConditionModel, QueryTerm>(rows.Count);
                     foreach (ConditionModel row in rows)
                     {
                         if (!row.IsValidCondition())
                             throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
-                        terms.Add(new QueryTerm(row, GetVariantData(row.SavedValueType, row.ConditionValue, culture)));
+                        terms.Add(row, new QueryTerm(row, GetVariantData(row.SavedValueType, row.ConditionValue, culture)));
                     }
 
                     rowCount += rows.Count;
-                    if (!query.TryAddRows(terms, out string error))
-                        throw new InvalidOperationException($"Заготовка «{preset.Name}»: {error}");
+                    var formula = SearchExpression.Parse(rows, out string error);
+                    if (error != null) throw new InvalidOperationException($"Заготовка «{preset.Name}»: {error}");
+                    query.Add(SearchExpression.Map(formula, row => terms[row]));
                 }
 
                 query.Apply(search);
