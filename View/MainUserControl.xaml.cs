@@ -1615,7 +1615,7 @@ namespace ClashManager.View
 
             try
             {
-                PresetList.ItemsSource = SearchPreset.Delete(preset.Name);
+                PresetList.ItemsSource = SearchPreset.Delete(preset.Name, NavisSearchHelper.ReservedNames(activeDocument));
                 SearchStatus.ClearValue(TextBlock.TextProperty);
                 Conditions.Clear();
                 if (PresetList.Items.Count > 0) PresetList.SelectedIndex = 0;

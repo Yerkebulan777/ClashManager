@@ -536,24 +536,37 @@ namespace ClashManager.Helpers
         }
 
 
-        // True when the subtree holds a match. Non-matching subtrees the user had not hidden go to `hidden` whole at
-        // their top item; hidden items above matches (the matches included) go to `reveal` — a hidden parent would keep
-        // the matches invisible. Recursion is safe here: real Navisworks hierarchies are far too shallow to overflow.
-        private static bool PlanSubtree(ModelItem item, HashSet<ModelItem> matches, List<ModelItem> hidden, HashSet<ModelItem> reveal)
+        // Hides the top of every match-free subtree the user had not hidden; on match paths, hidden items (the matches
+        // included) go to `reveal` — a hidden parent would keep the matches invisible. Recursion is safe here: real
+        // Navisworks hierarchies are far too shallow to overflow the stack.
+        private static void PlanSubtree(ModelItem item, HashSet<ModelItem> matches, List<ModelItem> hidden, HashSet<ModelItem> reveal)
         {
-            bool contains = matches.Contains(item);
+            if (!ContainsMatch(item, matches))
+            {
+                if (!item.IsHidden) hidden.Add(item);
+                return;
+            }
+
             foreach (ModelItem child in item.Children)
             {
                 if (child == null || child.IsDisposed) continue;
-                if (PlanSubtree(child, matches, hidden, reveal)) contains = true;
+                PlanSubtree(child, matches, hidden, reveal);
             }
 
-            if (contains)
+            if (item.IsHidden) reveal.Add(item);
+        }
+
+
+        // True when the item or any of its descendants matches; stops at the first hit.
+        private static bool ContainsMatch(ModelItem item, HashSet<ModelItem> matches)
+        {
+            if (matches.Contains(item)) return true;
+            foreach (ModelItem child in item.Children)
             {
-                if (item.IsHidden) reveal.Add(item);
+                if (child != null && !child.IsDisposed && ContainsMatch(child, matches)) return true;
             }
-            else if (!item.IsHidden) hidden.Add(item);
-            return contains;
+
+            return false;
         }
 
 

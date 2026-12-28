@@ -92,9 +92,11 @@ namespace ClashManager.Models
 
         internal bool MatchesName(string name) => string.Equals(Name, name, StringComparison.OrdinalIgnoreCase);
 
-        internal static List<SearchPreset> Delete(string name)
+        // `reservedNames` must match the ones the displayed list was built with: legacy upgrades are document-dependent,
+        // and deleting under a differently-upgraded name would never find the preset again.
+        internal static List<SearchPreset> Delete(string name, IEnumerable<string> reservedNames = null)
         {
-            var presets = Load();
+            var presets = Load(reservedNames);
             int removed = presets.RemoveAll(p => p.MatchesName(name));
             if (removed > 0)
             {
