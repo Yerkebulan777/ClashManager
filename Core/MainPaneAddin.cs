@@ -7,7 +7,7 @@ using NavisApplication = Autodesk.Navisworks.Api.Application;
 
 namespace ClashManager.Core
 {
-    [Plugin("ClashManager.MainPaneAddin", "IBIM", DisplayName = "IBIMTool", ToolTip = "ClashManager")]
+    [Plugin("ClashManager.MainPaneAddin", "IBIM", DisplayName = "ClashManager", ToolTip = "ClashManager")]
     [AddInPlugin(AddInLocation.AddIn)]
     public class MainPaneAddin : AddInPlugin
     {

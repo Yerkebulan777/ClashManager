@@ -7,7 +7,7 @@ using System.Windows.Forms.Integration;
 
 namespace ClashManager.Core
 {
-    [Plugin("ClashManager.MainPanePlugin", "IBIM", DisplayName = "IBIMTool", ToolTip = "ClashManager")]
+    [Plugin("ClashManager.MainPanePlugin", "IBIM", DisplayName = "ClashManager", ToolTip = "ClashManager")]
     // assign name, devId // set preferred size 
     [DockPanePlugin(500, 500, FixedSize = false)]
 
