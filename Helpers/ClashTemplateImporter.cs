@@ -64,7 +64,6 @@ namespace ClashManager.Helpers
             ClashExchangeXml.ReadGridRows(
                 root.Descendants("selectionset"),
                 fileToDocument,
-                NavisSearchHelper.ElementCategoryName,
                 IsNegated,
                 IsGroupStart,
                 availableProperties.Contains,

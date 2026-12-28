@@ -11,6 +11,24 @@ namespace ClashManager.Tests
     public sealed class ClashExchangeXmlTests
     {
         [Fact]
+        public void LegacyAndCurrentElementSetsRemainSeparateAlternatives()
+        {
+            var rows = new List<ExchangeSearchRow>();
+            var skipped = new List<string>();
+            Read(new[]
+            {
+                Set("Old", Condition("Category", "contains", "wstring", "Wall", "LcRevitData"),
+                    Condition("Name", "equals", "wstring", "A", "LcRevitData")),
+                Set("Current", Condition("Category", "equals", "wstring", "Door")),
+                Set("Other", Condition("Name", "equals", "wstring", "B", "LcRevitData_Parameter"))
+            }, rows, skipped);
+
+            Assert.Single(skipped);
+            Assert.Equal(new[] { "Wall", "A", "Door" }, rows.Select(r => r.GridValue));
+            Assert.Equal(new[] { true, false, true }, rows.Select(r => r.StartsGroup));
+        }
+
+        [Fact]
         public void ReadTestNames_ReturnsNamedTestsInFileOrder()
         {
             var root = System.Xml.Linq.XElement.Parse(
@@ -62,7 +80,7 @@ namespace ClashManager.Tests
             Func<string, bool> isAvailable = null)
         {
             ClashExchangeXml.ReadGridRows(
-                sets, fileToDocument, ElementCategory, flags => (flags & 1) != 0, flags => (flags & 2) != 0, isAvailable ?? (name => true), rows, skipped);
+                sets, fileToDocument, flags => (flags & 1) != 0, flags => (flags & 2) != 0, isAvailable ?? (name => true), rows, skipped);
         }
 
 

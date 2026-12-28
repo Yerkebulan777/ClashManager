@@ -15,6 +15,15 @@ namespace ClashManager.Helpers
     internal static class NavisSearchHelper
     {
         internal const string ElementCategoryName = "LcRevitData_Element";
+        internal const string LegacyElementCategoryName = "LcRevitData";
+
+        private static PropertyCategory FindElementCategory(ModelItem item)
+        {
+            var categories = item.PropertyCategories;
+            return categories.FindCategoryByName(ElementCategoryName)
+                ?? categories.FindCategoryByName(LegacyElementCategoryName);
+        }
+
         private const int MaxDistinctMatchedSamplesPerContainer = 8;
         private const int MaxHomogeneousSamplesPerContainer = 2;
         private const int MaxMatchedInspectedPerContainer = 32;
@@ -67,7 +76,7 @@ namespace ClashManager.Helpers
                         continue;
                     }
 
-                    PropertyCategory rootCategory = root.PropertyCategories.FindCategoryByName(ElementCategoryName);
+                    PropertyCategory rootCategory = FindElementCategory(root);
                     if (rootCategory != null)
                     {
                         CollectProperties(rootCategory);
@@ -117,7 +126,7 @@ namespace ClashManager.Helpers
                 if (finished)
                 {
                     if (properties.Count == 0)
-                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: no supported properties in {ElementCategoryName}.");
+                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: no supported properties in {ElementCategoryName} or {LegacyElementCategoryName}.");
                     else
                         LogManager.Info(nameof(NavisSearchHelper), $"Property scan finished: properties={properties.Count}.");
                 }
@@ -152,7 +161,7 @@ namespace ClashManager.Helpers
                     return true;
                 }
 
-                PropertyCategory category = child.PropertyCategories.FindCategoryByName(ElementCategoryName);
+                PropertyCategory category = FindElementCategory(child);
                 if (category != null)
                 {
                     activeFrame.MatchedInspected++;
@@ -250,13 +259,14 @@ namespace ClashManager.Helpers
             {
                 search.PruneBelowMatch = false;
                 search.Selection.SelectAll();
+                var query = new ElementQuery();
                 foreach (var condition in conditions)
                 {
-                    if (!TryBuildCondition(condition, propertiesByName, out var query, out var property, out var error))
+                    if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
                         throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
 
                     bool startsGroup = rows.Count > 0 && condition.OrWithPrevious;
-                    search.SearchConditions.Add(startsGroup ? query.StartGroup() : query);
+                    query.Add(condition, value, startsGroup);
                     if (rows.Count == 0) firstProperty = property.DisplayName;
                     else description.Append(startsGroup ? " ИЛИ " : " И ");
                     description.Append(property.DisplayName).Append(' ').Append(condition.SearchConditionComparison)
@@ -267,6 +277,7 @@ namespace ClashManager.Helpers
                     rows.Add(saved);
                 }
 
+                query.Apply(search);
                 string searchName = description.ToString();
                 Stopwatch findTime = Stopwatch.StartNew();
                 using (ModelItemCollection results = search.FindAll(document, true))
@@ -285,10 +296,10 @@ namespace ClashManager.Helpers
 
 
         // False with the reason (a fragment: callers add the row) when the row cannot be searched.
-        private static bool TryBuildCondition(ConditionModel condition, Dictionary<string, DataProperty> propertiesByName,
-            out SearchCondition query, out (string DisplayName, VariantDataType DataType) metadata, out string error)
+        private static bool TryReadValue(ConditionModel condition, Dictionary<string, DataProperty> propertiesByName,
+            out VariantData value, out (string DisplayName, VariantDataType DataType) metadata, out string error)
         {
-            query = null;
+            value = null;
             metadata = default;
             error = null;
             if (!condition.IsValidCondition())
@@ -311,7 +322,6 @@ namespace ClashManager.Helpers
                 return false;
             }
 
-            VariantData value;
             try
             {
                 metadata = (property.DisplayName, sample.DataType);
@@ -323,14 +333,44 @@ namespace ClashManager.Helpers
                 return false;
             }
 
-            query = BuildQuery(property.Name, comparison, value);
             return true;
         }
 
-        private static SearchCondition BuildQuery(string name, SearchConditionComparison comparison, VariantData value)
+        // Repeat the complete expression per schema: (A AND B) OR (legacy A AND legacy B).
+        // Alternating schemas per row would break the AND groups.
+        private sealed class ElementQuery
         {
-            var query = SearchCondition.HasPropertyByName(ElementCategoryName, name).CompareWith(comparison, value);
-            return value.IsDisplayString ? query.IgnoreStringValueCase() : query;
+            private readonly List<(ConditionModel Row, VariantData Value, bool StartGroup)> terms =
+                new List<(ConditionModel, VariantData, bool)>();
+
+            public void Add(ConditionModel row, VariantData value, bool startGroup = false)
+            {
+                terms.Add((row, value, startGroup));
+            }
+
+            public void Apply(Search search, string requiredProperty = null)
+            {
+                Append(search, ElementCategoryName, false, requiredProperty);
+                Append(search, LegacyElementCategoryName, true, requiredProperty);
+            }
+
+            private void Append(Search search, string category, bool startGroup, string requiredProperty)
+            {
+                foreach (var term in terms)
+                {
+                    var condition = SearchCondition.HasPropertyByName(category, term.Row.SelectedDataPropertyName)
+                        .CompareWith(term.Row.SearchConditionComparison, term.Value);
+                    if (term.Value.IsDisplayString) condition = condition.IgnoreStringValueCase();
+                    search.SearchConditions.Add(startGroup || term.StartGroup ? condition.StartGroup() : condition);
+                    startGroup = false;
+                }
+
+                if (requiredProperty != null)
+                {
+                    var condition = SearchCondition.HasPropertyByName(category, requiredProperty);
+                    search.SearchConditions.Add(startGroup ? condition.StartGroup() : condition);
+                }
+            }
         }
 
         internal static ModelItemCollection FindExclusions(Document document)
@@ -348,6 +388,7 @@ namespace ClashManager.Helpers
                 search.Selection.SelectAll();
                 // Hiding a parent hides its descendants as well.
                 search.PruneBelowMatch = true;
+                var query = new ElementQuery();
                 int rowCount = 0;
                 var groups = SearchPreset.Combine(presets, p => p.Rows, r => r.OrWithPrevious);
                 foreach (var (preset, row, startGroup) in groups)
@@ -357,10 +398,10 @@ namespace ClashManager.Helpers
                         throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
                     var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
                     var value = GetVariantData(row.SavedValueType, row.ConditionValue, culture);
-                    var query = BuildQuery(row.SelectedDataPropertyName, row.SearchConditionComparison, value);
-                    search.SearchConditions.Add(startGroup ? query.StartGroup() : query);
+                    query.Add(row, value, startGroup);
                 }
 
+                query.Apply(search);
                 var matches = search.FindAll(document, false);
                 LogManager.Info(nameof(NavisSearchHelper),
                     $"Exclusions: presets={presets.Count}, rows={rowCount}, matches={matches.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
@@ -469,16 +510,17 @@ namespace ClashManager.Helpers
                 try
                 {
                     search.Selection.SelectAll();
+                    var query = new ElementQuery();
                     foreach (ConditionModel filter in filters)
                     {
                         // A half-typed row does not narrow the suggestions.
-                        if (TryBuildCondition(filter, propertiesByName, out SearchCondition query, out _, out _))
+                        if (TryReadValue(filter, propertiesByName, out var value, out _, out _))
                         {
-                            search.SearchConditions.Add(query);
+                            query.Add(filter, value);
                         }
                     }
 
-                    search.SearchConditions.Add(SearchCondition.HasPropertyByName(ElementCategoryName, PropertyName));
+                    query.Apply(search, PropertyName);
                     items = search.FindIncremental(document, false).GetEnumerator();
                 }
                 catch
@@ -495,7 +537,10 @@ namespace ClashManager.Helpers
                 int itemsChecked = 0;
                 while (items.MoveNext())
                 {
-                    string text = ToSuggestion(items.Current.PropertyCategories.FindPropertyByName(ElementCategoryName, PropertyName)?.Value);
+                    var categories = items.Current.PropertyCategories;
+                    var property = categories.FindPropertyByName(ElementCategoryName, PropertyName)
+                        ?? categories.FindPropertyByName(LegacyElementCategoryName, PropertyName);
+                    string text = ToSuggestion(property?.Value);
                     if (!string.IsNullOrEmpty(text) && values.Add(text) && values.Count >= maxValues)
                     {
                         return true;

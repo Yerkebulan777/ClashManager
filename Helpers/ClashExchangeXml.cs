@@ -169,13 +169,12 @@ namespace ClashManager.Helpers
 
         /// <summary>
         /// Search-tab rows from the given <selectionset> elements. Only plain value comparisons on
-        /// <paramref name="elementCategoryName" /> become rows; a set is loaded whole or skipped whole,
+        /// the current or legacy Revit element category become rows; a set is loaded whole or skipped whole,
         /// so a skipped condition never changes what the rest would match.
         /// </summary>
         public static void ReadGridRows(
             IEnumerable<XElement> selectionSets,
             double fileToDocument,
-            string elementCategoryName,
             Func<int, bool> isUnsupportedFlags,
             Func<int, bool> startsGroup,
             Func<string, bool> isPropertyAvailable,
@@ -191,7 +190,8 @@ namespace ClashManager.Helpers
                     foreach (XElement element in set.Element("findspec")?.Element("conditions")?.Elements("condition") ?? Enumerable.Empty<XElement>())
                     {
                         ExchangeCondition condition = ReadCondition(element);
-                        if (condition.Category != elementCategoryName || condition.Property == null
+                        if ((condition.Category != NavisSearchHelper.ElementCategoryName
+                            && condition.Category != NavisSearchHelper.LegacyElementCategoryName) || condition.Property == null
                             || condition.ValueText == null || isUnsupportedFlags(condition.Flags))
                         {
                             throw new InvalidOperationException($"условие «{condition.Property ?? "?"}» не поддерживается вкладкой поиска");
