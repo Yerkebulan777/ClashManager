@@ -6,6 +6,8 @@ using ClashManager.ViewModels;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -13,6 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Forms;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ComboBox = System.Windows.Controls.ComboBox;
 using MessageBox = System.Windows.Forms.MessageBox;
@@ -592,8 +595,51 @@ namespace ClashManager.View
 
         private void RemoveCondition_Click(object sender, RoutedEventArgs args)
         {
-            if (sender is FrameworkElement button && button.DataContext is ConditionModel row)
-                Conditions.Remove(row);
+            if (!(sender is FrameworkElement button) || !(button.DataContext is ConditionModel row)) return;
+            int index = Conditions.IndexOf(row);
+            if (index >= 0) SearchExpression.RemoveRow(Conditions, index);
+        }
+
+
+        private void Bracket_Click(object sender, RoutedEventArgs args)
+        {
+            if (!(sender is FrameworkElement button) || !(button.DataContext is ConditionModel row)) return;
+            if (Equals(button.Tag, "(")) row.OpenBrackets = SearchExpression.NextBracketCount(row.OpenBrackets, Conditions.Count);
+            else row.CloseBrackets = SearchExpression.NextBracketCount(row.CloseBrackets, Conditions.Count);
+        }
+
+
+        // A cleared list reports no old rows: they keep the handler, but nothing changes them any more.
+        private void ConditionsChanged(object sender, NotifyCollectionChangedEventArgs args)
+        {
+            if (args.OldItems != null)
+                foreach (ConditionModel row in args.OldItems) row.PropertyChanged -= ConditionChanged;
+            if (args.NewItems != null)
+                foreach (ConditionModel row in args.NewItems) row.PropertyChanged += ConditionChanged;
+            UpdateSearchFormula();
+        }
+
+
+        private void ConditionChanged(object sender, PropertyChangedEventArgs args) => UpdateSearchFormula();
+
+
+        // The formula as the rows read, or why their brackets cannot be searched.
+        private void UpdateSearchFormula()
+        {
+            SearchFormulaPanel.Visibility = Conditions.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            SearchExpression.Parse(Conditions, out string error);
+            SearchFormula.Text = error ?? SearchExpression.FormatRows(Conditions, DescribeCondition);
+            if (error == null) SearchFormula.ClearValue(TextBlock.ForegroundProperty);
+            else SearchFormula.Foreground = Brushes.Firebrick;
+        }
+
+
+        private string DescribeCondition(ConditionModel row)
+        {
+            if (!row.IsValidCondition() || propertiesByName == null
+                || !propertiesByName.TryGetValue(row.SelectedDataPropertyName, out DataProperty property))
+                return "…";
+            return $"{property.DisplayName} {ComparisonLabelConverter.Label(row.SearchConditionComparison).ToLower()} «{row.ConditionValue}»";
         }
 
 

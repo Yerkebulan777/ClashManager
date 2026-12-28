@@ -43,6 +43,7 @@ namespace ClashManager.View
             InitializeComponent();
             propertyLabels = (PropertyLabelConverter)Resources["PropertyLabelConverter"];
             DataContext = this;
+            Conditions.CollectionChanged += ConditionsChanged;
             ReloadXmlTemplates();
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
@@ -270,6 +271,8 @@ namespace ClashManager.View
                     propertiesByName = value.ToDictionary(item => item.Name);
                     propertyLabels.AmbiguousDisplayNames = NavisSearchHelper.GetAmbiguousDisplayNames(value);
                     OnPropertyChanged(nameof(PropertyDataCollection));
+                    // The formula shows display names, which come with the properties.
+                    UpdateSearchFormula();
                     LogManager.Debug(nameof(MainUserControl), $"PropertyDataCollection count: {propertyDataCollection.Count}");
                 }
             }

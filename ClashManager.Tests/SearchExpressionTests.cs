@@ -113,6 +113,17 @@ namespace ClashManager.Tests
         }
 
 
+        [Theory]
+        [InlineData(0, 1, 1)]
+        [InlineData(2, 1, 3)]
+        [InlineData(3, 1, 0)]
+        [InlineData(4, 5, 5)]
+        [InlineData(5, 5, 0)]
+        [InlineData(9, 2, 0)]
+        public void ClickOnABracketCell_AddsOneUpToTheRowCountButAtLeastThree(int current, int rows, int expected) =>
+            Assert.Equal(expected, SearchExpression.NextBracketCount(current, rows));
+
+
         // The rows written back the way Rows reads them.
         private static string Text(IList<Row> rows) => string.Join(" ", rows.Select(row =>
             (row.OrWithPrevious ? "|" : "") + new string('(', row.OpenBrackets) + row.Name + new string(')', row.CloseBrackets)));

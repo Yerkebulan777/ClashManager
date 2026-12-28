@@ -196,6 +196,13 @@ namespace ClashManager.Helpers
         }
 
 
+        // A click on a bracket cell: one more, empty again past the number of rows (but never fewer than three).
+        public static int NextBracketCount(int current, int rows)
+        {
+            return current >= Math.Max(3, rows) ? 0 : current + 1;
+        }
+
+
         // A null from `map` drops the row: an AND keeps the rest, an OR that lost a part is dropped whole.
         public static ExpressionNode<TResult> Map<T, TResult>(ExpressionNode<T> node, Func<T, TResult> map)
             where T : class where TResult : class

@@ -10,7 +10,11 @@ namespace ClashManager.View
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            if (!(value is SearchConditionComparison comparison)) return value;
+            return value is SearchConditionComparison comparison ? Label(comparison) : value;
+        }
+
+        internal static string Label(SearchConditionComparison comparison)
+        {
             switch (comparison)
             {
                 case SearchConditionComparison.Equal: return "Равно";

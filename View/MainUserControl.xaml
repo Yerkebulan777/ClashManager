@@ -48,6 +48,38 @@
             <Setter Property="Padding" Value="8,3" />
         </Style>
         <local:ComparisonLabelConverter x:Key="ComparisonLabel" />
+        <local:BracketLabelConverter x:Key="BracketLabel" />
+        <!-- Flat buttons of the search tab. The hover tint takes the text colour, so it shows on any background. -->
+        <ControlTemplate x:Key="FlatButtonTemplate" TargetType="ButtonBase">
+            <Grid>
+                <Border Background="{TemplateBinding Background}" CornerRadius="3" />
+                <Border x:Name="Tint" Background="{TemplateBinding Foreground}" CornerRadius="3" Opacity="0" />
+                <Border x:Name="Focus" BorderBrush="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"
+                        BorderThickness="0" CornerRadius="3" />
+                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Tint" Property="Opacity" Value="0.1" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="Tint" Property="Opacity" Value="0.2" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Focus" Property="BorderThickness" Value="1" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style x:Key="BracketCellStyle" TargetType="Button">
+            <Setter Property="Template" Value="{StaticResource FlatButtonTemplate}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Margin" Value="1" />
+        </Style>
         <Style x:Key="RequiresPropertiesButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding PropertyDataCollection.Count}" Value="0">
@@ -299,7 +331,7 @@
                             </TextBlock>
                             <Button Grid.Column="1" Content="Новая" Margin="6,0,0,0" Click="NewPreset_Click"
                                     ToolTip="Начать с пустого условия" />
-                            <Button Grid.Column="2" Content="Удалить" Margin="6,0,0,0" Click="DeletePreset_Click"
+                            <Button Grid.Column="2" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" Margin="6,0,0,0" Click="DeletePreset_Click"
                                     ToolTip="Удалить выбранную заготовку" AutomationProperties.Name="Удалить заготовку">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -312,20 +344,21 @@
                                 </Button.Style>
                             </Button>
                         </Grid>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Найти и сохранить" Margin="0,0,0,6"
-                                    FontWeight="SemiBold" Click="Search_Click" Style="{StaticResource RequiresConditionsButtonStyle}"
-                                    ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений." />
-                            <Button DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,6" Click="Isolate_Click"
-                                    Style="{StaticResource RequiresConditionsButtonStyle}"
-                                    ToolTip="Показать только найденные элементы, скрыв всё остальное. Заготовка не сохраняется, ручное скрытие сбрасывается. Вернуть вид — «Показать всё» на ленте Navisworks." />
-                            <WrapPanel>
-                                <Button Content="+ Условие" Style="{StaticResource RequiresPropertiesButtonStyle}" Click="AddCondition_Click" />
-                                <Button Content="Из XML…" ToolTip="Добавить условия из XML-файла Navisworks"
-                                        Style="{StaticResource RequiresPropertiesButtonStyle}" Click="LoadConditionsXml_Click" />
-                            </WrapPanel>
-                        </DockPanel>
-                        <TextBlock x:Name="SearchStatus" TextWrapping="Wrap" Margin="0,0,0,6">
+                    </StackPanel>
+                    <!-- Docked from the bottom up: actions, the formula, the buttons that add rows. -->
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Content="Найти и сохранить" Margin="0" Padding="12,5"
+                                Template="{StaticResource FlatButtonTemplate}" FontWeight="SemiBold"
+                                Background="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"
+                                Foreground="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"
+                                VerticalAlignment="Top" Click="Search_Click"
+                                Style="{StaticResource RequiresConditionsButtonStyle}"
+                                ToolTip="Скрыть найденные элементы. Изменённые условия сохраняются отдельной заготовкой даже без совпадений." />
+                        <Button DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,0" Padding="10,5"
+                                VerticalAlignment="Top" Click="Isolate_Click"
+                                Style="{StaticResource RequiresConditionsButtonStyle}"
+                                ToolTip="Показать только найденные элементы, скрыв всё остальное. Заготовка не сохраняется, ручное скрытие сбрасывается. Вернуть вид — «Показать всё» на ленте Navisworks." />
+                        <TextBlock x:Name="SearchStatus" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Text" Value="" />
@@ -343,39 +376,106 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                    </StackPanel>
+                    </DockPanel>
+                    <Border x:Name="SearchFormulaPanel" DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="8,6"
+                            CornerRadius="3" Visibility="Collapsed"
+                            Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
+                        <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="SearchFormula" TextWrapping="Wrap" AutomationProperties.Name="Формула поиска" />
+                        </ScrollViewer>
+                    </Border>
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                        <Button Content="+ Условие" Margin="0,0,4,0" Padding="6,2" Background="Transparent"
+                                Template="{StaticResource FlatButtonTemplate}"
+                                Foreground="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}"
+                                Style="{StaticResource RequiresPropertiesButtonStyle}" Click="AddCondition_Click" />
+                        <Button Content="Из XML…" Margin="0" Padding="6,2" Background="Transparent"
+                                Template="{StaticResource FlatButtonTemplate}"
+                                Foreground="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}"
+                                ToolTip="Добавить условия из XML-файла Navisworks"
+                                Style="{StaticResource RequiresPropertiesButtonStyle}" Click="LoadConditionsXml_Click" />
+                    </WrapPanel>
                     <DataGrid x:Name="ConditionDataGrid"
                               ItemsSource="{Binding Conditions}"
                               RowHeight="27"
                               AlternationCount="100000"
-                              SelectionMode="Single">
+                              SelectionMode="Single"
+                              BorderThickness="0"
+                              Background="Transparent"
+                              GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}">
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}" />
+                                <Setter Property="BorderThickness" Value="0,0,0,1" />
+                                <Setter Property="Padding" Value="4,2" />
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
+                        <!-- A selected row is not highlighted: the cells hold their own controls. -->
+                        <DataGrid.CellStyle>
+                            <Style TargetType="DataGridCell">
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.CellStyle>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Width="56">
-                                <DataGridTemplateColumn.Header>
-                                    <TextBlock Text="Связь"
-                                               ToolTip="По умолчанию должны выполняться все условия. «ИЛИ» начинает новую группу условий." />
-                                </DataGridTemplateColumn.Header>
+                            <DataGridTemplateColumn Width="Auto" MinWidth="30">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
-                                        <CheckBox Content="ИЛИ"
-                                                  AutomationProperties.Name="ИЛИ с предыдущим условием"
-                                                  IsChecked="{Binding OrWithPrevious, UpdateSourceTrigger=PropertyChanged}"
-                                                  VerticalAlignment="Center"
-                                                  Margin="4,0">
-                                            <CheckBox.Style>
-                                                <Style TargetType="CheckBox">
+                                        <Button Tag="(" Click="Bracket_Click"
+                                                Content="{Binding OpenBrackets, Converter={StaticResource BracketLabel}, ConverterParameter='('}"
+                                                ToolTip="Щелчок добавляет скобку"
+                                                AutomationProperties.Name="Открывающие скобки"
+                                                AutomationProperties.HelpText="{Binding OpenBrackets}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource BracketCellStyle}">
                                                     <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding OpenBrackets}" Value="0">
+                                                            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="44">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
+                                        <ToggleButton IsChecked="{Binding OrWithPrevious, UpdateSourceTrigger=PropertyChanged}"
+                                                      Template="{StaticResource FlatButtonTemplate}" Background="Transparent"
+                                                      Margin="1"
+                                                      ToolTip="Щелчок переключает И и ИЛИ. Сначала выполняются скобки, затем «И», затем «ИЛИ»."
+                                                      AutomationProperties.Name="Связь с предыдущим условием">
+                                            <ToggleButton.Style>
+                                                <Style TargetType="ToggleButton">
+                                                    <Setter Property="Content" Value="И" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsChecked" Value="True">
+                                                            <Setter Property="Content" Value="ИЛИ" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </Trigger>
                                                         <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="0">
                                                             <Setter Property="Visibility" Value="Hidden" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </CheckBox.Style>
-                                        </CheckBox>
+                                            </ToggleButton.Style>
+                                        </ToggleButton>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Свойство" Width="1.4*" MinWidth="120">
+                            <DataGridTemplateColumn Header="Свойство" Width="*" MinWidth="120">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <ComboBox AutomationProperties.Name="Свойство"
@@ -416,7 +516,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn x:Name="ValueColumn" Header="Значение" Width="*" MinWidth="100">
+                            <DataGridTemplateColumn x:Name="ValueColumn" Header="Значение" Width="1.2*" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
                                         <ComboBox AutomationProperties.Name="Значение"
@@ -431,10 +531,33 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="Auto" MinWidth="30">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate d:DataContext="{d:DesignInstance Type=models:ConditionModel, IsDesignTimeCreatable=False}">
+                                        <Button Tag=")" Click="Bracket_Click"
+                                                Content="{Binding CloseBrackets, Converter={StaticResource BracketLabel}, ConverterParameter=')'}"
+                                                ToolTip="Щелчок добавляет скобку"
+                                                AutomationProperties.Name="Закрывающие скобки"
+                                                AutomationProperties.HelpText="{Binding CloseBrackets}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource BracketCellStyle}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CloseBrackets}" Value="0">
+                                                            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Width="28">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Button Content="×" FontSize="15" Background="Transparent" BorderThickness="0"
+                                        <Button Content="×" FontSize="15" Margin="1" Background="Transparent"
+                                                Template="{StaticResource FlatButtonTemplate}"
+                                                Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
                                                 ToolTip="Удалить условие" AutomationProperties.Name="Удалить условие"
                                                 Click="RemoveCondition_Click" />
                                     </DataTemplate>
