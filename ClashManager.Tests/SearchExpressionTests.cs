@@ -124,6 +124,29 @@ namespace ClashManager.Tests
             Assert.Equal(expected, SearchExpression.NextBracketCount(current, rows));
 
 
+        // «N~Задание» is a name row: a node without element properties has a name and nothing else.
+        // «|» separates the alternatives, «;» the groups, «,» the names of one group.
+        [Theory]
+        [InlineData("C=Уровни|C=ОВ C=ОВ2", "")]
+        [InlineData("N~Задание C=ОВ N=КЖ", "N~Задание,N=КЖ")]
+        [InlineData("N~Задание", "N~Задание")]
+        [InlineData("C=ОВ N~Задание|N~Другое|C=ОВ2 N~Задание|N~Задание C=ОВ3", "N~Задание;N~Другое")]
+        public void NameGroups_NameRowsOfEachAlternativeOnceInOrderOfFirstAppearance(string alternatives, string expected)
+        {
+            var groups = SearchExpression.NameGroups(Alternatives(alternatives.Split('|')), IsName, term => term);
+
+            Assert.Equal(expected, string.Join(";", groups.Select(names => string.Join(",", names))));
+        }
+
+
+        private static bool IsName(string term) => term.StartsWith("N");
+
+
+        // Alternatives as expanded: the rows of one must all hold.
+        private static List<List<string>> Alternatives(params string[] alternatives) =>
+            alternatives.Select(alternative => alternative.Split(' ').ToList()).ToList();
+
+
         // The rows written back the way Rows reads them.
         private static string Text(IList<Row> rows) => string.Join(" ", rows.Select(row =>
             (row.OrWithPrevious ? "|" : "") + new string('(', row.OpenBrackets) + row.Name + new string(')', row.CloseBrackets)));

@@ -118,6 +118,25 @@ namespace ClashManager.Helpers
         }
 
 
+        // The name rows of every alternative that has any, once per distinct set and in order of first appearance.
+        // A node without element properties (a solid of a family nested in another one, a group node of the tree)
+        // has its name in Item only, so those rows are searched again for such nodes, apart from the other rows.
+        public static List<List<T>> NameGroups<T>(IEnumerable<List<T>> alternatives, Func<T, bool> isName, Func<T, string> nameKey)
+        {
+            var groups = new List<List<T>>();
+            var seen = new HashSet<string>();
+            foreach (List<T> alternative in alternatives)
+            {
+                List<T> names = alternative.Where(isName).ToList();
+                if (names.Count == 0) continue;
+
+                if (seen.Add(string.Join("\u0001", names.Select(nameKey)))) groups.Add(names);
+            }
+
+            return groups;
+        }
+
+
         // What must hold together with `target`, from the ANDs on the way to it; null when nothing does.
         public static ExpressionNode<T> Narrowing<T>(ExpressionNode<T> root, T target, Func<T, bool> excluded) where T : class
         {

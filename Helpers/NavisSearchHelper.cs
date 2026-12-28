@@ -14,6 +14,7 @@ namespace ClashManager.Helpers
     {
         internal const string ElementCategoryName = "LcRevitData_Element";
         internal const string LegacyElementCategoryName = "LcRevitData";
+        internal const string ElementNamePropertyName = "LcRevitPropertyElementName";
 
         private static PropertyCategory FindElementCategory(ModelItem item)
         {
@@ -238,13 +239,38 @@ namespace ClashManager.Helpers
             // Alternating schemas per row would break the AND groups.
             public void Apply(Search search, string requiredProperty = null)
             {
-                Append(search, ElementCategoryName, requiredProperty);
-                Append(search, LegacyElementCategoryName, requiredProperty);
+                Append(search, alternatives, ElementCategoryName, requiredProperty);
+                Append(search, alternatives, LegacyElementCategoryName, requiredProperty);
+
+                // A node without element properties (a solid of a family nested in another one, a group node of the
+                // tree) has its name in Item only, so the rows above never see it. Its name is all it has: for such
+                // nodes the name rows alone are one more OR alternative. The document set is this search and has
+                // to find them in any file by itself.
+                foreach (var names in SearchExpression.NameGroups(alternatives, IsNodeName, term =>
+                    term.Row.SearchConditionComparison + "\u0001" + term.Row.ConditionValue))
+                {
+                    var conditions = names.Select(term => SearchCondition
+                        .HasPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemName)
+                        .CompareWith(term.Row.SearchConditionComparison, term.Value).IgnoreStringValueCase()).ToList();
+                    conditions.Add(SearchCondition.HasCategoryByName(ElementCategoryName).Negate());
+                    conditions.Add(SearchCondition.HasCategoryByName(LegacyElementCategoryName).Negate());
+                    AddOrGroup(search, conditions);
+                }
             }
 
-            private void Append(Search search, string category, string requiredProperty)
+            // The element name is what a node without element properties is called. A negated name would name
+            // nearly every node, so it stays with the elements.
+            private static bool IsNodeName(QueryTerm term)
             {
-                foreach (var terms in alternatives)
+                var comparison = term.Row.SearchConditionComparison;
+                return term.Row.SelectedDataPropertyName == ElementNamePropertyName && term.Value.IsDisplayString
+                    && (comparison == SearchConditionComparison.Equal || comparison == SearchConditionComparison.DisplayStringContains
+                        || comparison == SearchConditionComparison.DisplayStringWildcard);
+            }
+
+            private static void Append(Search search, List<List<QueryTerm>> choices, string category, string requiredProperty)
+            {
+                foreach (var terms in choices)
                 {
                     var conditions = terms.Select(term =>
                     {
@@ -254,12 +280,18 @@ namespace ClashManager.Helpers
                     }).ToList();
                     if (requiredProperty != null) conditions.Add(SearchCondition.HasPropertyByName(category, requiredProperty));
 
-                    // Every alternative is its own OR group; the very first one needs no mark.
-                    if (search.SearchConditions.Count > 0) conditions[0] = conditions[0].StartGroup();
-                    foreach (var condition in conditions) search.SearchConditions.Add(condition);
+                    AddOrGroup(search, conditions);
                 }
             }
+
+            // Every alternative is its own OR group; the very first one needs no mark.
+            private static void AddOrGroup(Search search, List<SearchCondition> conditions)
+            {
+                if (search.SearchConditions.Count > 0) conditions[0] = conditions[0].StartGroup();
+                foreach (var condition in conditions) search.SearchConditions.Add(condition);
+            }
         }
+
 
         internal static ModelItemCollection FindExclusions(Document document)
         {
