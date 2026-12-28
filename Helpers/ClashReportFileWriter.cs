@@ -17,12 +17,13 @@ namespace ClashManager.Helpers
         public const string AssetsFolderSuffix = "_files";
 
         private static readonly Regex QuotedValuePattern = new Regex("(?<q>[\"'])(?<v>[^\"'<>]+)\\k<q>", RegexOptions.Compiled);
-        // A model file node of an item path: "Файл &gt; Model.nwc &gt; ..." in HTML, <node>Model.nwc</node> in XML.
-        // The nodes before the model are matched outside <p>: the absolute source path replaces them too.
+        // An item path: "Файл &gt; Model.nwc &gt; ..." in HTML, <node>Model.nwc</node> elements in XML.
+        // Every node followed by a separator is captured as "n".
         // The prefix is captured, not a lookbehind: that is about 8 times faster on multi-MB reports.
-        private static readonly Regex ModelNodePattern = new Regex(
-            @"(?<p>(?:<pathlink>\s*<node)?>\s*)(?>(?:[^<>&]|&(?!gt;))*(?:&gt;|</node>\s*<node>)\s*)*?(?<m>(?!\s)(?:[^<>&]|&(?!gt;))+?\.nwc)(?=\s*(?:&gt;|</node>))",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // Its \s* is atomic, or each tag that starts no path is rescanned once per indentation character.
+        private static readonly Regex ItemPathPattern = new Regex(
+            @"(?<p>>(?>\s*))(?>(?<n>(?:[^<>&]|&(?!gt;))*)(?:&gt;|</node>(?:\s*<node>)?))+",
+            RegexOptions.Compiled);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "CON", "PRN", "AUX", "NUL",
@@ -91,10 +92,23 @@ namespace ClashManager.Helpers
                     ? match.Groups["q"].Value + newLink + match.Groups["q"].Value
                     : null;
 
-            string ReplaceModel(Match match) =>
-                sourcePaths.TryGetValue(WebUtility.HtmlDecode(match.Groups["m"].Value), out string sourcePath)
-                    ? match.Groups["p"].Value + WebUtility.HtmlEncode(sourcePath)
-                    : null;
+            // The absolute source path replaces the model node and everything before it.
+            // The deepest node with a known source wins: that RVT is the one the element comes from.
+            string ReplaceItemPath(Match match)
+            {
+                CaptureCollection nodes = match.Groups["n"].Captures;
+                for (int i = nodes.Count - 1; i >= 0; i--)
+                {
+                    string node = nodes[i].Value.TrimEnd();
+                    if (sourcePaths.TryGetValue(WebUtility.HtmlDecode(node.TrimStart()), out string sourcePath))
+                    {
+                        return match.Groups["p"].Value + WebUtility.HtmlEncode(sourcePath)
+                            + match.Value.Substring(nodes[i].Index + node.Length - match.Index);
+                    }
+                }
+
+                return null;
+            }
 
             FileWriteHelper.WriteAtomically(targetFile, output =>
             {
@@ -104,7 +118,7 @@ namespace ClashManager.Helpers
                     {
                         if (links.Count > 0)
                             text = QuotedValuePattern.Replace(text, match => ReplaceLink(match) ?? match.Value);
-                        WriteReplacements(writer, text, ModelNodePattern, ReplaceModel);
+                        WriteReplacements(writer, text, ItemPathPattern, ReplaceItemPath);
                     }
                     else if (links.Count > 0)
                     {

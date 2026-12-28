@@ -743,6 +743,29 @@ namespace ClashManager.Tests
                 File.ReadAllText(target));
         }
 
+        [Theory]
+        // A model without a known source before the known one.
+        [InlineData("<td>Файл &gt; Fed.nwc &gt; A.nwc &gt; L1</td>", "<td>a.rvt &gt; L1</td>")]
+        [InlineData("<pathlink><node>Файл</node><node>Fed.nwc</node><node>A.nwc</node><node>L1</node></pathlink>",
+            "<pathlink><node>a.rvt</node><node>L1</node></pathlink>")]
+        // Two known models: the deeper one is the source of the element.
+        [InlineData("<td>Файл &gt; B.nwc &gt; A.nwc &gt; L1</td>", "<td>a.rvt &gt; L1</td>")]
+        // A model without a known source after the known one.
+        [InlineData("<td>Файл &gt; A.nwc &gt; Fed.nwc &gt; L1</td>", "<td>a.rvt &gt; Fed.nwc &gt; L1</td>")]
+        public void RelinkedReport_PicksTheDeepestModelWithAKnownSource(string native, string expected)
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "work")).FullName;
+            string report = Path.Combine(work, "report.html");
+            string target = Path.Combine(_tempDir, "report.html");
+            File.WriteAllText(report, native);
+
+            ClashReportFileWriter.WriteRelinkedReport(
+                report, target, work, new string[0], Path.Combine(_tempDir, "Images"), "Images/",
+                new Dictionary<string, string> { ["A.nwc"] = "a.rvt", ["B.nwc"] = "b.rvt" });
+
+            Assert.Equal(expected, File.ReadAllText(target));
+        }
+
         [Fact]
         public void RelinkedReport_FailedImageCopyReportsTheIoErrorAndKeepsTheOldReport()
         {
