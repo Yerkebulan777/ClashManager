@@ -894,7 +894,7 @@ namespace ClashManager.Helpers
         {
             FolderItem folder = new FolderItem { DisplayName = displayName };
             // Only a model's own node has a Model, so an element is grouped by the nearest such node above it.
-            foreach (var group in searchResults.GroupBy(item => item.AncestorsAndSelf.FirstOrDefault(node => node.HasModel) ?? item))
+            foreach (var group in GroupByNearest(searchResults, item => item.Parent, node => node.HasModel))
             {
                 using (ModelItemCollection collection = new ModelItemCollection())
                 {
@@ -908,6 +908,25 @@ namespace ClashManager.Helpers
 
             return folder;
         }
+
+        // Groups items by the nearest node at or above each that passes `isTop` (the item itself when none does).
+        // `parent` returns null at a root. Each ancestor is asked once: every step up is a call into Navisworks.
+        internal static IEnumerable<IGrouping<T, T>> GroupByNearest<T>(IEnumerable<T> items, Func<T, T> parent, Func<T, bool> isTop)
+            where T : class
+        {
+            var tops = new Dictionary<T, T>();
+            T TopOf(T node)
+            {
+                if (node == null) return null;
+                if (tops.TryGetValue(node, out T top)) return top;
+                top = isTop(node) ? node : TopOf(parent(node));
+                tops.Add(node, top);
+                return top;
+            }
+
+            return items.GroupBy(item => isTop(item) ? item : TopOf(parent(item)) ?? item);
+        }
+
 
         private static VariantData GetVariantData(VariantDataType dataType, string value, CultureInfo culture)
         {
