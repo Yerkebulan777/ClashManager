@@ -42,12 +42,11 @@ namespace ClashManager.Helpers
     {
         private const double RunFractionBeforeResultProcessing = 0.9;
 
-        public static List<string> GetNavisModels(Document document, string projectPath, out List<string> projectModelPaths,
-            out List<string> failedNames, ICollection<string> onlyPaths = null)
+        public static List<string> GetNavisModels(Document document, string projectPath, out List<string> failedNames,
+            ICollection<string> onlyPaths = null)
         {
             failedNames = new List<string>();
             List<string> fileNames = new List<string>();
-            projectModelPaths = new List<string>();
             if (!Directory.Exists(projectPath))
             {
                 return fileNames;
@@ -65,7 +64,6 @@ namespace ClashManager.Helpers
                     continue;
                 }
 
-                projectModelPaths.Add(file.FullName);
                 string path = PathHelper.GetUNCPath(file.FullName);
                 if (loadedPaths.Add(path))
                 {
@@ -1358,28 +1356,37 @@ namespace ClashManager.Helpers
         }
 
 
-        internal static string GetAssemblyNwfPath(string projectRoot, List<string> projectModelPaths)
+        internal static string GetAssemblyNwfPath(string projectRoot, List<string> modelPaths)
         {
-            return Path.Combine(projectRoot, "X_BIM", FileNameHelper.GetAssemblyFileName(projectModelPaths));
+            return Path.Combine(projectRoot, "X_BIM", FileNameHelper.GetAssemblyFileName(modelPaths));
         }
 
 
-        public static void SaveAssemblyAsNwf(string projectPath, List<string> projectModelPaths,
-            Func<string, bool> confirmOverwrite)
+        public static void SaveAssemblyAsNwf(string projectPath, Func<string, bool> confirmOverwrite)
         {
             if (!ProjectStructureHelper.TryGetProjectContentRoot(projectPath, out string projectRoot))
             {
                 return;
             }
 
-            string targetFilePath = GetAssemblyNwfPath(projectRoot, projectModelPaths);
-            Directory.CreateDirectory(Path.GetDirectoryName(targetFilePath));
-
             Document activeDocument = NavisApplication.ActiveDocument;
             if (activeDocument == null)
             {
                 throw new InvalidOperationException("Нет активного документа Navisworks для сохранения.");
             }
+
+            List<string> loadedModelPaths = activeDocument.Models
+                .Select(model => model.FileName)
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(PathHelper.GetUNCPath)
+                .ToList();
+            if (loadedModelPaths.Count == 0)
+            {
+                throw new InvalidOperationException("В активном документе Navisworks нет загруженных моделей.");
+            }
+
+            string targetFilePath = GetAssemblyNwfPath(projectRoot, loadedModelPaths);
+            Directory.CreateDirectory(Path.GetDirectoryName(targetFilePath));
 
             // Re-saving the file that is already open loses nothing; any other existing file may hold tests and statuses.
             bool isOpenFile = string.Equals(PathHelper.GetUNCPath(ExportHelpers.GetDocumentFilePath(activeDocument)),

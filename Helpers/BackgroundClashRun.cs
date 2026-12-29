@@ -32,8 +32,9 @@ namespace ClashManager.Helpers
                 throw new InvalidOperationException("В проекте не найдены модели NWC.");
             }
 
-            HashSet<string> selectedPaths = new HashSet<string>(SelectModels(modelPaths, modelNames), StringComparer.OrdinalIgnoreCase);
-            string nwfPath = ClashDetectHelpers.GetAssemblyNwfPath(projectRoot, modelPaths);
+            List<string> selectedModelPaths = SelectModels(modelPaths, modelNames).ToList();
+            HashSet<string> selectedPaths = new HashSet<string>(selectedModelPaths, StringComparer.OrdinalIgnoreCase);
+            string nwfPath = ClashDetectHelpers.GetAssemblyNwfPath(projectRoot, selectedModelPaths);
             if (!IsWritable(nwfPath))
             {
                 throw new InvalidOperationException($"Файл NWF занят или доступен только для чтения: {nwfPath}");
@@ -42,7 +43,7 @@ namespace ClashManager.Helpers
             List<string> templates = SelectTemplates(ClashTemplateImporter.GetTemplateFiles());
             LogManager.Info(nameof(BackgroundClashRun),
                 $"Prepared background clash run: project='{projectPath}', nwf='{nwfPath}', models={selectedPaths.Count}/{modelPaths.Count}, templates=[{string.Join(", ", templates.Select(Path.GetFileNameWithoutExtension))}].");
-            return RunTemplates(projectPath, modelPaths, selectedPaths, nwfPath, templates);
+            return RunTemplates(projectPath, selectedPaths, nwfPath, templates);
         }
 
 
@@ -72,7 +73,8 @@ namespace ClashManager.Helpers
                     : "Нет файлов NWC для выбранных моделей: " + string.Join(", ", missing));
             }
 
-            return names.Distinct(StringComparer.OrdinalIgnoreCase).SelectMany(name => pathsByName[name]).ToList();
+            HashSet<string> selectedNames = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            return modelPaths.Where(path => selectedNames.Contains(Path.GetFileNameWithoutExtension(path))).ToList();
         }
 
 
@@ -94,7 +96,7 @@ namespace ClashManager.Helpers
         // Kept apart so that the checks above need no Navisworks.
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static BackgroundResult RunTemplates(
-            string projectPath, List<string> modelPaths, HashSet<string> selectedPaths, string nwfPath, List<string> templates)
+            string projectPath, HashSet<string> selectedPaths, string nwfPath, List<string> templates)
         {
             LogManager.Info(nameof(BackgroundClashRun),
                 $"Starting template execution: hasGui={NavisApplication.Gui != null}, nwfExists={File.Exists(nwfPath)}.");
@@ -109,7 +111,7 @@ namespace ClashManager.Helpers
             DateTime knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
             Document document = NavisApplication.ActiveDocument;
             // The old NWF is not opened: a new one is built from the NWC files and takes its place.
-            ClashDetectHelpers.GetNavisModels(document, projectPath, out _, out List<string> failedNames, selectedPaths);
+            ClashDetectHelpers.GetNavisModels(document, projectPath, out List<string> failedNames, selectedPaths);
             if (failedNames.Count > 0 || document.Models.Count == 0)
             {
                 // Navisworks stops at the first file it cannot read, so the names after it are not to blame.
@@ -118,7 +120,7 @@ namespace ClashManager.Helpers
 
             List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
             LogManager.Info(nameof(BackgroundClashRun),
-                $"Models ready: loaded={document.Models.Count}/{modelPaths.Count}, outdated={outdatedNames.Count}.");
+                $"Models ready: loaded={document.Models.Count}/{selectedPaths.Count}, outdated={outdatedNames.Count}.");
 
             List<ItemFileModel> models = ClashDetectHelpers.GetModelItemCollection(document);
             DocumentClashTests clashData = document.GetClash().TestsData;
@@ -153,7 +155,7 @@ namespace ClashManager.Helpers
                     throw new InvalidOperationException("Файл NWF изменён другим пользователем во время проверки.");
                 }
 
-                ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, modelPaths, path => true);
+                ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, path => true);
                 knownWriteTime = File.GetLastWriteTimeUtc(nwfPath);
 
                 LogManager.Info(nameof(BackgroundClashRun),

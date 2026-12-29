@@ -178,6 +178,46 @@ namespace ClashManager.Tests
             Assert.Equal("work", File.ReadAllText(nwf));
         }
 
+        [Fact]
+        public void Run_PartialSelection_NamesNwfFromSelectedModelsNotWholeProject()
+        {
+            string arDir = Path.Combine(_tempDir, "01_PROJECT", "III_1_AS", "05_NWC");
+            string ovDir = Path.Combine(_tempDir, "01_PROJECT", "III_3_OV", "05_NWC");
+            Directory.CreateDirectory(arDir);
+            Directory.CreateDirectory(ovDir);
+            File.WriteAllText(Path.Combine(arDir, "3343_01_01_S1_AR01_01_M3.nwc"), "m");
+            File.WriteAllText(Path.Combine(arDir, "3343_01_01_S2_AR01_01_M3.nwc"), "m");
+            File.WriteAllText(Path.Combine(ovDir, "3343_01_01_S1_OV01_01_M3.nwc"), "m");
+            File.WriteAllText(Path.Combine(arDir, "3285_01_02_S9_AR01_01_M3.nwc"), "m");
+            File.WriteAllText(Path.Combine(ovDir, "3285_02_03_P2_OV01_01_M3.nwc"), "m");
+
+            string xBim = Path.Combine(_tempDir, "01_PROJECT", "X_BIM");
+            Directory.CreateDirectory(xBim);
+            string stage1Nwf = Path.Combine(xBim, "3343_00_M3.nwf");
+            string stage2Nwf = Path.Combine(xBim, "3285_00_M3.nwf");
+            File.WriteAllText(stage1Nwf, "stage1");
+            File.WriteAllText(stage2Nwf, "stage2");
+            File.SetAttributes(stage2Nwf, FileAttributes.ReadOnly);
+
+            Exception error = Assert.Throws<InvalidOperationException>(() =>
+                BackgroundClashRun.Run(_tempDir, new[] { "3285_01_02_S9_AR01_01_M3", "3285_02_03_P2_OV01_01_M3" }));
+
+            Assert.Contains("занят", error.Message);
+            Assert.Contains("3285_00_M3.nwf", error.Message);
+            Assert.Equal("stage1", File.ReadAllText(stage1Nwf));
+            Assert.Equal("stage2", File.ReadAllText(stage2Nwf));
+        }
+
+        [Fact]
+        public void SelectModels_PreservesDiscoveryOrderAndDeduplicates()
+        {
+            string[] models = { @"C:\P\AS\05_NWC\S1_AR.nwc", @"C:\P\KJ\05_NWC\S1_KJ.nwc", @"C:\P\OV\05_NWC\S1_OV.nwc" };
+
+            IReadOnlyList<string> selected = BackgroundClashRun.SelectModels(models, new[] { "S1_OV", "s1_ar", "S1_OV" });
+
+            Assert.Equal(new[] { models[0], models[2] }, selected);
+        }
+
         [Theory]
         [InlineData("<options />", null)]
         [InlineData("<options><modelNames><modelName>a</modelName><modelName>b</modelName></modelNames></options>", "a,b")]

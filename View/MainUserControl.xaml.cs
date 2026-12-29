@@ -564,7 +564,6 @@ namespace ClashManager.View
 
             int initialModelCount = document.Models.Count;
             List<string> fileNames = new List<string>();
-            List<string> projectModelPaths = null;
             List<string> failedNames = null;
             bool failed = false;
             string step = "Загрузка моделей";
@@ -578,7 +577,7 @@ namespace ClashManager.View
             {
                 // The NWF saved below must not keep the isolated view, and new models would drop the way back.
                 RestoreIsolation();
-                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out projectModelPaths, out failedNames);
+                fileNames = ClashDetectHelpers.GetNavisModels(document, projectPath, out failedNames);
 
                 List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
                 if (failedNames.Count > 0 || outdatedNames.Count > 0)
@@ -597,7 +596,7 @@ namespace ClashManager.View
                 else if (fileNames.Count > 0 && ReferenceEquals(document, activeDocument) && !document.IsClear)
                 {
                     step = "Сохранение NWF";
-                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, projectModelPaths, ConfirmNwfOverwrite);
+                    ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, ConfirmNwfOverwrite);
                 }
             }
             catch (Exception ex)
