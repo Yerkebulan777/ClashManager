@@ -1336,11 +1336,35 @@ namespace ClashManager.Tests
 
         [Theory]
         [InlineData(
+            @"C:\Projects\Sub\3240_00_M3.nwf",
+            "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
+            @"C:\Projects\Sub\3240 Высокая критичность",
+            @"C:\Projects\Sub\3240 Высокая критичность\HTML",
+            @"C:\Projects\Sub\3240 Высокая критичность\XML")]
+        [InlineData(
+            @"C:\Projects\Sub\ЖК-А_Б12_00_M3.nwf",
+            "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
+            @"C:\Projects\Sub\ЖК-А_Б12 Высокая критичность",
+            @"C:\Projects\Sub\ЖК-А_Б12 Высокая критичность\HTML",
+            @"C:\Projects\Sub\ЖК-А_Б12 Высокая критичность\XML")]
+        [InlineData(
+            @"C:\Projects\Sub\012А_00_M3.nwf",
+            "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
+            @"C:\Projects\Sub\012А Высокая критичность",
+            @"C:\Projects\Sub\012А Высокая критичность\HTML",
+            @"C:\Projects\Sub\012А Высокая критичность\XML")]
+        [InlineData(
+            @"C:\Projects\Sub\0123_00_M3.nwf",
+            "ClashDetectiveSettings_Средняя_критичность_Navisworks_28062022",
+            @"C:\Projects\Sub\0123 Средняя критичность",
+            @"C:\Projects\Sub\0123 Средняя критичность\HTML",
+            @"C:\Projects\Sub\0123 Средняя критичность\XML")]
+        [InlineData(
             @"C:\Projects\Sub\Model.nwf",
             "ClashDetectiveSettings_Высокая_критичность_Navisworks_28062022",
-            @"C:\Projects\Sub\Высокая критичность",
-            @"C:\Projects\Sub\Высокая критичность\HTML",
-            @"C:\Projects\Sub\Высокая критичность\XML")]
+            @"C:\Projects\Sub\Model Высокая критичность",
+            @"C:\Projects\Sub\Model Высокая критичность\HTML",
+            @"C:\Projects\Sub\Model Высокая критичность\XML")]
         [InlineData(
             @"C:\Model.nwf",
             "MediumChecks",
@@ -1348,11 +1372,17 @@ namespace ClashManager.Tests
             @"C:\MediumChecks\HTML",
             @"C:\MediumChecks\XML")]
         [InlineData(
-            @"\\server\share\dir\Model.nwf",
+            @"\\server\share\dir\Model.nwd",
             "Средняя критичность",
             @"\\server\share\dir\Средняя критичность",
             @"\\server\share\dir\Средняя критичность\HTML",
             @"\\server\share\dir\Средняя критичность\XML")]
+        [InlineData(
+            @"C:\012А.nwf",
+            "ВЫСОКАЯ критичность",
+            @"C:\012А ВЫСОКАЯ критичность",
+            @"C:\012А ВЫСОКАЯ критичность\HTML",
+            @"C:\012А ВЫСОКАЯ критичность\XML")]
         public void TryResolveDocumentReportTarget_CreatesSeparateFolderPerTemplate(
             string documentPath,
             string templateName,
@@ -1368,6 +1398,25 @@ namespace ClashManager.Tests
             Assert.Equal(expectedHtmlDirectory, target.HtmlDirectoryPath);
             Assert.Equal(expectedXmlDirectory, target.XmlDirectoryPath);
         }
+
+        [Theory]
+        [InlineData("Высокая критичность")]
+        [InlineData("Средняя критичность")]
+        public void TryResolveDocumentReportTarget_SeparatesSiblingDocumentsWithSamePrefix(string severity)
+        {
+            string manual = Path.Combine(_tempDir, "012А.nwf");
+            string assembly = Path.Combine(_tempDir, "012А_00_M3.nwf");
+            File.WriteAllText(manual, "");
+            File.WriteAllText(assembly, "");
+
+            Assert.True(ExportHelpers.TryResolveDocumentReportTarget(manual, severity, out var first, out _));
+            Assert.True(ExportHelpers.TryResolveDocumentReportTarget(assembly, severity, out var second, out _));
+
+            string shared = Path.Combine(_tempDir, "012А " + severity);
+            Assert.Equal(shared + " (NWF)", first.DirectoryPath);
+            Assert.Equal(shared + " (сборка)", second.DirectoryPath);
+        }
+
 
         [Theory]
         [InlineData("Template: A/B*?", "Template_ A_B__")]

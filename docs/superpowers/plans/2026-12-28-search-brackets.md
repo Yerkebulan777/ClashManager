@@ -1,23 +1,6 @@
 # Ручные скобки в поиске — план реализации
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
-**Goal:** Пользователь ставит «(» и «)» в строках поиска по свойствам и видит получившуюся формулу.
-
-**Architecture:** Новый `Helpers/SearchExpression.cs` без зависимостей от Navisworks разбирает строки в дерево «И/ИЛИ» и раскрывает его в варианты «И». Поиск, исключения, подсказки и таблица пользуются этим деревом.
-
-**Tech Stack:** C# 7.3, net48, WPF, xUnit, Navisworks API 2026/2027.
-
-**Spec:** `docs/superpowers/specs/2026-12-28-search-brackets-design.md`
-
-## Global Constraints
-
-- «И» выполняется раньше «ИЛИ»; скобки читаются так, как расставлены, автоматических нет.
-- Заготовка из выпущенной версии после обновления находит те же элементы; преобразования файла нет.
-- Тесты не должны создавать `ConditionModel` и другие типы, требующие сборок Navisworks.
-- Команда тестов (без `DeployNavisworksBundle=false` сборка перезапишет установленный плагин):
-  `dotnet test ClashManager.Tests -c Release -p:NavisworksYear=2026 -p:DeployNavisworksBundle=false`
-- Коммиты в текущей ветке `feat/search-suggestions-isolate` после каждой задачи, без push.
+Исторический план разработки. Актуальные правила приведены в [спецификации формул](../specs/2026-12-28-search-brackets-design.md#правила), команды проверки — в [инструкциях проекта](../../../AGENTS.md#команды).
 
 ## Review Focus
 

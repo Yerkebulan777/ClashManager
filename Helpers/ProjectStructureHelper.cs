@@ -21,7 +21,7 @@ namespace ClashManager.Helpers
 
         private static readonly Regex FileTokenLettersPattern = new Regex(@"^([\p{L}]+)\d*$");
 
-        private static readonly char[] FileTokenSeparators = { '_', '-', ' ', '.', '(', ')', '[', ']' };
+        private static readonly char[] FileTokenSeparators = { '_', '-', ' ', '.', '(', ')', '[', ']', '–', '—', '‑' };
 
         private static readonly Dictionary<string, Discipline> DisciplinesBySection = new Dictionary<string, Discipline>(StringComparer.OrdinalIgnoreCase)
         {
@@ -127,6 +127,15 @@ namespace ClashManager.Helpers
             return Discipline.Undefined;
         }
 
+        // Naming and discipline detection must agree on file name boundaries.
+        internal static string[] SplitFileTokens(string stem) =>
+            stem.Split(FileTokenSeparators, StringSplitOptions.RemoveEmptyEntries);
+
+
+        // Only a complete section code ends the project prefix. Mixed codes can identify a building.
+        internal static bool IsDisciplineSection(string segment) => DisciplinesBySection.ContainsKey(segment);
+
+
         internal static Discipline GetDisciplineFromFileName(string fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName))
@@ -134,7 +143,7 @@ namespace ClashManager.Helpers
                 return Discipline.Undefined;
             }
 
-            string[] tokens = fileName.Split(FileTokenSeparators, StringSplitOptions.RemoveEmptyEntries);
+            string[] tokens = SplitFileTokens(fileName);
             foreach (string token in tokens)
             {
                 Match match = FileTokenLettersPattern.Match(token);

@@ -22,6 +22,8 @@
 
 ## Команды
 
+[Требования к сборке и установка](README.md#сборка-и-установка)
+
 ~~~powershell
 # все тесты
 dotnet test ClashManager.Tests/ClashManager.Tests.csproj -c Release -p:NavisworksYear=2026 -p:DeployNavisworksBundle=false --nologo -v q
@@ -34,6 +36,10 @@ dotnet build ClashManager.csproj -c Release -p:NavisworksYear=2026
 - Сборка главного проекта по умолчанию **устанавливает** плагин (`DeployNavisworksBundle=true`) в `%APPDATA%\Autodesk\ApplicationPlugins\ClashManager.bundle\Contents\v23`; для 2027 — `v24` (`-p:NavisworksYear=2027`). Только собрать: `-p:DeployNavisworksBundle=false`.
 - Заготовки поиска (`~/Documents/ClashManager.SearchPresets.xml`) у обеих версий общие: после изменения их формата пересобрать обе.
 - Линтера и отдельной проверки типов нет; `dotnet build` и есть проверка.
+
+## Стандарт имени сборки NWF
+
+Соблюдайте [стандарт имени сборки и папок отчётов](docs/guide.md#именование-сборки-и-отчётов). В обоих режимах используйте [общую реализацию](docs/superpowers/specs/2026-12-29-nwf-naming-design.md). Не вычисляйте префикс повторно при экспорте.
 
 ## Границы
 
@@ -80,5 +86,5 @@ dotnet build ClashManager.csproj -c Release -p:NavisworksYear=2026
 
 ## Что прочитать перед изменениями
 
-- `README.md` — поведение для пользователя, включая правило о поисковом наборе.
-- `docs/superpowers/specs/*.md` — принятые решения: скобки в формуле, «Изолировать», фоновый запуск, формат XML и Telegram.
+- [Руководство](docs/guide.md) и [поиск по свойствам](docs/guide.md#поиск-по-свойствам-и-исключения).
+- По теме изменения — [формулы](docs/superpowers/specs/2026-12-28-search-brackets-design.md), [изоляция](docs/superpowers/specs/2026-12-28-search-isolate-toggle-design.md), [обмен XML и Telegram](docs/superpowers/specs/2026-12-23-telegram-background-run-design.md) или [именование NWF](docs/guide.md#именование-сборки-и-отчётов).

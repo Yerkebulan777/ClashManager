@@ -177,6 +177,19 @@ namespace ClashManager.Helpers
 
                 string title = Path.GetFileNameWithoutExtension(fullPath);
                 string templateFolderName = GetTemplateFolderName(templateName);
+                if (string.Equals(Path.GetExtension(fullPath), ".nwf", StringComparison.OrdinalIgnoreCase)
+                    && (templateFolderName.Equals("Высокая критичность", StringComparison.OrdinalIgnoreCase)
+                        || templateFolderName.Equals("Средняя критичность", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (string.IsNullOrWhiteSpace(title))
+                    {
+                        return false;
+                    }
+
+                    templateFolderName = FileNameHelper.GetReportFolderName(title, templateFolderName,
+                        sibling => File.Exists(FileWriteHelper.ToIoPath(Path.Combine(directory, sibling))));
+                }
+
                 string reportDirectory = Path.Combine(directory, templateFolderName);
                 target = new DocumentReportTarget(reportDirectory, string.IsNullOrWhiteSpace(title) ? "ClashManager" : title);
                 error = null;

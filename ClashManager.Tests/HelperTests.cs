@@ -311,8 +311,46 @@ namespace ClashManager.Tests
         }
 
 
+        [Theory]
+        [InlineData("012А")]
+        [InlineData("012Б")]
+        [InlineData("ЖК-А_Б12")]
+        [InlineData("_00_M3")]
+        [InlineData("3240_00_M3 (1)")]
+        public void GetAssemblyPrefix_PreservesStandaloneNames(string stem)
+        {
+            Assert.Equal(stem, FileNameHelper.GetAssemblyPrefix(stem));
+        }
+
+
+        [Theory]
+        [InlineData("3240-01-AR.nwc", "3240-01-KR.nwc", "3240-01")]
+        [InlineData("3240.01.AR.nwc", "3240.01.KR.nwc", "3240.01")]
+        [InlineData("ЖК А АР.nwc", "ЖК А КР.nwc", "ЖК А")]
+        [InlineData("ЖК-А.01.АР.nwc", "ЖК-А_01_КР.nwc", "ЖК-А_01")]
+        [InlineData("3240–01–AR.nwc", "3240.01.KR.nwc", "3240_01")]
+        [InlineData("3240 (01) AR.nwc", "3240[01]KR.nwc", "3240_01")]
+        [InlineData("ЖК_А_АР.nwc", "ЖК_А_КР.nwc", "ЖК_А")]
+        [InlineData("ABC_B_AR.nwc", "ABC_B_KR.nwc", "ABC_B")]
+        [InlineData("3240_АР1_АР.nwc", "3240_АР1_КР.nwc", "3240_АР1")]
+        [InlineData("ЖК_Б12_АР.nwc", "жк_б12_КР.nwc", "ЖК_Б12")]
+        [InlineData("3240_01_AR.nwc", "3240_01_KR.nwc", "3240_01")]
+        [InlineData("3240_01_03_AR.nwc", "3240_01_04_SS.nwc", "3240_01")]
+        [InlineData("3240_01_AR_01.nwc", "3240_01_AR_02.nwc", "3240_01")]
+        [InlineData("012А_01_AR.nwc", "012А_02_KR.nwc", "012А")]
+        [InlineData("0032_AR.nwc", "0032_SS.nwc", "0032")]
+        [InlineData("ЖК-А_Б12_AR.nwc", "ЖК-А_Б12_SS.nwc", "ЖК-А_Б12")]
+        [InlineData("3307_SS.nwc", "3240_AR.nwc", "3240")]
+        public void GetAssemblyPrefix_ReusesNameChosenForAssembly(string first, string second, string expected)
+        {
+            string fileName = FileNameHelper.GetAssemblyFileName(new List<string> { first, second });
+
+            Assert.Equal(expected, FileNameHelper.GetAssemblyPrefix(Path.GetFileNameWithoutExtension(fileName)));
+        }
+
+
         [Fact]
-        public void AssemblyFileName_UsesOnlyTheLeadingDigitsFromTheFirstArchitectureModel()
+        public void GetAssemblyFileName_DifferentSectionsKeepOnlyProjectCode()
         {
             List<string> names = Enumerable.Range(1, 8)
                 .Select(section => $"3240_01_03_S{section}_AR_01_M3.nwc")
@@ -327,7 +365,7 @@ namespace ClashManager.Tests
         [Theory]
         [InlineData("AR")]
         [InlineData("ар")]
-        public void AssemblyFileName_PrefersTheFirstArModelOverOtherProjectCodes(string section)
+        public void GetAssemblyFileName_MostFrequentCodeWinsOverArchitecture(string section)
         {
             List<string> names = new List<string>
             {
@@ -337,7 +375,7 @@ namespace ClashManager.Tests
                 "5678_01_03_S2_AR_01_M3.nwc"
             };
 
-            Assert.Equal("3240_00_M3.nwf", FileNameHelper.GetAssemblyFileName(names));
+            Assert.Equal("3307_00_M3.nwf", FileNameHelper.GetAssemblyFileName(names));
         }
 
 
