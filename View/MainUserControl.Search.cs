@@ -710,7 +710,7 @@ namespace ClashManager.View
                 return "…";
             // Named as the list names it: two properties may share a display name.
             object name = propertyLabels.Convert(property, typeof(string), null, CultureInfo.CurrentCulture);
-            return $"{name} {ComparisonLabelConverter.Label(row.SearchConditionComparison).ToLower()} «{row.ConditionValue}»";
+            return $"{name} {ComparisonLabelConverter.Label(row.SearchConditionComparison).ToLower(CultureInfo.CurrentCulture)} «{row.ConditionValue}»";
         }
 
 

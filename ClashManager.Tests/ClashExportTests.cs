@@ -38,7 +38,7 @@ namespace ClashManager.Tests
         [Fact]
         public void Export_OneDisciplineOmitsRedundantPartnerColumn()
         {
-            var test = new ClashReportTest("Test", 0, null, 1, 1, 0, 0, 0, 0);
+            var test = new ClashReportTest("Test", 0, null, 1);
             test.FilePairs[(("a.nwc", Discipline.Architecture), ("b.nwc", Discipline.Architecture))] = 1;
             string path = Path.Combine(_tempDir, "single.xlsx");
             new ExcelClashReportExporter().Export(new[] { test }, path);
@@ -58,7 +58,7 @@ namespace ClashManager.Tests
         [Fact]
         public void Export_OverviewCountsEachParticipantOnce()
         {
-            var test = new ClashReportTest("Проверка", 0, null, 5, 4, 0, 0, 0, 1);
+            var test = new ClashReportTest("Проверка", 0, null, 5);
             var a = ("А.nwc", Discipline.Architecture);
             var b = ("Б.nwc", Discipline.StructuralDesign);
             var c = ("В.nwc", Discipline.Architecture);
@@ -76,6 +76,7 @@ namespace ClashManager.Tests
                 var sheet = book.Worksheet(1);
                 Assert.Equal("Сводка", sheet.Name);
                 Assert.Contains("5", sheet.Cell("A1").GetString());
+                Assert.DoesNotContain("статус", sheet.Cell("A1").GetString(), StringComparison.OrdinalIgnoreCase);
                 Assert.Equal(5, sheet.Cell("C4").GetValue<int>());
                 Assert.Equal(2, sheet.Cell("D4").GetValue<int>());
                 Assert.Equal(3, sheet.Cell("E4").GetValue<int>());
@@ -83,7 +84,8 @@ namespace ClashManager.Tests
                 Assert.Equal(XLAlignmentHorizontalValues.Center, sheet.Cell("B8").Style.Alignment.Horizontal);
                 Assert.Equal(XLAlignmentHorizontalValues.Center, sheet.Cell("E4").Style.Alignment.Horizontal);
                 Assert.Equal(XLAlignmentVerticalValues.Center, sheet.Cell("E4").Style.Alignment.Vertical);
-                Assert.True(sheet.Cell("D5").IsEmpty());
+                Assert.Equal(3, sheet.Cell("D5").GetValue<int>());
+                Assert.True(sheet.Cell("E5").IsEmpty());
                 Assert.Equal(3, sheet.Cell("C5").GetValue<int>());
                 Assert.Equal(3, sheet.Cell("D9").GetValue<int>());
                 Assert.Equal("А.nwc", sheet.Cell("A8").GetString());
@@ -91,7 +93,13 @@ namespace ClashManager.Tests
                 Assert.Equal(3, sheet.Cell("C9").GetValue<int>());
                 Assert.Equal("В.nwc", sheet.Cell("A10").GetString());
                 Assert.Equal(1, sheet.Cell("C10").GetValue<int>());
-                Assert.Equal(5, book.Worksheet("Коллизии").Cell("C2").GetValue<int>());
+                Assert.Equal(5, book.Worksheet(ExcelClashReportExporter.TestsSheetName).Cell("C2").GetValue<int>());
+                Assert.True(book.Worksheets.Contains(ExcelClashReportExporter.FilesSheetName));
+                var filesSheet = book.Worksheet(ExcelClashReportExporter.FilesSheetName);
+                Assert.True(filesSheet.AutoFilter.IsEnabled);
+                Assert.Equal(5, filesSheet.Cell("E2").GetValue<int>());
+                Assert.Equal(1, filesSheet.Cell("E3").GetValue<int>());
+                Assert.Equal(3, filesSheet.Cell("E4").GetValue<int>());
             }
         }
 
@@ -99,7 +107,7 @@ namespace ClashManager.Tests
         [Fact]
         public void Export_OverviewAppliesMutedPaletteAndVisibleBorders()
         {
-            var test = new ClashReportTest("Проверка", 0, null, 5, 4, 0, 0, 0, 1);
+            var test = new ClashReportTest("Проверка", 0, null, 5);
             var a = ("А.nwc", Discipline.Architecture);
             var b = ("Б.nwc", Discipline.StructuralDesign);
             test.FilePairs[(a, b)] = 3;
@@ -142,22 +150,190 @@ namespace ClashManager.Tests
                 Assert.Equal(XLBorderStyleValues.Thin, sheet.Cell("A5").Style.Border.BottomBorder);
                 Assert.Equal(ExcelReportStyle.TableOuterBorder, sheet.Cell("A5").Style.Border.BottomBorderColor);
 
-                // Mirrored lower-triangle cell stays empty with a neutral gray fill and visible borders.
-                var mirrorCell = sheet.Cell("D5");
-                Assert.True(mirrorCell.IsEmpty());
-                Assert.Equal(ExcelReportStyle.MirrorCellFill, mirrorCell.Style.Fill.BackgroundColor);
-                Assert.Equal(XLBorderStyleValues.Thin, mirrorCell.Style.Border.BottomBorder);
-                Assert.Equal(ExcelReportStyle.TableOuterBorder, mirrorCell.Style.Border.BottomBorderColor);
+                // Empty diagonal cell uses a distinct cool slate fill and keeps outer borders.
+                var diagonalCell = sheet.Cell("E5");
+                Assert.True(diagonalCell.IsEmpty());
+                Assert.Equal(ExcelReportStyle.DiagonalCellFill, diagonalCell.Style.Fill.BackgroundColor);
+                Assert.Equal(XLBorderStyleValues.Thin, diagonalCell.Style.Border.BottomBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, diagonalCell.Style.Border.BottomBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, diagonalCell.Style.Border.RightBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, diagonalCell.Style.Border.RightBorderColor);
 
-                // Row 4: D4=2 (secondary value), E4=3 (row peak).
-                var secondaryCell = sheet.Cell("D4");
-                Assert.Equal(ExcelReportStyle.ValueCellFill, secondaryCell.Style.Fill.BackgroundColor);
-                Assert.False(secondaryCell.Style.Font.Bold);
+                // Table max is 3: D4=2 (ratio ~0.67, medium), E4=3 and D5=3 (ratio 1.0, peak).
+                var mediumCell = sheet.Cell("D4");
+                Assert.Equal(ExcelReportStyle.MediumValueCellFill, mediumCell.Style.Fill.BackgroundColor);
+                Assert.False(mediumCell.Style.Font.Bold);
 
-                var peakCell = sheet.Cell("E4");
-                Assert.Equal(ExcelReportStyle.PeakCellFill, peakCell.Style.Fill.BackgroundColor);
-                Assert.Equal(ExcelReportStyle.PeakCellText, peakCell.Style.Font.FontColor);
-                Assert.True(peakCell.Style.Font.Bold);
+                foreach (string peakAddress in new[] { "E4", "D5" })
+                {
+                    var peakCell = sheet.Cell(peakAddress);
+                    Assert.Equal(ExcelReportStyle.PeakCellFill, peakCell.Style.Fill.BackgroundColor);
+                    Assert.Equal(ExcelReportStyle.PeakCellText, peakCell.Style.Font.FontColor);
+                    Assert.True(peakCell.Style.Font.Bold);
+                }
+            }
+        }
+
+
+        [Fact]
+        public void Export_OverviewMatrixIsSymmetricAndScalesIntensityAcrossTable()
+        {
+            var test = new ClashReportTest("Проверка", 0, null, 251);
+            var ar = ("AR.nwc", Discipline.Architecture);
+            var kr = ("KR.nwc", Discipline.StructuralDesign);
+            var ov = ("OV.nwc", Discipline.HeatingVentilation);
+            var eom = ("EOM.nwc", Discipline.ElectricalSystems);
+            test.FilePairs[(ar, ov)] = 200;
+            test.FilePairs[(ov, eom)] = 40;
+            test.FilePairs[(kr, eom)] = 10;
+            test.FilePairs[(ar, ar)] = 1;
+            string path = Path.Combine(_tempDir, "overview_symmetric.xlsx");
+
+            new ExcelClashReportExporter().Export(new[] { test }, path);
+
+            using (var book = new XLWorkbook(path))
+            {
+                var sheet = book.Worksheet("Сводка");
+                // Columns are sorted by code: АР(4), КР(5), ОВ(6), ЭОМ(7); rows: АР(4), КР(5), ОВ(6), ЭОМ(7).
+                int[] expectedTotals = { 201, 10, 240, 50 };
+                for (int i = 0; i < 4; i++)
+                {
+                    int row = 4 + i;
+                    int rowTotal = sheet.Cell(row, 3).GetValue<int>();
+                    Assert.Equal(expectedTotals[i], rowTotal);
+
+                    int rowSum = 0;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        var cell = sheet.Cell(row, 4 + j);
+                        var mirrored = sheet.Cell(4 + j, 4 + i);
+                        Assert.Equal(cell.IsEmpty(), mirrored.IsEmpty());
+                        if (!cell.IsEmpty())
+                        {
+                            int value = cell.GetValue<int>();
+                            Assert.Equal(value, mirrored.GetValue<int>());
+                            rowSum += value;
+                        }
+                    }
+
+                    Assert.Equal(rowTotal, rowSum);
+                }
+
+                // Global max is 200: 200 is peak, 40 (0.20) is medium, 10 (0.05) and 1 (0.005) are low.
+                foreach (string addr in new[] { "F4", "D6" })
+                {
+                    var cell = sheet.Cell(addr);
+                    Assert.Equal(200, cell.GetValue<int>());
+                    Assert.Equal(ExcelReportStyle.PeakCellFill, cell.Style.Fill.BackgroundColor);
+                    Assert.Equal(ExcelReportStyle.PeakCellText, cell.Style.Font.FontColor);
+                    Assert.True(cell.Style.Font.Bold);
+                }
+
+                foreach (string addr in new[] { "G6", "F7" })
+                {
+                    var cell = sheet.Cell(addr);
+                    Assert.Equal(40, cell.GetValue<int>());
+                    Assert.Equal(ExcelReportStyle.MediumValueCellFill, cell.Style.Fill.BackgroundColor);
+                    Assert.False(cell.Style.Font.Bold);
+                }
+
+                // 10 is KR's own row maximum, yet it stays in the low tier under table-wide scaling.
+                foreach (string addr in new[] { "G5", "E7", "D4" })
+                {
+                    var cell = sheet.Cell(addr);
+                    Assert.Equal(ExcelReportStyle.ValueCellFill, cell.Style.Fill.BackgroundColor);
+                    Assert.False(cell.Style.Font.Bold);
+                }
+
+                // Empty diagonal cells use DiagonalCellFill; empty off-diagonal cells stay RowOddFill.
+                foreach (string addr in new[] { "E5", "F6", "G7" })
+                {
+                    var cell = sheet.Cell(addr);
+                    Assert.True(cell.IsEmpty());
+                    Assert.Equal(ExcelReportStyle.DiagonalCellFill, cell.Style.Fill.BackgroundColor);
+                }
+
+                var emptyOffDiagonal = sheet.Cell("E4");
+                Assert.True(emptyOffDiagonal.IsEmpty());
+                Assert.Equal(ExcelReportStyle.RowOddFill, emptyOffDiagonal.Style.Fill.BackgroundColor);
+            }
+        }
+
+
+        [Fact]
+        public void Export_OverviewFileTableUsesOwnMaxAndNoDiagonalFill()
+        {
+            var test = new ClashReportTest("Проверка", 0, null, 280);
+            test.FilePairs[(("AR1.nwc", Discipline.Architecture), ("OV1.nwc", Discipline.HeatingVentilation))] = 100;
+            test.FilePairs[(("AR2.nwc", Discipline.Architecture), ("OV2.nwc", Discipline.HeatingVentilation))] = 100;
+            test.FilePairs[(("OV1.nwc", Discipline.HeatingVentilation), ("EOM.nwc", Discipline.ElectricalSystems))] = 80;
+            string path = Path.Combine(_tempDir, "overview_file_scale.xlsx");
+
+            new ExcelClashReportExporter().Export(new[] { test }, path);
+
+            using (var book = new XLWorkbook(path))
+            {
+                var sheet = book.Worksheet("Сводка");
+                // Section columns: АР(4), ОВ(5), ЭОМ(6); rows: АР(4), ОВ(5), ЭОМ(6).
+                // Section max is 200 (АР vs ОВ), so ОВ vs ЭОМ (80, ratio 0.40) stays medium.
+                Assert.Equal(200, sheet.Cell("E4").GetValue<int>());
+                Assert.Equal(80, sheet.Cell("F5").GetValue<int>());
+                Assert.Equal(ExcelReportStyle.MediumValueCellFill, sheet.Cell("F5").Style.Fill.BackgroundColor);
+                Assert.False(sheet.Cell("F5").Style.Font.Bold);
+                Assert.Equal(ExcelReportStyle.DiagonalCellFill, sheet.Cell("D4").Style.Fill.BackgroundColor);
+
+                // File rows start at row 9 sorted by Total desc then Name asc:
+                // 9=OV1.nwc(180), 10=AR1.nwc(100), 11=AR2.nwc(100), 12=OV2.nwc(100), 13=EOM.nwc(80).
+                // File max is 100, so OV1.nwc vs ЭОМ (80, ratio 0.80) is peak bold.
+                Assert.Equal("OV1.nwc", sheet.Cell("A9").GetString());
+                Assert.Equal(80, sheet.Cell("F9").GetValue<int>());
+                Assert.Equal(ExcelReportStyle.PeakCellFill, sheet.Cell("F9").Style.Fill.BackgroundColor);
+                Assert.Equal(ExcelReportStyle.PeakCellText, sheet.Cell("F9").Style.Font.FontColor);
+                Assert.True(sheet.Cell("F9").Style.Font.Bold);
+
+                // Empty same-discipline cells in the file table do not receive diagonal styling.
+                Assert.Equal("AR1.nwc", sheet.Cell("A10").GetString());
+                Assert.True(sheet.Cell("E9").IsEmpty());
+                Assert.Equal(ExcelReportStyle.RowOddFill, sheet.Cell("E9").Style.Fill.BackgroundColor);
+                Assert.True(sheet.Cell("D10").IsEmpty());
+                Assert.Equal(ExcelReportStyle.RowOddFill, sheet.Cell("D10").Style.Fill.BackgroundColor);
+            }
+        }
+
+
+        [Fact]
+        public void ExcelExporter_UnifiesFileNameCasingAcrossTestsBetweenOverviewAndFilesSheet()
+        {
+            var check1 = new ClashReportTest("First Check", 10.0, null, 3);
+            check1.FilePairs[(("01_AR.nwc", Discipline.Architecture), ("01_EOM.nwc", Discipline.ElectricalSystems))] = 3;
+
+            var check2 = new ClashReportTest("Second Check", 10.0, null, 2);
+            check2.FilePairs[(("01_ar.nwc", Discipline.Architecture), ("01_VK.nwc", Discipline.PlumbingSystems))] = 2;
+
+            string xlsxPath = Path.Combine(_tempDir, "casing_consistency.xlsx");
+            new ExcelClashReportExporter().Export(new[] { check1, check2 }, xlsxPath);
+
+            using (var wb = new XLWorkbook(xlsxPath))
+            {
+                var overview = wb.Worksheet("Сводка");
+                int row = 4;
+                while (!string.Equals(overview.Cell(row, 1).GetString(), "Файл", StringComparison.Ordinal))
+                {
+                    row++;
+                }
+
+                row++;
+                Assert.Equal("01_AR.nwc", overview.Cell(row, 1).GetString());
+                Assert.Equal(5, overview.Cell(row, 3).GetValue<int>());
+
+                var filesSheet = wb.Worksheet("По файлам");
+                var arRows = Enumerable.Range(2, filesSheet.LastRowUsed().RowNumber() - 1)
+                    .Where(r => string.Equals(filesSheet.Cell(r, 2).GetString(), "АР", StringComparison.Ordinal))
+                    .Select(r => (Name: filesSheet.Cell(r, 1).GetString(), Count: filesSheet.Cell(r, 5).GetValue<int>()))
+                    .ToArray();
+
+                Assert.Equal(new[] { ("01_AR.nwc", 3), ("01_AR.nwc", 2) }, arRows);
+                Assert.DoesNotContain(arRows, r => string.Equals(r.Name, "01_ar.nwc", StringComparison.Ordinal));
             }
         }
 
@@ -165,11 +341,12 @@ namespace ClashManager.Tests
         [Fact]
         public void ExcelExporter_AppliesBordersAndMutedStylingToDetailSheets()
         {
-            var fileSummary = new ClashReportFileSummary("0671_01_01_S1_AR_01_M3", 4, 2, 1, 0, 1, 0);
+            var check = new ClashReportTest("AR vs KR", 50.0, new DateTime(2026, 12, 1), 4);
+            check.FilePairs[(("0671_01_01_S1_AR_01_M3", Discipline.Architecture), ("0671_01_01_S1_KR_01_M3", Discipline.StructuralDesign))] = 4;
             var tests = new[]
             {
-                new ClashReportTest("AR vs KR", 50.0, new DateTime(2026, 12, 1), 4, 2, 1, 0, 1, 0, new[] { fileSummary }),
-                new ClashReportTest("Empty Check", 25.0, null, 0, 0, 0, 0, 0, 0) { IsSelectionAEmpty = true }
+                check,
+                new ClashReportTest("Empty Check", 25.0, null, 0) { IsSelectionAEmpty = true }
             };
             string path = Path.Combine(_tempDir, "detail_style.xlsx");
 
@@ -177,29 +354,46 @@ namespace ClashManager.Tests
 
             using (var book = new XLWorkbook(path))
             {
-                foreach (var sheet in new[] { book.Worksheet("Коллизии"), book.Worksheet("0671_01_01_S1_AR_01_M3") })
-                {
-                    var header = sheet.Cell(1, 1);
-                    Assert.Equal(ExcelReportStyle.HeaderFill, header.Style.Fill.BackgroundColor);
-                    Assert.True(header.Style.Font.Bold);
-                    Assert.Equal(XLBorderStyleValues.Medium, header.Style.Border.BottomBorder);
-                    Assert.Equal(ExcelReportStyle.HeaderAccentBorder, header.Style.Border.BottomBorderColor);
+                Assert.Equal(new[] { "Сводка", "Проверки", "По файлам" }, book.Worksheets.Select(ws => ws.Name).ToArray());
 
-                    var dataCell = sheet.Cell(2, 1);
-                    Assert.Equal(XLBorderStyleValues.Thin, dataCell.Style.Border.LeftBorder);
-                    Assert.Equal(ExcelReportStyle.TableOuterBorder, dataCell.Style.Border.LeftBorderColor);
-                    Assert.Equal(XLBorderStyleValues.Thin, dataCell.Style.Border.RightBorder);
-                    Assert.Equal(ExcelReportStyle.TableInnerBorder, dataCell.Style.Border.RightBorderColor);
+                var testsSheet = book.Worksheet("Проверки");
+                Assert.Equal(4, testsSheet.LastColumnUsed().ColumnNumber());
+                Assert.Equal(ExcelReportStyle.HeaderFill, testsSheet.Cell(1, 1).Style.Fill.BackgroundColor);
+                Assert.True(testsSheet.Cell(1, 1).Style.Font.Bold);
+                Assert.Equal(XLBorderStyleValues.Medium, testsSheet.Cell(1, 1).Style.Border.BottomBorder);
+                Assert.Equal(ExcelReportStyle.HeaderAccentBorder, testsSheet.Cell(1, 1).Style.Border.BottomBorderColor);
 
-                    var totalCell = sheet.Cell(2, 3);
-                    Assert.True(totalCell.Style.Font.Bold);
-                    Assert.Equal(ExcelReportStyle.TotalCellFill, totalCell.Style.Fill.BackgroundColor);
-                }
+                var dataCell = testsSheet.Cell(2, 1);
+                Assert.Equal(XLBorderStyleValues.Thin, dataCell.Style.Border.LeftBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, dataCell.Style.Border.LeftBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, dataCell.Style.Border.RightBorder);
+                Assert.Equal(ExcelReportStyle.TableInnerBorder, dataCell.Style.Border.RightBorderColor);
 
-                var emptyCell = book.Worksheet("Коллизии").Cell(3, 3);
+                var totalCell = testsSheet.Cell(2, 3);
+                Assert.True(totalCell.Style.Font.Bold);
+                Assert.Equal(ExcelReportStyle.TotalCellFill, totalCell.Style.Fill.BackgroundColor);
+
+                var emptyCell = testsSheet.Cell(3, 3);
                 Assert.Equal("Пустой набор", emptyCell.GetString());
                 Assert.True(emptyCell.Style.Font.Italic);
                 Assert.Equal(ExcelReportStyle.MutedText, emptyCell.Style.Font.FontColor);
+
+                var filesSheet = book.Worksheet("По файлам");
+                Assert.Equal(5, filesSheet.LastColumnUsed().ColumnNumber());
+                Assert.Equal(ExcelReportStyle.HeaderFill, filesSheet.Cell(1, 1).Style.Fill.BackgroundColor);
+                Assert.True(filesSheet.Cell(1, 1).Style.Font.Bold);
+                Assert.Equal(XLBorderStyleValues.Medium, filesSheet.Cell(1, 1).Style.Border.BottomBorder);
+                Assert.Equal(ExcelReportStyle.HeaderAccentBorder, filesSheet.Cell(1, 1).Style.Border.BottomBorderColor);
+
+                var fileDataCell = filesSheet.Cell(2, 1);
+                Assert.Equal(XLBorderStyleValues.Thin, fileDataCell.Style.Border.LeftBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, fileDataCell.Style.Border.LeftBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, fileDataCell.Style.Border.RightBorder);
+                Assert.Equal(ExcelReportStyle.TableInnerBorder, fileDataCell.Style.Border.RightBorderColor);
+
+                var fileCountCell = filesSheet.Cell(2, 5);
+                Assert.True(fileCountCell.Style.Font.Bold);
+                Assert.Equal(ExcelReportStyle.TotalCellFill, fileCountCell.Style.Fill.BackgroundColor);
             }
         }
 
@@ -234,39 +428,43 @@ namespace ClashManager.Tests
             {
                 Assert.Single(wb.Worksheets);
 
-                IXLWorksheet summary = wb.Worksheet("Коллизии");
+                IXLWorksheet summary = wb.Worksheet("Проверки");
+                Assert.Equal(4, summary.LastColumnUsed().ColumnNumber());
+                Assert.Equal("Проверка", summary.Cell(1, 1).GetString());
+                Assert.Equal("Допуск (мм)", summary.Cell(1, 2).GetString());
+                Assert.Equal("Коллизий", summary.Cell(1, 3).GetString());
+                Assert.Equal("Дата", summary.Cell(1, 4).GetString());
                 Assert.Equal("AR vs KR <Test>", summary.Cell(2, 1).GetString());
                 Assert.Equal(50.0, summary.Cell(2, 2).GetDouble());
                 Assert.Equal(3, summary.Cell(2, 3).GetValue<int>());
                 Assert.Equal(new DateTime(2026, 12, 1).Date, summary.Cell(2, 4).GetDateTime());
-                Assert.Equal(1, summary.Cell(2, 5).GetValue<int>());
-                Assert.Equal(1, summary.Cell(2, 6).GetValue<int>());
-                Assert.Equal(0, summary.Cell(2, 7).GetValue<int>());
-                Assert.Equal(1, summary.Cell(2, 8).GetValue<int>());
-                Assert.Equal(0, summary.Cell(2, 9).GetValue<int>());
             }
         }
 
-        // Check both the test list and the individual model sheet after saving.
+        // Check both the tests list and the unified files sheet after saving.
         [Theory]
         [InlineData(5.2, "5")]
         [InlineData(5.8, "6")]
         public void ExcelExporter_FractionalToleranceDisplaysWholeMillimeters(double tolerance, string expected)
         {
-            var file = new ClashReportFileSummary("A.nwc", 1, 1, 0, 0, 0, 0);
-            var test = new ClashReportTest("A", tolerance, null, 1, 1, 0, 0, 0, 0, new[] { file });
+            var test = new ClashReportTest("A", tolerance, null, 1);
+            test.FilePairs[(("A.nwc", Discipline.Architecture), ("A.nwc", Discipline.Architecture))] = 1;
             string path = Path.Combine(_tempDir, "tolerance.xlsx");
             new ExcelClashReportExporter().Export(new[] { test }, path);
 
             using (var book = new XLWorkbook(path))
             {
-                Assert.Equal(2, book.Worksheets.Count);
-                foreach (var sheet in book.Worksheets)
-                {
-                    Assert.Equal(XLAlignmentVerticalValues.Center, sheet.Cell("A2").Style.Alignment.Vertical);
-                    Assert.Equal(expected, sheet.Cell("B2").GetFormattedString());
-                    Assert.Equal(tolerance, sheet.Cell("B2").GetDouble());
-                }
+                Assert.Equal(new[] { "Сводка", "Проверки", "По файлам" }, book.Worksheets.Select(ws => ws.Name).ToArray());
+
+                var testsSheet = book.Worksheet("Проверки");
+                Assert.Equal(XLAlignmentVerticalValues.Center, testsSheet.Cell("A2").Style.Alignment.Vertical);
+                Assert.Equal(expected, testsSheet.Cell("B2").GetFormattedString());
+                Assert.Equal(tolerance, testsSheet.Cell("B2").GetDouble());
+
+                var filesSheet = book.Worksheet("По файлам");
+                Assert.Equal(XLAlignmentVerticalValues.Center, filesSheet.Cell("A2").Style.Alignment.Vertical);
+                Assert.Equal(expected, filesSheet.Cell("D2").GetFormattedString());
+                Assert.Equal(tolerance, filesSheet.Cell("D2").GetDouble());
             }
         }
 
@@ -276,8 +474,8 @@ namespace ClashManager.Tests
         {
             IReadOnlyList<ClashReportTest> tests = new[]
             {
-                new ClashReportTest("NonFinite", double.NaN, null, 2, 2, 0, 0, 0, 0),
-                new ClashReportTest("Infinite", double.PositiveInfinity, null, 0, 0, 0, 0, 0, 0)
+                new ClashReportTest("NonFinite", double.NaN, null, 2),
+                new ClashReportTest("Infinite", double.PositiveInfinity, null, 0)
             };
             string xlsxPath = Path.Combine(_tempDir, "nonfinite.xlsx");
 
@@ -285,7 +483,7 @@ namespace ClashManager.Tests
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
-                IXLWorksheet summary = wb.Worksheet("Коллизии");
+                IXLWorksheet summary = wb.Worksheet("Проверки");
                 Assert.Equal(0.0, summary.Cell(2, 2).GetDouble());
                 Assert.Equal(0.0, summary.Cell(3, 2).GetDouble());
             }
@@ -297,15 +495,15 @@ namespace ClashManager.Tests
             string xlsxPath = Path.Combine(_tempDir, "emptyselection.xlsx");
             var tests = new[]
             {
-                new ClashReportTest("Empty", 50.0, null, 0, 0, 0, 0, 0, 0) { IsSelectionAEmpty = true },
-                new ClashReportTest("Clean", 50.0, null, 0, 0, 0, 0, 0, 0)
+                new ClashReportTest("Empty", 50.0, null, 0) { IsSelectionAEmpty = true },
+                new ClashReportTest("Clean", 50.0, null, 0)
             };
 
             new ExcelClashReportExporter().Export(tests, xlsxPath);
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
-                IXLWorksheet summary = wb.Worksheet("Коллизии");
+                IXLWorksheet summary = wb.Worksheet("Проверки");
                 Assert.Equal("Пустой набор", summary.Cell(2, 3).GetString());
                 Assert.Equal(0, summary.Cell(3, 3).GetValue<int>());
             }
@@ -318,7 +516,7 @@ namespace ClashManager.Tests
         public void BackgroundEmptySelectionWarning_ListsAllTestsWithEmptySides(bool emptyA, bool emptyB, string sides)
         {
             var tests = Enumerable.Range(1, 6).Select(i =>
-                new ClashReportTest($"Проверка {i}", 50.0, null, 0, 0, 0, 0, 0, 0)
+                new ClashReportTest($"Проверка {i}", 50.0, null, 0)
                 {
                     IsSelectionAEmpty = emptyA,
                     IsSelectionBEmpty = emptyB
@@ -356,8 +554,8 @@ namespace ClashManager.Tests
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
                 Assert.Single(wb.Worksheets);
-                Assert.True(wb.Worksheets.Contains("Коллизии"));
-                Assert.All(wb.Worksheet("Коллизии").Column(1).CellsUsed(), cell => Assert.Equal(1, cell.Address.RowNumber));
+                Assert.True(wb.Worksheets.Contains("Проверки"));
+                Assert.All(wb.Worksheet("Проверки").Column(1).CellsUsed(), cell => Assert.Equal(1, cell.Address.RowNumber));
             }
         }
 
@@ -365,7 +563,7 @@ namespace ClashManager.Tests
         public void SelectReportTests_DropsExcludedAndKeepsOrder()
         {
             var tests = new[] { "A", "B", "C" }
-                .Select(name => new ClashReportTest(name, 0.0, null, 0, 0, 0, 0, 0, 0))
+                .Select(name => new ClashReportTest(name, 0.0, null, 0))
                 .ToArray();
 
             Assert.Equal(new[] { "A", "C" },
@@ -377,7 +575,7 @@ namespace ClashManager.Tests
         public void AssignFileStems_KeepsSuffixWhenAnEarlierTestIsExcluded()
         {
             var tests = new[] { "A/B", "A:B" }
-                .Select(name => new ClashReportTest(name, 0.0, null, 0, 0, 0, 0, 0, 0))
+                .Select(name => new ClashReportTest(name, 0.0, null, 0))
                 .ToArray();
 
             var stems = ClashReportFileWriter.AssignFileStems(tests);
@@ -393,233 +591,101 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void ExcelExporter_CreatesPerFileSheetsAfterSummaryWithMatchingRowsOnly()
+        public void ExcelExporter_CreatesUnifiedFilesSheetWithBothSidesMatchingOverview()
         {
-            IReadOnlyList<ClashReportTest> tests = new[]
-            {
-                new ClashReportTest(
-                    "AR vs MEP",
-                    50.0,
-                    new DateTime(2026, 12, 10, 9, 15, 0),
-                    totalCount: 6,
-                    newCount: 2,
-                    activeCount: 1,
-                    reviewedCount: 1,
-                    approvedCount: 1,
-                    resolvedCount: 1,
-                    item1FileSummaries: new[]
-                    {
-                        new ClashReportFileSummary("0671_01_01_S2_AR_01_M3", 3, 1, 1, 0, 1, 0),
-                        new ClashReportFileSummary("0671_01_01_S1_AR_01_M3", 2, 1, 0, 1, 0, 0),
-                        new ClashReportFileSummary(ClashReportBuilder.UnknownFileName, 1, 0, 0, 0, 0, 1),
-                        new ClashReportFileSummary("0671_01_01_ZERO_01_M3", 0, 0, 0, 0, 0, 0)
-                    }),
-                new ClashReportTest(
-                    "Empty Test",
-                    25.0,
-                    null,
-                    totalCount: 0,
-                    newCount: 0,
-                    activeCount: 0,
-                    reviewedCount: 0,
-                    approvedCount: 0,
-                    resolvedCount: 0,
-                    item1FileSummaries: Array.Empty<ClashReportFileSummary>()),
-                new ClashReportTest(
-                    "KR vs MEP",
-                    double.NaN,
-                    new DateTime(2026, 12, 11, 14, 0, 0),
-                    totalCount: 5,
-                    newCount: 2,
-                    activeCount: 2,
-                    reviewedCount: 0,
-                    approvedCount: 0,
-                    resolvedCount: 1,
-                    item1FileSummaries: new[]
-                    {
-                        new ClashReportFileSummary("0671_01_01_S1_KR_01_M3", 4, 2, 1, 0, 0, 1),
-                        new ClashReportFileSummary("0671_01_01_S1_AR_01_M3", 1, 0, 1, 0, 0, 0)
-                    })
-            };
+            var check1 = new ClashReportTest("AR vs MEP", 50.0, new DateTime(2026, 12, 10), 6);
+            check1.FilePairs[(("01_AR.nwc", Discipline.Architecture), ("01_EOM.nwc", Discipline.ElectricalSystems))] = 3;
+            check1.FilePairs[(("01_AR.nwc", Discipline.Architecture), ("01_PS.nwc", Discipline.FireAlarmSystems))] = 1;
+            check1.FilePairs[(("01_AR.nwc", Discipline.Architecture), ("01_AR.nwc", Discipline.Architecture))] = 2;
+            check1.FilePairs[(("01_AR.nwc", Discipline.Architecture), ("01_ZERO.nwc", Discipline.PlumbingSystems))] = 0;
 
-            string xlsxPath = Path.Combine(_tempDir, "per_file.xlsx");
-            new ExcelClashReportExporter().Export(tests, xlsxPath);
+            var check2 = new ClashReportTest("Same Name Across Disciplines", double.NaN, new DateTime(2026, 12, 11), 2);
+            check2.FilePairs[(("Shared.nwc", Discipline.StructuralDesign), ("Shared.nwc", Discipline.FireAlarmSystems))] = 2;
+
+            string xlsxPath = Path.Combine(_tempDir, "unified_files.xlsx");
+            new ExcelClashReportExporter().Export(new[] { check1, check2 }, xlsxPath);
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
-                string[] expectedSheets =
-                {
-                    "Коллизии",
-                    "0671_01_01_S1_AR_01_M3",
-                    "0671_01_01_S2_AR_01_M3",
-                    "0671_01_01_S1_KR_01_M3",
-                    ClashReportBuilder.UnknownFileName
-                };
-                Assert.Equal(expectedSheets, wb.Worksheets.Select(ws => ws.Name).ToArray());
+                Assert.Equal(new[] { "Сводка", "Проверки", "По файлам" }, wb.Worksheets.Select(ws => ws.Name).ToArray());
 
-                string[] expectedHeaders =
+                IXLWorksheet overview = wb.Worksheet("Сводка");
+                var overviewTotals = new Dictionary<(string Name, string Code), int>();
+                int row = 4;
+                while (!string.Equals(overview.Cell(row, 1).GetString(), "Файл", StringComparison.Ordinal))
                 {
-                    "Clash name",
-                    "Clash tolerance (mm)",
-                    "Collisions",
-                    "Last run date",
-                    "New",
-                    "Active",
-                    "Reviewed",
-                    "Approved",
-                    "Resolved"
-                };
-
-                IXLWorksheet s1Ar = wb.Worksheet("0671_01_01_S1_AR_01_M3");
-                for (int col = 1; col <= expectedHeaders.Length; col++)
-                {
-                    Assert.Equal(expectedHeaders[col - 1], s1Ar.Cell(1, col).GetString());
+                    row++;
                 }
 
-                Assert.Equal(3, s1Ar.RowsUsed().Count());
-                Assert.Equal("AR vs MEP", s1Ar.Cell(2, 1).GetString());
-                Assert.Equal(50.0, s1Ar.Cell(2, 2).GetDouble());
-                Assert.Equal(2, s1Ar.Cell(2, 3).GetValue<int>());
-                Assert.Equal(new DateTime(2026, 12, 10).Date, s1Ar.Cell(2, 4).GetDateTime());
-                Assert.Equal("yyyy-mm-dd", s1Ar.Cell(2, 4).Style.DateFormat.Format);
-                Assert.Equal(1, s1Ar.Cell(2, 5).GetValue<int>());
-                Assert.Equal(0, s1Ar.Cell(2, 6).GetValue<int>());
-                Assert.Equal(1, s1Ar.Cell(2, 7).GetValue<int>());
-                Assert.Equal(0, s1Ar.Cell(2, 8).GetValue<int>());
-                Assert.Equal(0, s1Ar.Cell(2, 9).GetValue<int>());
-
-                Assert.Equal("KR vs MEP", s1Ar.Cell(3, 1).GetString());
-                Assert.Equal(0.0, s1Ar.Cell(3, 2).GetDouble());
-                Assert.Equal(1, s1Ar.Cell(3, 3).GetValue<int>());
-                Assert.Equal(new DateTime(2026, 12, 11).Date, s1Ar.Cell(3, 4).GetDateTime());
-                Assert.Equal(0, s1Ar.Cell(3, 5).GetValue<int>());
-                Assert.Equal(1, s1Ar.Cell(3, 6).GetValue<int>());
-
-                IXLWorksheet kr = wb.Worksheet("0671_01_01_S1_KR_01_M3");
-                Assert.Equal(2, kr.RowsUsed().Count());
-                Assert.Equal("KR vs MEP", kr.Cell(2, 1).GetString());
-                Assert.Equal(4, kr.Cell(2, 3).GetValue<int>());
-                Assert.Equal(2, kr.Cell(2, 5).GetValue<int>());
-                Assert.Equal(1, kr.Cell(2, 6).GetValue<int>());
-                Assert.Equal(1, kr.Cell(2, 9).GetValue<int>());
-
-                IXLWorksheet unknown = wb.Worksheet(ClashReportBuilder.UnknownFileName);
-                Assert.Equal(2, unknown.RowsUsed().Count());
-                Assert.Equal("AR vs MEP", unknown.Cell(2, 1).GetString());
-                Assert.Equal(1, unknown.Cell(2, 3).GetValue<int>());
-                Assert.Equal(1, unknown.Cell(2, 9).GetValue<int>());
-            }
-        }
-
-        [Fact]
-        public void ExcelExporter_MergesFileSummariesCaseInsensitively()
-        {
-            IReadOnlyList<ClashReportTest> tests = new[]
-            {
-                new ClashReportTest(
-                    "Check 1",
-                    10.0,
-                    null,
-                    totalCount: 5,
-                    newCount: 2,
-                    activeCount: 2,
-                    reviewedCount: 1,
-                    approvedCount: 0,
-                    resolvedCount: 0,
-                    item1FileSummaries: new[]
-                    {
-                        new ClashReportFileSummary("01_AR", 2, 1, 1, 0, 0, 0),
-                        new ClashReportFileSummary("01_ar", 3, 1, 1, 1, 0, 0)
-                    }),
-                new ClashReportTest(
-                    "Check 2",
-                    20.0,
-                    null,
-                    totalCount: 1,
-                    newCount: 0,
-                    activeCount: 0,
-                    reviewedCount: 0,
-                    approvedCount: 1,
-                    resolvedCount: 0,
-                    item1FileSummaries: new[]
-                    {
-                        new ClashReportFileSummary("01_ar", 1, 0, 0, 0, 1, 0)
-                    })
-            };
-
-            string xlsxPath = Path.Combine(_tempDir, "case_merge.xlsx");
-            new ExcelClashReportExporter().Export(tests, xlsxPath);
-
-            using (XLWorkbook wb = new XLWorkbook(xlsxPath))
-            {
-                Assert.Equal(2, wb.Worksheets.Count);
-                IXLWorksheet fileSheet = wb.Worksheet("01_AR");
-                Assert.Equal(3, fileSheet.RowsUsed().Count());
-                Assert.Equal("Check 1", fileSheet.Cell(2, 1).GetString());
-                Assert.Equal(5, fileSheet.Cell(2, 3).GetValue<int>());
-                Assert.Equal(2, fileSheet.Cell(2, 5).GetValue<int>());
-                Assert.Equal(2, fileSheet.Cell(2, 6).GetValue<int>());
-                Assert.Equal(1, fileSheet.Cell(2, 7).GetValue<int>());
-                Assert.Equal("Check 2", fileSheet.Cell(3, 1).GetString());
-                Assert.Equal(1, fileSheet.Cell(3, 3).GetValue<int>());
-                Assert.Equal(1, fileSheet.Cell(3, 8).GetValue<int>());
-            }
-        }
-
-        [Fact]
-        public void ExcelExporter_SanitizesAndUniquifiesWorksheetNames()
-        {
-            string longWithTrailingQuote = new string('A', 30) + "'_extra";
-            string longDuplicatePrefixA = new string('B', 31) + "_First";
-            string longDuplicatePrefixB = new string('B', 31) + "_Second";
-
-            IReadOnlyList<ClashReportTest> tests = new[]
-            {
-                new ClashReportTest(
-                    "All Cases",
-                    10.0,
-                    null,
-                    totalCount: 7,
-                    newCount: 7,
-                    activeCount: 0,
-                    reviewedCount: 0,
-                    approvedCount: 0,
-                    resolvedCount: 0,
-                    item1FileSummaries: new[]
-                    {
-                        new ClashReportFileSummary("'A\\B/C?D*E[F]:G'", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("   ", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary(longWithTrailingQuote, 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary(longDuplicatePrefixA, 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary(longDuplicatePrefixB, 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("Коллизии", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("Коллизии (2)", 1, 1, 0, 0, 0, 0)
-                    })
-            };
-
-            string xlsxPath = Path.Combine(_tempDir, "sanitized.xlsx");
-            new ExcelClashReportExporter().Export(tests, xlsxPath);
-
-            using (XLWorkbook wb = new XLWorkbook(xlsxPath))
-            {
-                string[] sheetNames = wb.Worksheets.Select(ws => ws.Name).ToArray();
-                Assert.Equal(8, sheetNames.Length);
-                Assert.Equal("Коллизии", sheetNames[0]);
-                Assert.All(sheetNames, name =>
+                for (row++; row <= overview.LastRowUsed().RowNumber(); row++)
                 {
-                    Assert.False(string.IsNullOrWhiteSpace(name));
-                    Assert.True(name.Length <= ExcelClashReportExporter.MaxWorksheetNameLength);
-                    Assert.False(name.StartsWith("'", StringComparison.Ordinal));
-                    Assert.False(name.EndsWith("'", StringComparison.Ordinal));
-                });
+                    overviewTotals[(overview.Cell(row, 1).GetString(), overview.Cell(row, 2).GetString())] =
+                        overview.Cell(row, 3).GetValue<int>();
+                }
 
-                Assert.Contains("A_B_C_D_E_F__G", sheetNames);
-                Assert.Contains(ClashReportBuilder.UnknownFileName, sheetNames);
-                Assert.Contains(new string('A', 30), sheetNames);
-                Assert.Contains(new string('B', 31), sheetNames);
-                Assert.Contains(new string('B', 27) + " (2)", sheetNames);
-                Assert.Contains("Коллизии (2)", sheetNames);
-                Assert.Contains("Коллизии (2) (2)", sheetNames);
+                IXLWorksheet filesSheet = wb.Worksheet("По файлам");
+                Assert.Equal(new[] { "Файл", "Код", "Проверка", "Допуск (мм)", "Коллизий" },
+                    Enumerable.Range(1, 5).Select(col => filesSheet.Cell(1, col).GetString()).ToArray());
+
+                var detailTotals = new Dictionary<(string Name, string Code), int>();
+                for (int r = 2; r <= filesSheet.LastRowUsed().RowNumber(); r++)
+                {
+                    var key = (filesSheet.Cell(r, 1).GetString(), filesSheet.Cell(r, 2).GetString());
+                    detailTotals.TryGetValue(key, out int prev);
+                    detailTotals[key] = prev + filesSheet.Cell(r, 5).GetValue<int>();
+                }
+
+                Assert.Equal(overviewTotals.Count, detailTotals.Count);
+                foreach (var entry in overviewTotals)
+                {
+                    Assert.Equal(entry.Value, detailTotals[entry.Key]);
+                }
+
+                Assert.Equal(6, detailTotals[("01_AR.nwc", "АР")]);
+                Assert.Equal(3, detailTotals[("01_EOM.nwc", "ЭОМ")]);
+                Assert.Equal(1, detailTotals[("01_PS.nwc", "ПС")]);
+                Assert.Equal(2, detailTotals[("Shared.nwc", "КР")]);
+                Assert.Equal(2, detailTotals[("Shared.nwc", "ПС")]);
+                Assert.False(detailTotals.ContainsKey(("01_ZERO.nwc", "ВК")));
+            }
+        }
+
+        [Fact]
+        public void ExcelExporter_SortsFilesSheetByDisciplineNaturalFileNameAndClashes()
+        {
+            var checkSmall = new ClashReportTest("Small Check", 10.0, null, 4);
+            checkSmall.FilePairs[(("0671_S2_AR.nwc", Discipline.Architecture), ("0671_s2_ar.nwc", Discipline.Architecture))] = 1;
+            checkSmall.FilePairs[(("0671_S10_AR.nwc", Discipline.Architecture), ("0671_S1_AR.nwc", Discipline.Architecture))] = 1;
+            checkSmall.FilePairs[(("Custom.nwc", Discipline.Undefined), (ClashReportBuilder.UnknownFileName, Discipline.Undefined))] = 1;
+            checkSmall.FilePairs[(("0671_VK.nwc", Discipline.PlumbingSystems), ("0671_OV.nwc", Discipline.HeatingVentilation))] = 1;
+
+            var checkLarge = new ClashReportTest("Large Check", 20.0, null, 5);
+            checkLarge.FilePairs[(("0671_S1_AR.nwc", Discipline.Architecture), ("0671_S2_AR.nwc", Discipline.Architecture))] = 5;
+
+            string xlsxPath = Path.Combine(_tempDir, "sorted_files.xlsx");
+            new ExcelClashReportExporter().Export(new[] { checkSmall, checkLarge }, xlsxPath);
+
+            using (XLWorkbook wb = new XLWorkbook(xlsxPath))
+            {
+                IXLWorksheet filesSheet = wb.Worksheet("По файлам");
+                var actual = Enumerable.Range(2, filesSheet.LastRowUsed().RowNumber() - 1)
+                    .Select(r => $"{filesSheet.Cell(r, 2).GetString()}|{filesSheet.Cell(r, 1).GetString()}|{filesSheet.Cell(r, 3).GetString()}|{filesSheet.Cell(r, 5).GetValue<int>()}")
+                    .ToArray();
+
+                string[] expected =
+                {
+                    "АР|0671_S1_AR.nwc|Large Check|5",
+                    "АР|0671_S1_AR.nwc|Small Check|1",
+                    "АР|0671_S2_AR.nwc|Large Check|5",
+                    "АР|0671_S2_AR.nwc|Small Check|1",
+                    "АР|0671_S10_AR.nwc|Small Check|1",
+                    "ВК|0671_VK.nwc|Small Check|1",
+                    "ОВ|0671_OV.nwc|Small Check|1",
+                    "?|Custom.nwc|Small Check|1",
+                    "?|Без файла|Small Check|1"
+                };
+
+                Assert.Equal(expected, actual);
             }
         }
 
@@ -655,60 +721,28 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void ExcelExporter_SortsFileSheetsByDisciplineThenNaturalFileName()
+        public void Export_OverviewKeepsSingleLineHeightForTypicalLongNamesAndFitsPartnerHeaders()
         {
-            IReadOnlyList<ClashReportTest> tests = new[]
-            {
-                new ClashReportTest(
-                    "All Disciplines",
-                    10.0,
-                    null,
-                    totalCount: 12,
-                    newCount: 12,
-                    activeCount: 0,
-                    reviewedCount: 0,
-                    approvedCount: 0,
-                    resolvedCount: 0,
-                    item1FileSummaries: new[]
-                    {
-                        new ClashReportFileSummary(ClashReportBuilder.UnknownFileName, 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0322_00_01_00_FM_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S1_OViK_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S1_VK_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S1_ОВ1_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S1_SS_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S2_EM01_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("CustomName", 1, 1, 0, 0, 0, 0, Discipline.StructuralDesign),
-                        new ClashReportFileSummary("0671_01_01_S1_KR_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S10_AR_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S2_AR_01_M3", 1, 1, 0, 0, 0, 0),
-                        new ClashReportFileSummary("0671_01_01_S1_АР_01_M3", 1, 1, 0, 0, 0, 0)
-                    })
-            };
+            string longFileName = "0671_01_01_S1_HVAC_Equipment_Model_VeryLongV1"; // 45 chars
+            Assert.Equal(45, longFileName.Length);
 
-            string xlsxPath = Path.Combine(_tempDir, "sorted_by_discipline.xlsx");
-            new ExcelClashReportExporter().Export(tests, xlsxPath);
+            var test = new ClashReportTest("HVAC Check", 10.0, null, 2);
+            test.FilePairs[((longFileName, Discipline.HVACSystems), ("0671_01_01_S1_EOM_01_M3", Discipline.ElectricalSystems))] = 2;
+
+            string xlsxPath = Path.Combine(_tempDir, "overview_layout.xlsx");
+            new ExcelClashReportExporter().Export(new[] { test }, xlsxPath);
 
             using (XLWorkbook wb = new XLWorkbook(xlsxPath))
             {
-                string[] expectedSheets =
-                {
-                    "Коллизии",
-                    "0671_01_01_S1_АР_01_M3",
-                    "0671_01_01_S2_AR_01_M3",
-                    "0671_01_01_S10_AR_01_M3",
-                    "0671_01_01_S1_KR_01_M3",
-                    "CustomName",
-                    "0671_01_01_S2_EM01_01_M3",
-                    "0671_01_01_S1_SS_01_M3",
-                    "0671_01_01_S1_ОВ1_01_M3",
-                    "0671_01_01_S1_VK_01_M3",
-                    "0671_01_01_S1_OViK_01_M3",
-                    "0322_00_01_00_FM_01_M3",
-                    ClashReportBuilder.UnknownFileName
-                };
-
-                Assert.Equal(expectedSheets, wb.Worksheets.Select(ws => ws.Name).ToArray());
+                IXLWorksheet sheet = wb.Worksheet("Сводка");
+                // Row 4 is HVACSystems ("Отопление, вентиляция и кондиционирование", 41 chars).
+                Assert.Equal(20, sheet.Row(4).Height);
+                // Row 9 is the 45-char file name (EOM sorts before HVAC when totals tie).
+                Assert.Equal(longFileName, sheet.Cell(9, 1).GetString());
+                Assert.Equal(20, sheet.Row(9).Height);
+                // Partner columns leave room for AutoFilter dropdown arrows next to "с ОВиК" / "с ЭОМ".
+                Assert.Equal(13, sheet.Column(4).Width);
+                Assert.Equal(13, sheet.Column(5).Width);
             }
         }
 
@@ -720,6 +754,16 @@ namespace ClashManager.Tests
         [InlineData(@"C:\Project\01_PROJECT\08_АПТ\05_NWC\CustomModel.nwc", "CustomModel", Discipline.FireSuppressionSystems)]
         [InlineData(@"C:\Project\01_PROJECT\06_СС\05_NWC\CustomModel.nwc", "CustomModel", Discipline.CommunicationSystems)]
         [InlineData(@"C:\Project\01_PROJECT\07_ПС\05_NWC\CustomModel.nwc", "CustomModel", Discipline.FireAlarmSystems)]
+        [InlineData(@"C:\Project\01_PROJECT\01_АР\05_NWC\CustomModel.nwc", "CustomModel", Discipline.Architecture)]
+        [InlineData(@"C:\Project\01_PROJECT\01_АС\05_NWC\CustomModel.nwc", "CustomModel", Discipline.Architecture)]
+        [InlineData(@"C:\Project\01_PROJECT\02_КЖ\05_NWC\CustomModel.nwc", "CustomModel", Discipline.StructuralDesign)]
+        [InlineData(@"C:\Project\01_PROJECT\02_КР\05_NWC\CustomModel.nwc", "CustomModel", Discipline.StructuralDesign)]
+        [InlineData(@"C:\Project\01_PROJECT\02_КГ\05_NWC\CustomModel.nwc", "CustomModel", Discipline.StructuralDesign)]
+        [InlineData(@"C:\Project\01_PROJECT\03_ЭМ\05_NWC\CustomModel.nwc", "CustomModel", Discipline.ElectricalSystems)]
+        [InlineData(@"C:\Project\01_PROJECT\03_ЭОМ\05_NWC\CustomModel.nwc", "CustomModel", Discipline.ElectricalSystems)]
+        [InlineData(@"C:\Project\01_PROJECT\04_ОВ\05_NWC\CustomModel.nwc", "CustomModel", Discipline.HeatingVentilation)]
+        [InlineData(@"C:\Project\01_PROJECT\05_ВК\05_NWC\CustomModel.nwc", "CustomModel", Discipline.PlumbingSystems)]
+        [InlineData(@"C:\Project\01_PROJECT\06_ОВиК\05_NWC\CustomModel.nwc", "CustomModel", Discipline.HVACSystems)]
         [InlineData(@"C:\Project\0671_SS01.nwc", "0671_SS01.nwc", Discipline.CommunicationSystems)]
         [InlineData(@"C:\Project\0671_PS01.nwc", "0671_PS01.nwc", Discipline.FireAlarmSystems)]
         [InlineData(@"C:\Project\0671_APT01.nwc", "0671_APT01.nwc", Discipline.FireSuppressionSystems)]
@@ -745,6 +789,33 @@ namespace ClashManager.Tests
             string link = ClashReportFileWriter.EscapeRelativeReportLink("../Model # 100% & O'Brien Images/XML/Check 1/image.jpg");
 
             Assert.Equal("../Model%20%23%20100%25%20%26%20O%27Brien%20Images/XML/Check%201/image.jpg", link);
+            Assert.Equal("/a//b%27c/", ClashReportFileWriter.EscapeRelativeReportLink("/a//b'c/"));
+            Assert.Equal(string.Empty, ClashReportFileWriter.EscapeRelativeReportLink(string.Empty));
+        }
+
+
+        [Fact]
+        public void RelinkedReport_StreamsLinksAndItemPathsAcrossInterleavedMatches()
+        {
+            string work = Directory.CreateDirectory(Path.Combine(_tempDir, "interleaved_work")).FullName;
+            string image = Path.Combine(work, "view.jpg");
+            string report = Path.Combine(work, "report.html");
+            string target = Path.Combine(_tempDir, "interleaved.html");
+            File.WriteAllText(image, "image");
+            File.WriteAllText(report, "<img src='unknown.jpg'><img src='view.jpg'><node>A.nwc</node><img src='view.jpg'><node>B.nwc</node>");
+
+            ClashReportFileWriter.WriteRelinkedReport(
+                report,
+                target,
+                work,
+                new[] { image },
+                Path.Combine(_tempDir, "Images"),
+                "Images/",
+                new Dictionary<string, string> { ["A.nwc"] = "A.rvt" });
+
+            Assert.Equal(
+                "<img src='unknown.jpg'><img src='Images/view.jpg'><node>A.rvt</node><img src='Images/view.jpg'><node>B.nwc</node>",
+                File.ReadAllText(target));
         }
 
         [Fact]
@@ -1662,22 +1733,12 @@ namespace ClashManager.Tests
                     "AR vs KR <Test>",
                     50.0,
                     new DateTime(2026, 12, 1, 11, 30, 0),
-                    totalCount: 3,
-                    newCount: 1,
-                    activeCount: 1,
-                    reviewedCount: 0,
-                    approvedCount: 1,
-                    resolvedCount: 0),
+                    totalCount: 3),
                 new ClashReportTest(
                     "Empty",
                     50.0,
                     null,
-                    totalCount: 0,
-                    newCount: 0,
-                    activeCount: 0,
-                    reviewedCount: 0,
-                    approvedCount: 0,
-                    resolvedCount: 0)
+                    totalCount: 0)
             };
         }
     }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace ClashManager.Helpers
 {
@@ -78,6 +77,20 @@ namespace ClashManager.Helpers
                 ? role
                 : DuctLayerRole.None;
         }
+
+        // Fixed arity avoids allocating a params array on every clashing element.
+        public static DuctLayerRole ClassifyCategory(string first, string second, string third, string fourth, string fifth)
+        {
+            DuctLayerRole role = ClassifyCategory(first);
+            if (role != DuctLayerRole.None) return role;
+            role = ClassifyCategory(second);
+            if (role != DuctLayerRole.None) return role;
+            role = ClassifyCategory(third);
+            if (role != DuctLayerRole.None) return role;
+            role = ClassifyCategory(fourth);
+            return role != DuctLayerRole.None ? role : ClassifyCategory(fifth);
+        }
+
 
         public static DuctLayerRole ClassifyCategory(params string[] candidates)
         {
@@ -179,7 +192,7 @@ namespace ClashManager.Helpers
 
             foreach (var bucket in byCounterpart.Values)
             {
-                if (bucket.Count < 2 || !bucket.Any(c => c.Element.Role != bucket[0].Element.Role))
+                if (bucket.Count < 2 || !HasMultipleRoles(bucket))
                 {
                     continue;
                 }
@@ -208,6 +221,21 @@ namespace ClashManager.Helpers
 
             return duplicates;
         }
+
+        private static bool HasMultipleRoles(List<(int Index, ClashElementSnapshot Element, bool IsResolved)> bucket)
+        {
+            DuctLayerRole firstRole = bucket[0].Element.Role;
+            for (int i = 1; i < bucket.Count; i++)
+            {
+                if (bucket[i].Element.Role != firstRole)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
 
         private static bool Differs(string a, string b)
         {

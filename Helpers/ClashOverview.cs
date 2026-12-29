@@ -16,25 +16,23 @@ namespace ClashManager.Helpers
         internal static bool TryWrite(XLWorkbook book, IReadOnlyList<ClashReportTest> tests)
         {
             var sections = new Dictionary<Discipline, Counts>();
-            var files = new Dictionary<(Discipline Section, string Name), Counts>(new FileComparer());
+            var files = new Dictionary<ClashFileParticipant, Counts>();
             long total = 0;
             foreach (var test in tests.Where(t => t != null))
             {
                 total += test.TotalCount;
-                foreach (var pair in test.FilePairs)
+                foreach (var pair in EnumerateNormalizedPairs(test))
                 {
-                    var a = pair.Key.First;
-                    var b = pair.Key.Second;
-                    Add(sections, a.Discipline, b.Discipline, pair.Value);
-                    Add(files, (a.Discipline, a.FileName), b.Discipline, pair.Value);
-                    if (a.Discipline != b.Discipline)
+                    Add(sections, pair.First.Discipline, pair.Second.Discipline, pair.Count);
+                    Add(files, pair.First, pair.Second.Discipline, pair.Count);
+                    if (pair.First.Discipline != pair.Second.Discipline)
                     {
-                        Add(sections, b.Discipline, a.Discipline, pair.Value);
+                        Add(sections, pair.Second.Discipline, pair.First.Discipline, pair.Count);
                     }
 
-                    if (a.Discipline != b.Discipline || !StringComparer.OrdinalIgnoreCase.Equals(a.FileName, b.FileName))
+                    if (pair.First != pair.Second)
                     {
-                        Add(files, (b.Discipline, b.FileName), a.Discipline, pair.Value);
+                        Add(files, pair.Second, pair.First.Discipline, pair.Count);
                     }
                 }
             }
@@ -46,20 +44,23 @@ namespace ClashManager.Helpers
 
             var sheet = book.Worksheets.Add(SheetName);
             sheet.ShowGridLines = false;
-            sheet.Column(1).Width = Math.Min(75, Math.Max(36, files.Keys.Max(f => f.Name.Length) + 6));
+            int maxLabelLength = Math.Max(
+                files.Keys.Max(f => f.FileName.Length),
+                sections.Keys.Max(s => DisciplineNames.GetDisplayName(s).Length));
+            sheet.Column(1).Width = ExcelReportStyle.FitTextColumnWidth(maxLabelLength, 36, 75);
             sheet.Column(2).Width = 15;
             sheet.Column(3).Width = 13;
-            var columns = sections.Keys.OrderBy(d => d == Discipline.Undefined).ThenBy(Code).ToArray();
+            var columns = sections.Keys.OrderBy(d => d == Discipline.Undefined).ThenBy(DisciplineNames.GetCode).ToArray();
             // With one discipline the partner column would repeat every total.
             var partners = columns.Length == 1 ? Array.Empty<Discipline>() : columns;
             int end = 3 + partners.Length;
             if (partners.Length > 0)
             {
-                sheet.Columns(4, end).Width = 11;
+                // Leave room for AutoFilter dropdown arrows next to labels like "с ОВиК".
+                sheet.Columns(4, end).Width = 13;
             }
             var titleRange = sheet.Range(1, 1, 1, end);
-            titleRange.Merge().FirstCell().Value =
-                $"Всего коллизий — {total:N0}  ·  Все статусы";
+            titleRange.Merge().FirstCell().Value = $"Всего коллизий — {total:N0}";
             titleRange.Style.Font.FontSize = 14;
             titleRange.Style.Font.Bold = true;
             titleRange.Style.Font.FontColor = ExcelReportStyle.TitleText;
@@ -69,8 +70,9 @@ namespace ClashManager.Helpers
             sheet.Row(1).Height = 30;
 
             var subtitleRange = sheet.Range(2, 1, 2, end);
-            subtitleRange.Merge().FirstCell().Value =
-                "Каждая пара показана один раз. В «Всего» учтены обе стороны.";
+            subtitleRange.Merge().FirstCell().Value = partners.Length > 0
+                ? "Межраздельные коллизии показаны у обоих участников: строка складывается в «Всего», на диагонали — коллизии внутри раздела."
+                : "Коллизии внутри одного раздела; в нижней таблице показаны все участвующие файлы.";
             subtitleRange.Style.Font.FontSize = 9.5;
             subtitleRange.Style.Font.FontColor = ExcelReportStyle.MutedText;
             sheet.Cell(2, 1).Style.Alignment.WrapText = true;
@@ -78,22 +80,26 @@ namespace ClashManager.Helpers
 
             int row = 3;
             int sectionHeaderRow = row;
+            int sectionMax = MaxPartnerCount(sections.Values);
             WriteHeader(sheet, row++, "Раздел", partners);
             for (int i = 0; i < columns.Length; i++)
             {
                 var section = columns[i];
-                WriteRow(sheet, row++, DisciplineNames.GetDisplayName(section), section, sections[section], partners, isEvenRow: i % 2 == 1, firstPartner: i);
+                WriteRow(sheet, row++, DisciplineNames.GetDisplayName(section), section, sections[section], partners, sectionMax, isEvenRow: i % 2 == 1, diagonalIndex: i);
             }
 
             ExcelReportStyle.ApplyTableBorders(sheet, sectionHeaderRow, row - 1, end, summaryDividerCol: 3);
 
             sheet.Row(row).Height = 12;
             int filterRow = ++row;
+            int fileMax = MaxPartnerCount(files.Values);
             WriteHeader(sheet, row++, "Файл", partners);
             int fileIndex = 0;
-            foreach (var file in files.OrderByDescending(f => f.Value.Total).ThenBy(f => f.Key.Name))
+            foreach (var file in files.OrderByDescending(f => f.Value.Total)
+                .ThenBy(f => f.Key.FileName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(f => f.Key.Discipline))
             {
-                WriteRow(sheet, row++, file.Key.Name, file.Key.Section, file.Value, partners, isEvenRow: fileIndex++ % 2 == 1, firstPartner: 0);
+                WriteRow(sheet, row++, file.Key.FileName, file.Key.Discipline, file.Value, partners, fileMax, isEvenRow: fileIndex++ % 2 == 1, diagonalIndex: -1);
             }
 
             ExcelReportStyle.ApplyTableBorders(sheet, filterRow, row - 1, end, summaryDividerCol: 3);
@@ -106,15 +112,74 @@ namespace ClashManager.Helpers
         }
 
 
-        // Compare names without allocating uppercase copies for every pair.
-        private sealed class FileComparer : IEqualityComparer<(Discipline Section, string Name)>
+        // Share positive normalized clash pairs so overview and file breakdown stay consistent.
+        internal static IEnumerable<(ClashFileParticipant First, ClashFileParticipant Second, int Count)> EnumerateNormalizedPairs(ClashReportTest test)
         {
-            public bool Equals((Discipline Section, string Name) x, (Discipline Section, string Name) y)
-                => x.Section == y.Section && StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name);
+            if (test == null || test.FilePairs.Count == 0)
+            {
+                yield break;
+            }
+
+            foreach (var pair in test.FilePairs)
+            {
+                if (pair.Value <= 0)
+                {
+                    continue;
+                }
+
+                yield return (
+                    NormalizeParticipant(pair.Key.First.FileName, pair.Key.First.Discipline),
+                    NormalizeParticipant(pair.Key.Second.FileName, pair.Key.Second.Discipline),
+                    pair.Value);
+            }
+        }
 
 
-            public int GetHashCode((Discipline Section, string Name) file)
-                => (int)file.Section ^ StringComparer.OrdinalIgnoreCase.GetHashCode(file.Name);
+        // Normalize blank file names and infer missing discipline codes consistently across sheets.
+        internal static ClashFileParticipant NormalizeParticipant(string fileName, Discipline discipline)
+        {
+            string normalizedName = string.IsNullOrWhiteSpace(fileName)
+                ? ClashReportBuilder.UnknownFileName
+                : fileName.Trim();
+            Discipline normalizedDiscipline = discipline == Discipline.Undefined
+                ? ProjectStructureHelper.GetDisciplineFromFileName(normalizedName)
+                : discipline;
+            return new ClashFileParticipant(normalizedName, normalizedDiscipline);
+        }
+
+
+        // Identify a model file within its discipline using case-insensitive file name matching.
+        internal readonly struct ClashFileParticipant : IEquatable<ClashFileParticipant>
+        {
+            public ClashFileParticipant(string fileName, Discipline discipline)
+            {
+                FileName = fileName ?? string.Empty;
+                Discipline = discipline;
+            }
+
+
+            public string FileName { get; }
+            public Discipline Discipline { get; }
+
+
+            public bool Equals(ClashFileParticipant other)
+                => Discipline == other.Discipline && StringComparer.OrdinalIgnoreCase.Equals(FileName, other.FileName);
+
+
+            public override bool Equals(object obj)
+                => obj is ClashFileParticipant other && Equals(other);
+
+
+            public override int GetHashCode()
+                => (int)Discipline ^ StringComparer.OrdinalIgnoreCase.GetHashCode(FileName ?? string.Empty);
+
+
+            public static bool operator ==(ClashFileParticipant left, ClashFileParticipant right)
+                => left.Equals(right);
+
+
+            public static bool operator !=(ClashFileParticipant left, ClashFileParticipant right)
+                => !left.Equals(right);
         }
 
 
@@ -139,6 +204,25 @@ namespace ClashManager.Helpers
         }
 
 
+        // Find the largest partner cell in a table so heat intensity stays comparable across rows.
+        private static int MaxPartnerCount(IEnumerable<Counts> rows)
+        {
+            int max = 0;
+            foreach (Counts row in rows)
+            {
+                foreach (int count in row.ByPartner.Values)
+                {
+                    if (count > max)
+                    {
+                        max = count;
+                    }
+                }
+            }
+
+            return max;
+        }
+
+
         // Keep the partner columns aligned across the two tables.
         private static void WriteHeader(IXLWorksheet sheet, int row, string title, Discipline[] columns)
         {
@@ -147,14 +231,14 @@ namespace ClashManager.Helpers
             sheet.Cell(row, 3).Value = "Всего";
             for (int i = 0; i < columns.Length; i++)
             {
-                sheet.Cell(row, 4 + i).Value = "с " + Code(columns[i]);
+                sheet.Cell(row, 4 + i).Value = "с " + DisciplineNames.GetCode(columns[i]);
             }
 
             ExcelReportStyle.StyleHeaderRow(sheet, row, 3 + columns.Length);
         }
 
 
-        // Separate totals from the partner counts.
+        // Separate totals from the full symmetric partner counts.
         private static void WriteRow(
             IXLWorksheet sheet,
             int row,
@@ -162,16 +246,17 @@ namespace ClashManager.Helpers
             Discipline discipline,
             Counts counts,
             Discipline[] columns,
+            int tableMax,
             bool isEvenRow,
-            int firstPartner = 0)
+            int diagonalIndex = -1)
         {
             int endCol = 3 + columns.Length;
             sheet.Range(row, 1, row, endCol).Style.Font.FontColor = ExcelReportStyle.TitleText;
 
             sheet.Cell(row, 1).Value = name;
             sheet.Cell(row, 1).Style.Alignment.WrapText = true;
-            sheet.Row(row).Height = 20 * Math.Max(1, Math.Ceiling(name.Length * 1.25 / sheet.Column(1).Width));
-            sheet.Cell(row, 2).Value = Code(discipline);
+            sheet.Row(row).Height = ExcelReportStyle.EstimateRowHeight(name, sheet.Column(1).Width);
+            sheet.Cell(row, 2).Value = DisciplineNames.GetCode(discipline);
             sheet.Cell(row, 2).Style.Font.FontColor = ExcelReportStyle.MutedText;
             sheet.Range(row, 1, row, 2).Style.Fill.BackgroundColor = isEvenRow ? ExcelReportStyle.RowEvenFill : ExcelReportStyle.RowOddFill;
 
@@ -186,57 +271,41 @@ namespace ClashManager.Helpers
                 return;
             }
 
-            if (firstPartner > 0)
-            {
-                sheet.Range(row, 4, row, 4 + firstPartner - 1).Style.Fill.BackgroundColor = ExcelReportStyle.MirrorCellFill;
-            }
-
-            // Skip the mirrored half only for sections. File rows retain all partners.
-            if (firstPartner >= columns.Length)
-            {
-                return;
-            }
-
-            var partnerCells = sheet.Range(row, 4 + firstPartner, row, endCol);
-            partnerCells.Style.Fill.BackgroundColor = ExcelReportStyle.RowOddFill;
-            int largest = counts.ByPartner.Values.Max();
-            for (int i = firstPartner; i < columns.Length; i++)
+            sheet.Range(row, 4, row, endCol).Style.Fill.BackgroundColor = ExcelReportStyle.RowOddFill;
+            for (int i = 0; i < columns.Length; i++)
             {
                 if (counts.ByPartner.TryGetValue(columns[i], out int count))
                 {
                     var cell = sheet.Cell(row, 4 + i);
                     cell.Value = count;
                     cell.Style.NumberFormat.Format = "#,##0";
-                    if (count == largest)
-                    {
-                        cell.Style.Fill.BackgroundColor = ExcelReportStyle.PeakCellFill;
-                        cell.Style.Font.FontColor = ExcelReportStyle.PeakCellText;
-                        cell.Style.Font.Bold = true;
-                    }
-                    else
-                    {
-                        cell.Style.Fill.BackgroundColor = ExcelReportStyle.ValueCellFill;
-                    }
+                    ApplyValueStyle(cell, count, tableMax);
+                }
+                else if (i == diagonalIndex)
+                {
+                    sheet.Cell(row, 4 + i).Style.Fill.BackgroundColor = ExcelReportStyle.DiagonalCellFill;
                 }
             }
         }
 
 
-        // Short labels keep all disciplines visible together.
-        private static string Code(Discipline discipline)
+        // Scale cell emphasis against the whole table so smaller rows do not mask larger clashes.
+        private static void ApplyValueStyle(IXLCell cell, int count, int tableMax)
         {
-            switch (discipline)
+            double ratio = tableMax > 0 ? (double)count / tableMax : 0d;
+            if (ratio >= 0.70)
             {
-                case Discipline.Architecture: return "АР";
-                case Discipline.StructuralDesign: return "КР";
-                case Discipline.ElectricalSystems: return "ЭОМ";
-                case Discipline.CommunicationSystems: return "СС";
-                case Discipline.HeatingVentilation: return "ОВ";
-                case Discipline.PlumbingSystems: return "ВК";
-                case Discipline.HVACSystems: return "ОВиК";
-                case Discipline.FireAlarmSystems: return "ПС";
-                case Discipline.FireSuppressionSystems: return "АПТ";
-                default: return "?";
+                cell.Style.Fill.BackgroundColor = ExcelReportStyle.PeakCellFill;
+                cell.Style.Font.FontColor = ExcelReportStyle.PeakCellText;
+                cell.Style.Font.Bold = true;
+            }
+            else if (ratio >= 0.15)
+            {
+                cell.Style.Fill.BackgroundColor = ExcelReportStyle.MediumValueCellFill;
+            }
+            else
+            {
+                cell.Style.Fill.BackgroundColor = ExcelReportStyle.ValueCellFill;
             }
         }
     }

@@ -7,12 +7,11 @@ using System.Linq;
 
 namespace ClashManager.Helpers
 {
-    // Counts total results and Element 1 per-file results of the document's clash tests:
-    // the summary and per-file sheets the Excel report holds, and what the native HTML/XML export pass filters by.
+    // Counts total results and both-side file pairs of the document's clash tests:
+    // the data Excel summaries hold, and what the native HTML/XML export pass filters by.
     public static class ClashReportBuilder
     {
         internal const string UnknownFileName = "Без файла";
-        private static readonly int StatusCount = Enum.GetValues(typeof(ClashItemStatus)).Length;
 
         public static IReadOnlyList<ClashReportTest> Build(Document doc)
         {
@@ -61,8 +60,7 @@ namespace ClashManager.Helpers
             ReportFileCache itemFileCache)
         {
             var pairs = new Dictionary<((string, Discipline), (string, Discipline)), int>();
-            int[] totalCounts = new int[StatusCount];
-            var countsByFile = new Dictionary<string, (int[] Counts, Discipline Discipline)>(StringComparer.OrdinalIgnoreCase);
+            int totalCount = 0;
 
             if (test.Children != null)
             {
@@ -79,40 +77,22 @@ namespace ClashManager.Helpers
                         {
                             if (subResult != null && !subResult.IsDisposed)
                             {
-                                RecordClashResult(subResult, totalCounts, countsByFile, itemFileCache, pairs);
+                                RecordClashResult(subResult, ref totalCount, itemFileCache, pairs);
                             }
                         }
                     }
                     else if (child is ClashResult result)
                     {
-                        RecordClashResult(result, totalCounts, countsByFile, itemFileCache, pairs);
+                        RecordClashResult(result, ref totalCount, itemFileCache, pairs);
                     }
                 }
             }
-
-            List<ClashReportFileSummary> fileSummaries = countsByFile
-                .Select(entry => new ClashReportFileSummary(
-                    entry.Key,
-                    entry.Value.Counts.Sum(),
-                    entry.Value.Counts[(int)ClashItemStatus.New],
-                    entry.Value.Counts[(int)ClashItemStatus.Active],
-                    entry.Value.Counts[(int)ClashItemStatus.Reviewed],
-                    entry.Value.Counts[(int)ClashItemStatus.Approved],
-                    entry.Value.Counts[(int)ClashItemStatus.Resolved],
-                    entry.Value.Discipline))
-                .ToList();
 
             return new ClashReportTest(
                 test.DisplayName,
                 test.Tolerance * toMm,
                 test.LastRun,
-                totalCounts.Sum(),
-                totalCounts[(int)ClashItemStatus.New],
-                totalCounts[(int)ClashItemStatus.Active],
-                totalCounts[(int)ClashItemStatus.Reviewed],
-                totalCounts[(int)ClashItemStatus.Approved],
-                totalCounts[(int)ClashItemStatus.Resolved],
-                fileSummaries)
+                totalCount)
             {
                 FilePairs = pairs,
                 TestId = test.Guid
@@ -121,31 +101,16 @@ namespace ClashManager.Helpers
 
         private static void RecordClashResult(
             ClashResult result,
-            int[] totalCounts,
-            Dictionary<string, (int[] Counts, Discipline Discipline)> countsByFile,
+            ref int totalCount,
             ReportFileCache itemFileCache,
             Dictionary<((string, Discipline), (string, Discipline)), int> pairs)
         {
-            int statusIndex = (int)MapStatus(result.Status);
-            totalCounts[statusIndex]++;
+            totalCount++;
 
             var first = ResolveFile(result, itemFileCache, true);
             var second = ResolveFile(result, itemFileCache, false);
             pairs.TryGetValue((first, second), out int count);
             pairs[(first, second)] = count + 1;
-
-            var (fileName, discipline) = first;
-            if (!countsByFile.TryGetValue(fileName, out var bucket))
-            {
-                bucket = (new int[StatusCount], discipline);
-                countsByFile[fileName] = bucket;
-            }
-            else if (bucket.Discipline == Discipline.Undefined && discipline != Discipline.Undefined)
-            {
-                countsByFile[fileName] = (bucket.Counts, discipline);
-            }
-
-            bucket.Counts[statusIndex]++;
         }
 
         // Use the composite when the leaf has no model on either side.
@@ -281,25 +246,6 @@ namespace ClashManager.Helpers
             }
 
             return fileName;
-        }
-
-        private static ClashItemStatus MapStatus(ClashResultStatus status)
-        {
-            switch (status)
-            {
-                case ClashResultStatus.New:
-                    return ClashItemStatus.New;
-                case ClashResultStatus.Active:
-                    return ClashItemStatus.Active;
-                case ClashResultStatus.Reviewed:
-                    return ClashItemStatus.Reviewed;
-                case ClashResultStatus.Approved:
-                    return ClashItemStatus.Approved;
-                case ClashResultStatus.Resolved:
-                    return ClashItemStatus.Resolved;
-                default:
-                    return ClashItemStatus.New;
-            }
         }
     }
 }

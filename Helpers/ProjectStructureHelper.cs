@@ -27,36 +27,31 @@ namespace ClashManager.Helpers
         {
             ["AR"] = Discipline.Architecture,
             ["AS"] = Discipline.Architecture,
+            ["АР"] = Discipline.Architecture,
+            ["АС"] = Discipline.Architecture,
             ["APT"] = Discipline.FireSuppressionSystems,
             ["АПТ"] = Discipline.FireSuppressionSystems,
             ["KJ"] = Discipline.StructuralDesign,
             ["KR"] = Discipline.StructuralDesign,
             ["KG"] = Discipline.StructuralDesign,
+            ["КЖ"] = Discipline.StructuralDesign,
+            ["КР"] = Discipline.StructuralDesign,
+            ["КГ"] = Discipline.StructuralDesign,
             ["SS"] = Discipline.CommunicationSystems,
             ["СС"] = Discipline.CommunicationSystems,
             ["PS"] = Discipline.FireAlarmSystems,
             ["ПС"] = Discipline.FireAlarmSystems,
             ["EM"] = Discipline.ElectricalSystems,
             ["EOM"] = Discipline.ElectricalSystems,
+            ["ЭМ"] = Discipline.ElectricalSystems,
+            ["ЭОМ"] = Discipline.ElectricalSystems,
             ["OV"] = Discipline.HeatingVentilation,
+            ["ОВ"] = Discipline.HeatingVentilation,
             ["VK"] = Discipline.PlumbingSystems,
-            ["OViK"] = Discipline.HVACSystems
+            ["ВК"] = Discipline.PlumbingSystems,
+            ["OViK"] = Discipline.HVACSystems,
+            ["ОВиК"] = Discipline.HVACSystems
         };
-
-        private static readonly Dictionary<string, Discipline> DisciplinesByFileToken =
-            new Dictionary<string, Discipline>(DisciplinesBySection, StringComparer.OrdinalIgnoreCase)
-            {
-                ["АР"] = Discipline.Architecture,
-                ["АС"] = Discipline.Architecture,
-                ["КЖ"] = Discipline.StructuralDesign,
-                ["КР"] = Discipline.StructuralDesign,
-                ["КГ"] = Discipline.StructuralDesign,
-                ["ЭМ"] = Discipline.ElectricalSystems,
-                ["ЭОМ"] = Discipline.ElectricalSystems,
-                ["ОВ"] = Discipline.HeatingVentilation,
-                ["ВК"] = Discipline.PlumbingSystems,
-                ["ОВиК"] = Discipline.HVACSystems
-            };
 
         public static bool HasRequiredProjectFolder(string projectPath)
         {
@@ -143,7 +138,7 @@ namespace ClashManager.Helpers
             foreach (string token in tokens)
             {
                 Match match = FileTokenLettersPattern.Match(token);
-                if (match.Success && DisciplinesByFileToken.TryGetValue(match.Groups[1].Value, out Discipline discipline))
+                if (match.Success && DisciplinesBySection.TryGetValue(match.Groups[1].Value, out Discipline discipline))
                 {
                     return discipline;
                 }

@@ -77,11 +77,29 @@ namespace ClashManager.Helpers
         }
 
         // Numbers, dates and "(1)" go too: templates that differ only by them share a folder, and the newer export replaces it.
+        private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+
+
         private static bool IsNoiseWord(string word)
         {
             return word.Equals("ClashDetectiveSettings", StringComparison.OrdinalIgnoreCase)
                 || word.Equals("Navisworks", StringComparison.OrdinalIgnoreCase)
-                || !word.Any(char.IsLetter);
+                || !ContainsLetter(word);
+        }
+
+
+        // Avoid LINQ CharEnumerator boxing when scanning template folder tokens.
+        private static bool ContainsLetter(string text)
+        {
+            foreach (char ch in text)
+            {
+                if (char.IsLetter(ch))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         internal static string GetDocumentFilePath(Document doc)
@@ -149,7 +167,7 @@ namespace ClashManager.Helpers
                 // An existing directory names no document file; as before, only drive paths are checked.
                 if (string.IsNullOrEmpty(directory)
                     || string.IsNullOrWhiteSpace(fileName)
-                    || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                    || fileName.IndexOfAny(InvalidFileNameChars) >= 0
                     || fullPath.IndexOf('*') >= 0
                     || fullPath.IndexOf('?') >= 0
                     || (isDrivePath && Directory.Exists(fullPath)))

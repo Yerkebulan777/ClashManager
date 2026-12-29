@@ -24,6 +24,15 @@ namespace ClashManager.Helpers
         private static readonly Regex ItemPathPattern = new Regex(
             @"(?<p>>(?>\s*))(?>(?<n>(?:[^<>&]|&(?!gt;))*)(?:&gt;|</node>(?:\s*<node>)?))+",
             RegexOptions.Compiled);
+        private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+        private static readonly (Encoding Encoding, byte[] Preamble)[] BomEncodings =
+        {
+            CreateBomEntry(new UTF8Encoding(true)),
+            CreateBomEntry(new UnicodeEncoding(false, true)),
+            CreateBomEntry(new UnicodeEncoding(true, true))
+        };
+        private static readonly UTF8Encoding StrictUtf8NoBom = new UTF8Encoding(false, true);
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "CON", "PRN", "AUX", "NUL",
@@ -117,8 +126,13 @@ namespace ClashManager.Helpers
                     if (sourcePaths?.Count > 0)
                     {
                         if (links.Count > 0)
-                            text = QuotedValuePattern.Replace(text, match => ReplaceLink(match) ?? match.Value);
-                        WriteReplacements(writer, text, ItemPathPattern, ReplaceItemPath);
+                        {
+                            WriteReplacements(writer, text, QuotedValuePattern, ReplaceLink, ItemPathPattern, ReplaceItemPath);
+                        }
+                        else
+                        {
+                            WriteReplacements(writer, text, ItemPathPattern, ReplaceItemPath);
+                        }
                     }
                     else if (links.Count > 0)
                     {
@@ -161,6 +175,73 @@ namespace ClashManager.Helpers
             }
             WriteUntil(text.Length);
         }
+
+        // Stream replacements from two regex cursors in ascending order to avoid materializing a full copy of text.
+        private static void WriteReplacements(
+            StreamWriter writer,
+            string text,
+            Regex firstPattern,
+            MatchEvaluator firstReplace,
+            Regex secondPattern,
+            MatchEvaluator secondReplace)
+        {
+            var buffer = new char[8192];
+            int offset = 0;
+            void WriteUntil(int end)
+            {
+                while (offset < end)
+                {
+                    int count = Math.Min(buffer.Length, end - offset);
+                    text.CopyTo(offset, buffer, 0, count);
+                    writer.Write(buffer, 0, count);
+                    offset += count;
+                }
+            }
+
+            Match first = firstPattern.Match(text);
+            Match second = secondPattern.Match(text);
+            while (first.Success || second.Success)
+            {
+                while (first.Success && first.Index < offset)
+                {
+                    first = first.NextMatch();
+                }
+
+                while (second.Success && second.Index < offset)
+                {
+                    second = second.NextMatch();
+                }
+
+                if (!first.Success && !second.Success)
+                {
+                    break;
+                }
+
+                bool useFirst = first.Success && (!second.Success || first.Index <= second.Index);
+                Match current = useFirst ? first : second;
+                string replacement = useFirst ? firstReplace(current) : secondReplace(current);
+                if (useFirst)
+                {
+                    first = first.NextMatch();
+                }
+                else
+                {
+                    second = second.NextMatch();
+                }
+
+                if (replacement == null)
+                {
+                    continue;
+                }
+
+                WriteUntil(current.Index);
+                writer.Write(replacement);
+                offset = current.Index + current.Length;
+            }
+
+            WriteUntil(text.Length);
+        }
+
 
         public static void CleanupStaleAssets(string assetsDirectory, ISet<string> keepFiles)
         {
@@ -226,23 +307,47 @@ namespace ClashManager.Helpers
             }
         }
 
+        private static (Encoding Encoding, byte[] Preamble) CreateBomEntry(Encoding encoding)
+        {
+            return (encoding, encoding.GetPreamble());
+        }
+
+
+        private static bool StartsWithBytes(byte[] bytes, byte[] prefix)
+        {
+            if (bytes.Length < prefix.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < prefix.Length; i++)
+            {
+                if (bytes[i] != prefix[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+
         private static Encoding DetectEncoding(byte[] bytes, out int preambleLength)
         {
-            foreach (Encoding withBom in new Encoding[] { new UTF8Encoding(true), new UnicodeEncoding(false, true), new UnicodeEncoding(true, true) })
+            foreach (var entry in BomEncodings)
             {
-                byte[] preamble = withBom.GetPreamble();
-                if (bytes.Length >= preamble.Length && bytes.Take(preamble.Length).SequenceEqual(preamble))
+                if (StartsWithBytes(bytes, entry.Preamble))
                 {
-                    preambleLength = preamble.Length;
-                    return withBom;
+                    preambleLength = entry.Preamble.Length;
+                    return entry.Encoding;
                 }
             }
 
             preambleLength = 0;
             try
             {
-                _ = new UTF8Encoding(false, true).GetCharCount(bytes);
-                return new UTF8Encoding(false);
+                _ = StrictUtf8NoBom.GetCharCount(bytes);
+                return Utf8NoBom;
             }
             catch (DecoderFallbackException)
             {
@@ -250,9 +355,36 @@ namespace ClashManager.Helpers
             }
         }
 
+        // Escape each slash-delimited segment without allocating Split/LINQ intermediates per asset.
         public static string EscapeRelativeReportLink(string path)
         {
-            return string.Join("/", path.Split('/').Select(segment => Uri.EscapeDataString(segment).Replace("'", "%27")));
+            if (string.IsNullOrEmpty(path))
+            {
+                return string.Empty;
+            }
+
+            StringBuilder sb = new StringBuilder(path.Length + 16);
+            int start = 0;
+            while (true)
+            {
+                int slash = path.IndexOf('/', start);
+                string segment = slash >= 0 ? path.Substring(start, slash - start) : path.Substring(start);
+                if (segment.Length > 0)
+                {
+                    string escaped = Uri.EscapeDataString(segment);
+                    sb.Append(escaped.IndexOf('\'') >= 0 ? escaped.Replace("'", "%27") : escaped);
+                }
+
+                if (slash < 0)
+                {
+                    break;
+                }
+
+                sb.Append('/');
+                start = slash + 1;
+            }
+
+            return sb.ToString();
         }
 
         // Called with every test of the document, so unchecking one never moves another onto its file name.
@@ -264,14 +396,13 @@ namespace ClashManager.Helpers
 
         public static string SanitizeFileName(string name, ISet<string> usedNames, string fallbackName = "ClashTest")
         {
-            char[] invalidChars = Path.GetInvalidFileNameChars();
             string defaultName = string.IsNullOrWhiteSpace(fallbackName) ? "ClashTest" : fallbackName;
             string candidate = string.IsNullOrWhiteSpace(name) ? defaultName : name;
 
             StringBuilder sb = new StringBuilder(candidate.Length);
             foreach (char ch in candidate)
             {
-                sb.Append(Array.IndexOf(invalidChars, ch) >= 0 ? '_' : ch);
+                sb.Append(Array.IndexOf(InvalidFileNameChars, ch) >= 0 ? '_' : ch);
             }
 
             string sanitized = sb.ToString().Trim().TrimEnd('.', ' ');

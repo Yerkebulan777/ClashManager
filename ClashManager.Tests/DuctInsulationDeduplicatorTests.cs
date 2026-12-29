@@ -92,6 +92,21 @@ namespace ClashManager.Tests
             Assert.Equal(expected, DuctInsulationDeduplicator.ClassifyCategory(category));
         }
 
+
+        [Fact]
+        public void ClassifyCategory_FixedArityOverload_ReturnsFirstMatchingRole()
+        {
+            Assert.Equal(
+                DuctLayerRole.DuctInsulation,
+                DuctInsulationDeduplicator.ClassifyCategory(null, "Стены", "OST_DuctInsulations", "Ducts", "Ignored"));
+            Assert.Equal(
+                DuctLayerRole.DuctHost,
+                DuctInsulationDeduplicator.ClassifyCategory("", "Unknown", null, "  ", "Ducts"));
+            Assert.Equal(
+                DuctLayerRole.None,
+                DuctInsulationDeduplicator.ClassifyCategory(null, "", "Стены", "Трубы", "Air Terminals"));
+        }
+
         [Fact]
         public void FindDuplicateIndices_RemovesInnerDuctOnSideAOrSideB_KeepsOuterInsulation()
         {

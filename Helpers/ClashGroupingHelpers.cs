@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
 
 namespace ClashManager.Helpers
@@ -136,28 +137,47 @@ namespace ClashManager.Helpers
             long keysMs = step.ElapsedMilliseconds;
             bool canceled = keys.Canceled || progress.IsCanceled;
             string storeys = reader.DescribeStoreyDecisions();
-            string log = $"Grouping plan '{test.DisplayName}': {results.Count} result(s), "
-                + $"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside"
-                + (removedDuplicates > 0 ? $", {removedDuplicates} inner duct duplicate(s) removed" : string.Empty)
-                + $" | duplicates {duplicatesMs} ms, keys {keysMs} ms";
+            StringBuilder log = new StringBuilder(256);
+            log.Append($"Grouping plan '{test.DisplayName}': {results.Count} result(s), ")
+                .Append($"{plan.Groups.Count} group(s), {plan.LooseItems.Count} outside");
+            if (removedDuplicates > 0)
+            {
+                log.Append($", {removedDuplicates} inner duct duplicate(s) removed");
+            }
+
+            log.Append($" | duplicates {duplicatesMs} ms, keys {keysMs} ms");
             if (plan.Groups.Count > 0)
             {
-                log += " | group examples: " + string.Join(", ", plan.Groups.Take(3)
-                    .Select(group => $"{group.Label}={group.Items.Count}"));
+                log.Append(" | group examples: ");
+                int exampleCount = Math.Min(3, plan.Groups.Count);
+                for (int i = 0; i < exampleCount; i++)
+                {
+                    if (i > 0)
+                    {
+                        log.Append(", ");
+                    }
+
+                    log.Append($"{plan.Groups[i].Label}={plan.Groups[i].Items.Count}");
+                }
             }
 
             if (storeys.Length > 0)
             {
-                log += $" | level lookups: {storeys}";
+                log.Append($" | level lookups: {storeys}");
             }
 
             if (keys.ReadFailures > 0)
             {
-                log += $" | {keys.ReadFailures} key read failure(s), first: {keys.FirstReadError}";
+                log.Append($" | {keys.ReadFailures} key read failure(s), first: {keys.FirstReadError}");
             }
 
-            LogManager.Info(nameof(ClashGroupingHelpers), (log + (canceled ? " [CANCELED]" : string.Empty))
-                .Replace('\r', ' ').Replace('\n', ' '));
+            if (canceled)
+            {
+                log.Append(" [CANCELED]");
+            }
+
+            log.Replace('\r', ' ').Replace('\n', ' ');
+            LogManager.Info(nameof(ClashGroupingHelpers), log.ToString());
             if (canceled)
             {
                 return false;

@@ -69,6 +69,7 @@ namespace ClashManager.Helpers
         private bool gridRead;
         private GridSystem gridSystem;
         private List<GridLevel> levels = new List<GridLevel>();
+        private readonly Dictionary<string, int> levelIndexByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private double[] levelElevations = new double[0];
         private Point3D origin;
         private UnitVector3D up;
@@ -95,6 +96,7 @@ namespace ClashManager.Helpers
             storeyDecisions.Clear();
             gridRead = false;
             levels.Clear();
+            levelIndexByName.Clear();
             frameState = FrameState.NotChecked;
         }
 
@@ -165,8 +167,8 @@ namespace ClashManager.Helpers
             if (!elementStoreys.TryGetValue(item, out var level))
             {
                 (string name, string source) = ReadElementStorey(item);
-                int gridLevel = name != null && ReadGrid()
-                    ? levels.FindIndex(candidate => string.Equals(candidate.DisplayName?.Trim(), name, StringComparison.OrdinalIgnoreCase))
+                int gridLevel = name != null && ReadGrid() && levelIndexByName.TryGetValue(name, out int foundLevel)
+                    ? foundLevel
                     : -1;
                 ClashGroupingKey key = gridLevel >= 0
                     ? ClashGroupingRules.StoreyKey(gridLevel, levels[gridLevel].DisplayName)
@@ -375,6 +377,15 @@ namespace ClashManager.Helpers
                     }
 
                     levels.Sort((left, right) => left.Elevation.CompareTo(right.Elevation));
+                    for (int i = 0; i < levels.Count; i++)
+                    {
+                        string trimmedName = levels[i].DisplayName?.Trim();
+                        if (trimmedName != null && !levelIndexByName.ContainsKey(trimmedName))
+                        {
+                            levelIndexByName.Add(trimmedName, i);
+                        }
+                    }
+
                     levelElevations = levels.Select(level => level.Elevation).ToArray();
                     origin = gridSystem.Origin;
                     up = gridSystem.UpDirection;
