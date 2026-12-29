@@ -509,30 +509,6 @@ namespace ClashManager.Tests
             }
         }
 
-        [Theory]
-        [InlineData(true, false, "А")]
-        [InlineData(false, true, "Б")]
-        [InlineData(true, true, "А и Б")]
-        public void BackgroundEmptySelectionWarning_ListsAllTestsWithEmptySides(bool emptyA, bool emptyB, string sides)
-        {
-            var tests = Enumerable.Range(1, 6).Select(i =>
-                new ClashReportTest($"Проверка {i}", 50.0, null, 0)
-                {
-                    IsSelectionAEmpty = emptyA,
-                    IsSelectionBEmpty = emptyB
-                }).ToList();
-
-            string warning = ClashStatusFormatter.BackgroundEmptySelectionWarning("Средняя критичность", tests);
-
-            string[] lines = warning.Split('\n');
-            Assert.Equal(7, lines.Length);
-            Assert.Equal("Средняя критичность · пустые наборы (6)", lines[0]);
-            for (int i = 1; i <= 6; i++)
-            {
-                Assert.Equal($"Проверка {i} — {sides}", lines[i]);
-            }
-        }
-
         [Fact]
         public void EmptySelectionWarning_NamesTheTests()
         {
@@ -540,8 +516,10 @@ namespace ClashManager.Tests
 
             string warning = ClashStatusFormatter.EmptySelectionWarning(new[] { "АР/Трубы", "КЖ/Трубы" });
 
+            Assert.Contains("В 2 проверках нет элементов (ничего не проверено):", warning);
             Assert.Contains("АР/Трубы", warning);
             Assert.Contains("КЖ/Трубы", warning);
+            Assert.Contains("Ноль коллизий в таких проверках не означает отсутствие пересечений", warning);
         }
 
         [Fact]

@@ -1,4 +1,3 @@
-using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -131,27 +130,21 @@ namespace ClashManager.Helpers
         }
 
 
-        // Show the empty sides once per test under a shared heading to fit the Telegram warning.
-        internal static string BackgroundEmptySelectionWarning(string title, IReadOnlyList<ClashReportTest> emptyTests)
-        {
-            var lines = new List<string> { $"{title} · пустые наборы ({emptyTests.Count})" };
-            foreach (ClashReportTest test in emptyTests)
-            {
-                string sides = test.IsSelectionAEmpty && test.IsSelectionBEmpty
-                    ? "А и Б"
-                    : test.IsSelectionAEmpty ? "А" : "Б";
-                lines.Add($"{test.Name} — {sides}");
-            }
-
-            return string.Join("\n", lines);
-        }
-
-
         public static string EmptySelectionWarning(IReadOnlyList<string> testNames)
         {
             return testNames.Count == 0
                 ? null
-                : $"Пустой набор, ничего не проверено ({testNames.Count}):{Environment.NewLine}{FileListPreview(testNames, 10)}";
+                : $"В {EmptyTestsCountPhrase(testNames.Count)} нет элементов (ничего не проверено):{Environment.NewLine}"
+                    + $"{FileListPreview(testNames, 10)}{Environment.NewLine}{Environment.NewLine}"
+                    + "Ноль коллизий в таких проверках не означает отсутствие пересечений — проверьте состав моделей и условия выборки.";
+        }
+
+
+        private static string EmptyTestsCountPhrase(int count)
+        {
+            return (count % 10 == 1 && count % 100 != 11)
+                ? $"{count} проверке"
+                : $"{count} проверках";
         }
 
 

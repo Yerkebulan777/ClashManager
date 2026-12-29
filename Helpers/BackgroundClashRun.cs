@@ -123,7 +123,7 @@ namespace ClashManager.Helpers
             List<ItemFileModel> models = ClashDetectHelpers.GetModelItemCollection(document);
             DocumentClashTests clashData = document.GetClash().TestsData;
             List<string> excelReports = new List<string>();
-            List<string> summary = new List<string> { $"Моделей: {document.Models.Count} из {modelPaths.Count}" };
+            List<string> summary = new List<string>();
             List<string> warnings = new List<string>();
             List<string> savedFiles = new List<string>();
             List<string> exportErrors = new List<string>();
@@ -181,10 +181,6 @@ namespace ClashManager.Helpers
                 LogManager.Info(nameof(BackgroundClashRun),
                     $"Template [{templateIndex}/{templates.Count}] '{name}': report export completed (saved={export.SavedFiles.Count}, excel={templateExcelReports.Count}, dir='{export.TargetDirectory}').");
                 summary.Add($"{title}: проверок {run.ExecutedCount}, коллизий {clashData.RootTests().OfType<ClashTest>().Sum(ClashDetectHelpers.CountClashResults)}");
-                if (export.EmptyTests.Count > 0)
-                {
-                    warnings.Add(ClashStatusFormatter.BackgroundEmptySelectionWarning(title, export.EmptyTests));
-                }
             }
 
             BackgroundResult done = new BackgroundResult
