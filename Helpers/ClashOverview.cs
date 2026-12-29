@@ -55,31 +55,48 @@ namespace ClashManager.Helpers
             int end = 3 + partners.Length;
             if (partners.Length > 0)
             {
-                sheet.Columns(4, end).Width = 10;
+                sheet.Columns(4, end).Width = 11;
             }
-            sheet.Range(1, 1, 1, end).Merge().FirstCell().Value =
+            var titleRange = sheet.Range(1, 1, 1, end);
+            titleRange.Merge().FirstCell().Value =
                 $"Всего коллизий — {total:N0}  ·  Все статусы";
-            Header(sheet, 1, end);
+            titleRange.Style.Font.FontSize = 14;
+            titleRange.Style.Font.Bold = true;
+            titleRange.Style.Font.FontColor = ExcelReportStyle.TitleText;
+            titleRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            titleRange.Style.Border.BottomBorder = XLBorderStyleValues.Medium;
+            titleRange.Style.Border.BottomBorderColor = ExcelReportStyle.HeaderAccentBorder;
             sheet.Row(1).Height = 30;
-            sheet.Cell(1, 1).Style.Font.FontSize = 15;
-            sheet.Range(2, 1, 2, end).Merge().FirstCell().Value =
+
+            var subtitleRange = sheet.Range(2, 1, 2, end);
+            subtitleRange.Merge().FirstCell().Value =
                 "Каждая пара показана один раз. В «Всего» учтены обе стороны.";
+            subtitleRange.Style.Font.FontSize = 9.5;
+            subtitleRange.Style.Font.FontColor = ExcelReportStyle.MutedText;
             sheet.Cell(2, 1).Style.Alignment.WrapText = true;
             sheet.Row(2).Height = 32;
+
             int row = 3;
+            int sectionHeaderRow = row;
             WriteHeader(sheet, row++, "Раздел", partners);
             for (int i = 0; i < columns.Length; i++)
             {
                 var section = columns[i];
-                WriteRow(sheet, row++, DisciplineNames.GetDisplayName(section), section, sections[section], partners, i);
+                WriteRow(sheet, row++, DisciplineNames.GetDisplayName(section), section, sections[section], partners, isEvenRow: i % 2 == 1, firstPartner: i);
             }
 
+            ExcelReportStyle.ApplyTableBorders(sheet, sectionHeaderRow, row - 1, end, summaryDividerCol: 3);
+
+            sheet.Row(row).Height = 12;
             int filterRow = ++row;
             WriteHeader(sheet, row++, "Файл", partners);
+            int fileIndex = 0;
             foreach (var file in files.OrderByDescending(f => f.Value.Total).ThenBy(f => f.Key.Name))
             {
-                WriteRow(sheet, row++, file.Key.Name, file.Key.Section, file.Value, partners);
+                WriteRow(sheet, row++, file.Key.Name, file.Key.Section, file.Value, partners, isEvenRow: fileIndex++ % 2 == 1, firstPartner: 0);
             }
+
+            ExcelReportStyle.ApplyTableBorders(sheet, filterRow, row - 1, end, summaryDividerCol: 3);
 
             sheet.Range(2, 1, row - 1, end).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
             sheet.Range(3, 2, row - 1, end).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
@@ -133,28 +150,55 @@ namespace ClashManager.Helpers
                 sheet.Cell(row, 4 + i).Value = "с " + Code(columns[i]);
             }
 
-            Header(sheet, row, 3 + columns.Length);
+            ExcelReportStyle.StyleHeaderRow(sheet, row, 3 + columns.Length);
         }
 
 
         // Separate totals from the partner counts.
-        private static void WriteRow(IXLWorksheet sheet, int row, string name, Discipline discipline, Counts counts, Discipline[] columns, int firstPartner = 0)
+        private static void WriteRow(
+            IXLWorksheet sheet,
+            int row,
+            string name,
+            Discipline discipline,
+            Counts counts,
+            Discipline[] columns,
+            bool isEvenRow,
+            int firstPartner = 0)
         {
+            int endCol = 3 + columns.Length;
+            sheet.Range(row, 1, row, endCol).Style.Font.FontColor = ExcelReportStyle.TitleText;
+
             sheet.Cell(row, 1).Value = name;
             sheet.Cell(row, 1).Style.Alignment.WrapText = true;
             sheet.Row(row).Height = 20 * Math.Max(1, Math.Ceiling(name.Length * 1.25 / sheet.Column(1).Width));
             sheet.Cell(row, 2).Value = Code(discipline);
-            sheet.Cell(row, 3).Value = counts.Total;
-            sheet.Cell(row, 3).Style.Font.Bold = true;
-            sheet.Range(row, 1, row, 3).Style.Fill.BackgroundColor = XLColor.FromHtml("#E7F1FA");
+            sheet.Cell(row, 2).Style.Font.FontColor = ExcelReportStyle.MutedText;
+            sheet.Range(row, 1, row, 2).Style.Fill.BackgroundColor = isEvenRow ? ExcelReportStyle.RowEvenFill : ExcelReportStyle.RowOddFill;
+
+            var totalCell = sheet.Cell(row, 3);
+            totalCell.Value = counts.Total;
+            totalCell.Style.NumberFormat.Format = "#,##0";
+            totalCell.Style.Font.Bold = true;
+            totalCell.Style.Fill.BackgroundColor = ExcelReportStyle.TotalCellFill;
+
+            if (columns.Length == 0)
+            {
+                return;
+            }
+
+            if (firstPartner > 0)
+            {
+                sheet.Range(row, 4, row, 4 + firstPartner - 1).Style.Fill.BackgroundColor = ExcelReportStyle.MirrorCellFill;
+            }
+
             // Skip the mirrored half only for sections. File rows retain all partners.
             if (firstPartner >= columns.Length)
             {
                 return;
             }
 
-            var partnerCells = sheet.Range(row, 4 + firstPartner, row, 3 + columns.Length);
-            partnerCells.Style.Fill.BackgroundColor = XLColor.FromHtml("#F5F7FA");
+            var partnerCells = sheet.Range(row, 4 + firstPartner, row, endCol);
+            partnerCells.Style.Fill.BackgroundColor = ExcelReportStyle.RowOddFill;
             int largest = counts.ByPartner.Values.Max();
             for (int i = firstPartner; i < columns.Length; i++)
             {
@@ -162,21 +206,19 @@ namespace ClashManager.Helpers
                 {
                     var cell = sheet.Cell(row, 4 + i);
                     cell.Value = count;
-                    cell.Style.Fill.BackgroundColor = XLColor.FromHtml(count == largest ? "#FFD298" : "#FFF0D9");
+                    cell.Style.NumberFormat.Format = "#,##0";
+                    if (count == largest)
+                    {
+                        cell.Style.Fill.BackgroundColor = ExcelReportStyle.PeakCellFill;
+                        cell.Style.Font.FontColor = ExcelReportStyle.PeakCellText;
+                        cell.Style.Font.Bold = true;
+                    }
+                    else
+                    {
+                        cell.Style.Fill.BackgroundColor = ExcelReportStyle.ValueCellFill;
+                    }
                 }
             }
-        }
-
-
-        // Apply a consistent band to the title and table headers.
-        private static void Header(IXLWorksheet sheet, int row, int end)
-        {
-            var style = sheet.Range(row, 1, row, end).Style;
-            style.Fill.BackgroundColor = XLColor.FromHtml("#164565");
-            style.Font.FontColor = XLColor.White;
-            style.Font.Bold = true;
-            style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-            sheet.Row(row).Height = 23;
         }
 
 

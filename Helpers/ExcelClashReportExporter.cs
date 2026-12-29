@@ -70,12 +70,9 @@ namespace ClashManager.Helpers
                 worksheet.Cell(1, idx + 1).Value = SheetHeaders[idx];
             }
 
-            IXLRange headerRange = worksheet.Range(1, 1, 1, SheetHeaders.Length);
-            headerRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-            headerRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
-            headerRange.Style.Font.Bold = true;
+            ExcelReportStyle.StyleHeaderRow(worksheet, 1, SheetHeaders.Length);
+            worksheet.Range(1, 1, 1, SheetHeaders.Length).Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
 
-            worksheet.Column(1).Width = 30;
             worksheet.Column(2).Width = 23;
             worksheet.Column(3).Width = 15;
             worksheet.Column(4).Width = 15;
@@ -85,6 +82,7 @@ namespace ClashManager.Helpers
             worksheet.Column(8).Width = 12;
             worksheet.Column(9).Width = 12;
 
+            int maxNameLength = 0;
             int row = 2;
             foreach (ClashReportTest item in rows)
             {
@@ -93,15 +91,31 @@ namespace ClashManager.Helpers
                     continue;
                 }
 
+                if (!string.IsNullOrEmpty(item.Name) && item.Name.Length > maxNameLength)
+                {
+                    maxNameLength = item.Name.Length;
+                }
+
+                worksheet.Row(row).Height = 20;
+                IXLRange rowRange = worksheet.Range(row, 1, row, SheetHeaders.Length);
+                rowRange.Style.Fill.BackgroundColor = (row % 2 == 0) ? ExcelReportStyle.RowOddFill : ExcelReportStyle.RowEvenFill;
+                rowRange.Style.Font.FontColor = ExcelReportStyle.TitleText;
+
                 worksheet.Cell(row, 1).Value = item.Name;
                 worksheet.Cell(row, 2).Value = double.IsNaN(item.ToleranceMm) || double.IsInfinity(item.ToleranceMm) ? 0d : item.ToleranceMm;
+                IXLCell totalCell = worksheet.Cell(row, 3);
                 if (item.HasEmptySelection)
                 {
-                    worksheet.Cell(row, 3).Value = "Пустой набор";
+                    totalCell.Value = "Пустой набор";
+                    totalCell.Style.Font.FontColor = ExcelReportStyle.MutedText;
+                    totalCell.Style.Font.Italic = true;
                 }
                 else
                 {
-                    worksheet.Cell(row, 3).Value = item.TotalCount;
+                    totalCell.Value = item.TotalCount;
+                    totalCell.Style.NumberFormat.Format = "#,##0";
+                    totalCell.Style.Font.Bold = true;
+                    totalCell.Style.Fill.BackgroundColor = ExcelReportStyle.TotalCellFill;
                 }
 
                 if (item.LastRun is DateTime lastRun)
@@ -119,14 +133,21 @@ namespace ClashManager.Helpers
                 row++;
             }
 
-            if (row > 2)
+            worksheet.Column(1).Width = Math.Min(65, Math.Max(30, maxNameLength + 4));
+
+            int lastRow = row - 1;
+            if (lastRow >= 2)
             {
                 // Display whole millimeters while preserving the exact test tolerance.
-                worksheet.Range(2, 2, row - 1, 2).Style.NumberFormat.Format = "0";
-                IXLRange dataRange = worksheet.Range(2, 2, row - 1, SheetHeaders.Length);
-                dataRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-                worksheet.Range(2, 1, row - 1, SheetHeaders.Length).Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+                worksheet.Range(2, 2, lastRow, 2).Style.NumberFormat.Format = "0";
+                worksheet.Range(2, 5, lastRow, SheetHeaders.Length).Style.NumberFormat.Format = "#,##0";
+                worksheet.Range(2, 2, lastRow, SheetHeaders.Length).Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
+                worksheet.Range(2, 1, lastRow, SheetHeaders.Length).Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+                worksheet.Range(1, 1, lastRow, SheetHeaders.Length).SetAutoFilter();
             }
+
+            ExcelReportStyle.ApplyTableBorders(worksheet, 1, lastRow, SheetHeaders.Length);
+            worksheet.SheetView.FreezeRows(1);
         }
 
         private static IReadOnlyList<FileSection> BuildFileSections(IReadOnlyList<ClashReportTest> tests)

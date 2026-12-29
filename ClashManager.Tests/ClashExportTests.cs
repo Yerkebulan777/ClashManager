@@ -97,6 +97,114 @@ namespace ClashManager.Tests
 
 
         [Fact]
+        public void Export_OverviewAppliesMutedPaletteAndVisibleBorders()
+        {
+            var test = new ClashReportTest("Проверка", 0, null, 5, 4, 0, 0, 0, 1);
+            var a = ("А.nwc", Discipline.Architecture);
+            var b = ("Б.nwc", Discipline.StructuralDesign);
+            test.FilePairs[(a, b)] = 3;
+            test.FilePairs[(a, a)] = 2;
+            string path = Path.Combine(_tempDir, "overview_style.xlsx");
+
+            new ExcelClashReportExporter().Export(new[] { test }, path);
+
+            using (var book = new XLWorkbook(path))
+            {
+                var sheet = book.Worksheet("Сводка");
+
+                // Title row uses a medium bottom accent border across the merged range.
+                for (int col = 1; col <= 5; col++)
+                {
+                    var titleBorder = sheet.Cell(1, col).Style.Border;
+                    Assert.Equal(XLBorderStyleValues.Medium, titleBorder.BottomBorder);
+                    Assert.Equal(ExcelReportStyle.HeaderAccentBorder, titleBorder.BottomBorderColor);
+                }
+
+                // Section table header (row 3) and file table header (row 7).
+                foreach (int headerRow in new[] { 3, 7 })
+                {
+                    var headerCell = sheet.Cell(headerRow, 1);
+                    Assert.Equal(ExcelReportStyle.HeaderFill, headerCell.Style.Fill.BackgroundColor);
+                    Assert.True(headerCell.Style.Font.Bold);
+                    Assert.Equal(XLBorderStyleValues.Medium, headerCell.Style.Border.BottomBorder);
+                    Assert.Equal(ExcelReportStyle.HeaderAccentBorder, headerCell.Style.Border.BottomBorderColor);
+                }
+
+                // Outer table border, inner grid border, and divider after the total column (column 3).
+                Assert.Equal(XLBorderStyleValues.Thin, sheet.Cell("A4").Style.Border.LeftBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, sheet.Cell("A4").Style.Border.LeftBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, sheet.Cell("A4").Style.Border.RightBorder);
+                Assert.Equal(ExcelReportStyle.TableInnerBorder, sheet.Cell("A4").Style.Border.RightBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, sheet.Cell("C4").Style.Border.RightBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, sheet.Cell("C4").Style.Border.RightBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, sheet.Cell("E5").Style.Border.RightBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, sheet.Cell("E5").Style.Border.RightBorderColor);
+                Assert.Equal(XLBorderStyleValues.Thin, sheet.Cell("A5").Style.Border.BottomBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, sheet.Cell("A5").Style.Border.BottomBorderColor);
+
+                // Mirrored lower-triangle cell stays empty with a neutral gray fill and visible borders.
+                var mirrorCell = sheet.Cell("D5");
+                Assert.True(mirrorCell.IsEmpty());
+                Assert.Equal(ExcelReportStyle.MirrorCellFill, mirrorCell.Style.Fill.BackgroundColor);
+                Assert.Equal(XLBorderStyleValues.Thin, mirrorCell.Style.Border.BottomBorder);
+                Assert.Equal(ExcelReportStyle.TableOuterBorder, mirrorCell.Style.Border.BottomBorderColor);
+
+                // Row 4: D4=2 (secondary value), E4=3 (row peak).
+                var secondaryCell = sheet.Cell("D4");
+                Assert.Equal(ExcelReportStyle.ValueCellFill, secondaryCell.Style.Fill.BackgroundColor);
+                Assert.False(secondaryCell.Style.Font.Bold);
+
+                var peakCell = sheet.Cell("E4");
+                Assert.Equal(ExcelReportStyle.PeakCellFill, peakCell.Style.Fill.BackgroundColor);
+                Assert.Equal(ExcelReportStyle.PeakCellText, peakCell.Style.Font.FontColor);
+                Assert.True(peakCell.Style.Font.Bold);
+            }
+        }
+
+
+        [Fact]
+        public void ExcelExporter_AppliesBordersAndMutedStylingToDetailSheets()
+        {
+            var fileSummary = new ClashReportFileSummary("0671_01_01_S1_AR_01_M3", 4, 2, 1, 0, 1, 0);
+            var tests = new[]
+            {
+                new ClashReportTest("AR vs KR", 50.0, new DateTime(2026, 12, 1), 4, 2, 1, 0, 1, 0, new[] { fileSummary }),
+                new ClashReportTest("Empty Check", 25.0, null, 0, 0, 0, 0, 0, 0) { IsSelectionAEmpty = true }
+            };
+            string path = Path.Combine(_tempDir, "detail_style.xlsx");
+
+            new ExcelClashReportExporter().Export(tests, path);
+
+            using (var book = new XLWorkbook(path))
+            {
+                foreach (var sheet in new[] { book.Worksheet("Коллизии"), book.Worksheet("0671_01_01_S1_AR_01_M3") })
+                {
+                    var header = sheet.Cell(1, 1);
+                    Assert.Equal(ExcelReportStyle.HeaderFill, header.Style.Fill.BackgroundColor);
+                    Assert.True(header.Style.Font.Bold);
+                    Assert.Equal(XLBorderStyleValues.Medium, header.Style.Border.BottomBorder);
+                    Assert.Equal(ExcelReportStyle.HeaderAccentBorder, header.Style.Border.BottomBorderColor);
+
+                    var dataCell = sheet.Cell(2, 1);
+                    Assert.Equal(XLBorderStyleValues.Thin, dataCell.Style.Border.LeftBorder);
+                    Assert.Equal(ExcelReportStyle.TableOuterBorder, dataCell.Style.Border.LeftBorderColor);
+                    Assert.Equal(XLBorderStyleValues.Thin, dataCell.Style.Border.RightBorder);
+                    Assert.Equal(ExcelReportStyle.TableInnerBorder, dataCell.Style.Border.RightBorderColor);
+
+                    var totalCell = sheet.Cell(2, 3);
+                    Assert.True(totalCell.Style.Font.Bold);
+                    Assert.Equal(ExcelReportStyle.TotalCellFill, totalCell.Style.Fill.BackgroundColor);
+                }
+
+                var emptyCell = book.Worksheet("Коллизии").Cell(3, 3);
+                Assert.Equal("Пустой набор", emptyCell.GetString());
+                Assert.True(emptyCell.Style.Font.Italic);
+                Assert.Equal(ExcelReportStyle.MutedText, emptyCell.Style.Font.FontColor);
+            }
+        }
+
+
+        [Fact]
         public void IsOlderThanSource_TrueOnlyWhenCopyPredatesSource()
         {
             string source = Path.Combine(_tempDir, "model.rvt");
