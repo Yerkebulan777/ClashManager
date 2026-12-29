@@ -232,7 +232,6 @@ namespace ClashManager.Helpers
                 return new ClashRebuildResult();
             }
 
-            ShowHiddenItems(document);
             Stopwatch stopwatch = Stopwatch.StartNew();
             double millimetersToDocument = UnitConversion.ScaleFactor(Units.Millimeters, document.Units);
 
@@ -389,14 +388,6 @@ namespace ClashManager.Helpers
                 .Where(model => model.IsEnabled && model.ProjectDiscipline != Discipline.Undefined
                     && model.GetModelItem() != null && !model.GetModelItem().IsDisposed)
                 .ToList();
-        }
-
-
-        // Clash Detective skips hidden items (the search tab hides what it finds), so every check starts with all shown.
-        internal static void ShowHiddenItems(Document document)
-        {
-            document.Models.ResetAllHidden();
-            LogManager.Info(nameof(ClashDetectHelpers), "Showed all hidden items before the clash check.");
         }
 
 
@@ -855,6 +846,42 @@ namespace ClashManager.Helpers
         }
 
 
+        // Runs clash checks with temporary visibility (show all except exclusions) and restores the prior view afterward.
+        internal static TResult RunWithTemporaryVisibility<TResult>(
+            int hiddenBeforeCount,
+            int exclusionCount,
+            Action resetAllHidden,
+            Action hideExclusions,
+            Action restoreVisibility,
+            Func<TResult> run)
+        {
+            bool visibilityChanged = false;
+            try
+            {
+                if (hiddenBeforeCount > 0)
+                {
+                    visibilityChanged = true;
+                    resetAllHidden();
+                }
+
+                if (exclusionCount > 0)
+                {
+                    visibilityChanged = true;
+                    hideExclusions();
+                }
+
+                return run();
+            }
+            finally
+            {
+                if (visibilityChanged)
+                {
+                    restoreVisibility();
+                }
+            }
+        }
+
+
         private static IReadOnlyList<Guid> RunScheduledTests(
             Document document,
             DocumentClashTests clashData,
@@ -874,39 +901,55 @@ namespace ClashManager.Helpers
                 return Array.Empty<Guid>();
             }
 
-            // Both entry points reset visibility before scheduling. Keep matches in the native collection.
+            // Snapshot current visibility and exclusions in native collections so the document returns to its exact prior state.
             var timer = Stopwatch.StartNew();
-            string stage = "find exclusions";
+            string stage = "find hidden";
             LogManager.Info(nameof(ClashDetectHelpers), $"Starting clash checks: tests={testsToRun.Count}, models={document.Models.Count}.");
             try
             {
-                using (var exclusions = NavisSearchHelper.FindExclusions(document))
+                using (var hiddenBefore = NavisSearchHelper.FindHiddenCollection(document))
                 {
-                    int count = exclusions?.Count ?? 0;
-                    try
+                    stage = "find exclusions";
+                    using (var exclusions = NavisSearchHelper.FindExclusions(document))
                     {
-                        if (count > 0)
-                        {
-                            stage = "hide exclusions";
-                            document.Models.SetHidden(exclusions, true);
-                            LogManager.Info(nameof(ClashDetectHelpers), $"Hidden for clash checks: items={count}.");
-                        }
-                        stage = "run tests";
-                        var executed = ExecuteTests(document, clashData, testsToRun, progress, out wasCanceled);
-                        LogManager.Info(nameof(ClashDetectHelpers),
-                            $"Checks executed={executed.Count}/{testsToRun.Count}, canceled={wasCanceled}, elapsedMs={timer.ElapsedMilliseconds}.");
+                        int count = exclusions?.Count ?? 0;
+                        bool canceled = false;
+                        IReadOnlyList<Guid> executed = RunWithTemporaryVisibility(
+                            hiddenBefore.Count,
+                            count,
+                            () =>
+                            {
+                                stage = "show hidden items";
+                                document.Models.ResetAllHidden();
+                                LogManager.Info(nameof(ClashDetectHelpers),
+                                    $"Temporarily showed hidden items for clash checks: items={hiddenBefore.Count}.");
+                            },
+                            () =>
+                            {
+                                stage = "hide exclusions";
+                                document.Models.SetHidden(exclusions, true);
+                                LogManager.Info(nameof(ClashDetectHelpers), $"Hidden for clash checks: items={count}.");
+                            },
+                            () =>
+                            {
+                                if (!document.IsDisposed)
+                                {
+                                    string previousStage = stage;
+                                    stage = "restore visibility";
+                                    NavisSearchHelper.RestoreVisibility(document, hiddenBefore);
+                                    stage = previousStage;
+                                }
+                            },
+                            () =>
+                            {
+                                stage = "run tests";
+                                var runExecuted = ExecuteTests(document, clashData, testsToRun, progress, out canceled);
+                                LogManager.Info(nameof(ClashDetectHelpers),
+                                    $"Checks executed={runExecuted.Count}/{testsToRun.Count}, canceled={canceled}, elapsedMs={timer.ElapsedMilliseconds}.");
+                                return runExecuted;
+                            });
+                        wasCanceled = canceled;
                         return executed;
-                    }
-                    finally
-                    {
-                        if (count > 0)
-                        {
-                            string previousStage = stage;
-                            stage = "restore visibility";
-                            document.Models.SetHidden(exclusions, false);
-                            stage = previousStage;
-                            LogManager.Info(nameof(ClashDetectHelpers), $"Visibility restored: items={count}.");
-                        }
                     }
                 }
             }

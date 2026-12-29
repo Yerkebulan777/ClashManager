@@ -793,7 +793,7 @@ namespace ClashManager.View
                 return false;
             }
 
-            // The check shows everything, but it may also stop before that: leave no isolated view behind either way.
+            // Leave no isolated view behind: the check preserves current visibility and saves the NWF.
             RestoreIsolation();
             string path = SelectedXmlTemplate;
             ClashRebuildResult update = path.Length > 0

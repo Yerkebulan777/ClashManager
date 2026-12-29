@@ -135,7 +135,7 @@ namespace ClashManager.Helpers
         }
 
 
-        internal static void RestoreVisibility(Document document, List<ModelItem> hidden)
+        internal static void RestoreVisibility(Document document, ICollection<ModelItem> hidden)
         {
             var timer = Stopwatch.StartNew();
             document.Models.ResetAllHidden();
@@ -149,7 +149,8 @@ namespace ClashManager.Helpers
 
 
         // Every item with its own hidden flag. A native search: walking the tree from here froze Navisworks.
-        private static List<ModelItem> FindHidden(Document document)
+        // The caller disposes the returned collection.
+        internal static ModelItemCollection FindHiddenCollection(Document document)
         {
             var timer = Stopwatch.StartNew();
             using (var search = new Search())
@@ -159,12 +160,18 @@ namespace ClashManager.Helpers
                 search.SearchConditions.Add(SearchCondition
                     .HasPropertyByName(PropertyCategoryNames.Item, DataPropertyNames.ItemHidden)
                     .EqualValue(VariantData.FromBoolean(true)));
-                using (ModelItemCollection hidden = search.FindAll(document, false))
-                {
-                    List<ModelItem> items = hidden.ToList();
-                    LogManager.Info(nameof(NavisSearchHelper), $"Find hidden: items={items.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
-                    return items;
-                }
+                ModelItemCollection hidden = search.FindAll(document, false);
+                LogManager.Info(nameof(NavisSearchHelper), $"Find hidden: items={hidden.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+                return hidden;
+            }
+        }
+
+
+        private static List<ModelItem> FindHidden(Document document)
+        {
+            using (ModelItemCollection hidden = FindHiddenCollection(document))
+            {
+                return hidden.ToList();
             }
         }
 
