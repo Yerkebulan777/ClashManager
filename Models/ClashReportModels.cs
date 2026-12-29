@@ -84,6 +84,17 @@ namespace ClashManager.Models
             Item1FileSummaries = item1FileSummaries ?? Array.Empty<ClashReportFileSummary>();
         }
 
+        private Dictionary<((string, Discipline), (string, Discipline)), int> filePairs;
+
+
+        // Per-file worksheet rows never need a dictionary of participants.
+        internal Dictionary<((string FileName, Discipline Discipline) First, (string FileName, Discipline Discipline) Second), int> FilePairs
+        {
+            get => filePairs ?? (filePairs = new Dictionary<((string, Discipline), (string, Discipline)), int>());
+            set => filePairs = value;
+        }
+
+
         internal Guid TestId { get; set; }
         // Keep both sides for the warning even when the first one is already empty.
         internal bool IsSelectionAEmpty { get; set; }

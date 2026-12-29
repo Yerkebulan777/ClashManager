@@ -26,7 +26,7 @@ namespace ClashManager.Helpers
             DocumentClashTests clashData = doc.GetClash()?.TestsData;
             if (clashData != null)
             {
-                var itemFileCache = new ReportFileCache();
+                using (var itemFileCache = new ReportFileCache())
                 foreach (ClashTest test in clashData.RootTests().OfType<ClashTest>())
                 {
                     if (!test.IsDisposed)
@@ -60,6 +60,7 @@ namespace ClashManager.Helpers
             double toMm,
             ReportFileCache itemFileCache)
         {
+            var pairs = new Dictionary<((string, Discipline), (string, Discipline)), int>();
             int[] totalCounts = new int[StatusCount];
             var countsByFile = new Dictionary<string, (int[] Counts, Discipline Discipline)>(StringComparer.OrdinalIgnoreCase);
 
@@ -78,19 +79,18 @@ namespace ClashManager.Helpers
                         {
                             if (subResult != null && !subResult.IsDisposed)
                             {
-                                RecordClashResult(subResult, totalCounts, countsByFile, itemFileCache);
+                                RecordClashResult(subResult, totalCounts, countsByFile, itemFileCache, pairs);
                             }
                         }
                     }
                     else if (child is ClashResult result)
                     {
-                        RecordClashResult(result, totalCounts, countsByFile, itemFileCache);
+                        RecordClashResult(result, totalCounts, countsByFile, itemFileCache, pairs);
                     }
                 }
             }
 
             List<ClashReportFileSummary> fileSummaries = countsByFile
-                .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(entry => new ClashReportFileSummary(
                     entry.Key,
                     entry.Value.Counts.Sum(),
@@ -114,6 +114,7 @@ namespace ClashManager.Helpers
                 totalCounts[(int)ClashItemStatus.Resolved],
                 fileSummaries)
             {
+                FilePairs = pairs,
                 TestId = test.Guid
             };
         }
@@ -122,12 +123,18 @@ namespace ClashManager.Helpers
             ClashResult result,
             int[] totalCounts,
             Dictionary<string, (int[] Counts, Discipline Discipline)> countsByFile,
-            ReportFileCache itemFileCache)
+            ReportFileCache itemFileCache,
+            Dictionary<((string, Discipline), (string, Discipline)), int> pairs)
         {
             int statusIndex = (int)MapStatus(result.Status);
             totalCounts[statusIndex]++;
 
-            (string fileName, Discipline discipline) = ResolveItem1File(result, itemFileCache);
+            var first = ResolveFile(result, itemFileCache, true);
+            var second = ResolveFile(result, itemFileCache, false);
+            pairs.TryGetValue((first, second), out int count);
+            pairs[(first, second)] = count + 1;
+
+            var (fileName, discipline) = first;
             if (!countsByFile.TryGetValue(fileName, out var bucket))
             {
                 bucket = (new int[StatusCount], discipline);
@@ -141,48 +148,84 @@ namespace ClashManager.Helpers
             bucket.Counts[statusIndex]++;
         }
 
-        private static (string FileName, Discipline Discipline) ResolveItem1File(
+        // Use the composite when the leaf has no model on either side.
+        private static (string FileName, Discipline Discipline) ResolveFile(
             ClashResult result,
-            ReportFileCache itemFileCache)
+            ReportFileCache itemFileCache, bool first)
         {
-            ModelItem item1 = result.Item1;
-            var resolved = ClashGroupingKeyReader.IsDisposed(item1) ? default : itemFileCache.Resolve(item1);
-            if (!string.IsNullOrEmpty(resolved.FileName))
+            var file = itemFileCache.Resolve(first ? result.Item1 : result.Item2);
+            if (string.IsNullOrEmpty(file.FileName))
             {
-                return resolved;
+                file = itemFileCache.Resolve(first ? result.CompositeItem1 : result.CompositeItem2);
             }
 
-            ModelItem composite1 = result.CompositeItem1;
-            if (!ClashGroupingKeyReader.IsDisposed(composite1) && !Equals(composite1, item1))
-            {
-                resolved = itemFileCache.Resolve(composite1);
-                if (!string.IsNullOrEmpty(resolved.FileName))
-                {
-                    return resolved;
-                }
-            }
-
-            return (UnknownFileName, Discipline.Undefined);
+            return string.IsNullOrEmpty(file.FileName) ? (UnknownFileName, Discipline.Undefined) : file;
         }
 
-        // Keep native items and source paths only for the lifetime of one report.
-        private sealed class ReportFileCache
+
+        // Keep one wrapper per distinct item until the last test has used it.
+        private sealed class ReportFileCache : IDisposable
         {
-            private readonly Dictionary<ModelItem, (string FileName, Discipline Discipline)> byItem =
-                new Dictionary<ModelItem, (string, Discipline)>();
+            // Limit native handles even when every result has two unique participants.
+            private const int MaxCachedItems = 8192;
+            private readonly Dictionary<ModelItem, (ModelItem Key, (string, Discipline) File)> byItem =
+                new Dictionary<ModelItem, (ModelItem, (string, Discipline))>();
             private readonly SourceFileCache sources = new SourceFileCache();
 
-            public (string FileName, Discipline Discipline) Resolve(ModelItem item)
+
+            // The cache owns retained keys, including those from the second side.
+            public void Dispose() => ReleaseItems();
+
+
+            // Only managed file information survives a cache reset.
+            private void ReleaseItems()
             {
-                if (!byItem.TryGetValue(item, out var file))
+                foreach (ModelItem key in byItem.Keys)
                 {
-                    file = sources.ResolveSource(ClashGroupingKeyReader.FindSourceFile(item, preferFileName: true));
-                    byItem[item] = file;
+                    key.Dispose();
                 }
 
-                return file;
+                byItem.Clear();
+            }
+
+
+            // Release duplicate wrappers immediately without invalidating the stored key.
+            public (string FileName, Discipline Discipline) Resolve(ModelItem item)
+            {
+                if (ClashGroupingKeyReader.IsDisposed(item))
+                {
+                    return default;
+                }
+
+                if (byItem.TryGetValue(item, out var cached))
+                {
+                    if (!ReferenceEquals(item, cached.Key))
+                    {
+                        item.Dispose();
+                    }
+
+                    return cached.File;
+                }
+
+                try
+                {
+                    if (byItem.Count >= MaxCachedItems)
+                    {
+                        ReleaseItems();
+                    }
+
+                    var file = sources.ResolveSource(ClashGroupingKeyReader.FindSourceFile(item, preferFileName: true));
+                    byItem.Add(item, (item, file));
+                    return file;
+                }
+                catch
+                {
+                    item.Dispose();
+                    throw;
+                }
             }
         }
+
 
         internal sealed class SourceFileCache
         {

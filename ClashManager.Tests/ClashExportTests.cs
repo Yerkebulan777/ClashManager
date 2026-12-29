@@ -34,6 +34,68 @@ namespace ClashManager.Tests
             }
         }
 
+        // A single partner column would duplicate the totals for all files.
+        [Fact]
+        public void Export_OneDisciplineOmitsRedundantPartnerColumn()
+        {
+            var test = new ClashReportTest("Test", 0, null, 1, 1, 0, 0, 0, 0);
+            test.FilePairs[(("a.nwc", Discipline.Architecture), ("b.nwc", Discipline.Architecture))] = 1;
+            string path = Path.Combine(_tempDir, "single.xlsx");
+            new ExcelClashReportExporter().Export(new[] { test }, path);
+
+            using (var book = new XLWorkbook(path))
+            {
+                var sheet = book.Worksheet(1);
+                Assert.Equal(3, sheet.LastColumnUsed().ColumnNumber());
+                Assert.Equal(1, sheet.Cell("C4").GetValue<int>());
+                Assert.Equal(1, sheet.Cell("C7").GetValue<int>());
+                Assert.Equal(1, sheet.Cell("C8").GetValue<int>());
+            }
+        }
+
+
+        // Round-trip both sides through the actual workbook, including same-file clashes.
+        [Fact]
+        public void Export_OverviewCountsEachParticipantOnce()
+        {
+            var test = new ClashReportTest("Проверка", 0, null, 5, 4, 0, 0, 0, 1);
+            var a = ("А.nwc", Discipline.Architecture);
+            var b = ("Б.nwc", Discipline.StructuralDesign);
+            var c = ("В.nwc", Discipline.Architecture);
+            test.FilePairs[(a, b)] = 2;
+            test.FilePairs[(b, (a.Item1.ToLowerInvariant(), a.Item2))] = 1;
+            test.FilePairs[(a, c)] = 1;
+            test.FilePairs[(a, a)] = 1;
+            string path = Path.Combine(_tempDir, "report.xlsx");
+
+            new ExcelClashReportExporter().Export(new[] { test }, path);
+
+            Assert.Single(Directory.GetFiles(_tempDir));
+            using (var book = new XLWorkbook(path))
+            {
+                var sheet = book.Worksheet(1);
+                Assert.Equal("Сводка", sheet.Name);
+                Assert.Contains("5", sheet.Cell("A1").GetString());
+                Assert.Equal(5, sheet.Cell("C4").GetValue<int>());
+                Assert.Equal(2, sheet.Cell("D4").GetValue<int>());
+                Assert.Equal(3, sheet.Cell("E4").GetValue<int>());
+                Assert.Equal(XLAlignmentVerticalValues.Center, sheet.Cell("A8").Style.Alignment.Vertical);
+                Assert.Equal(XLAlignmentHorizontalValues.Center, sheet.Cell("B8").Style.Alignment.Horizontal);
+                Assert.Equal(XLAlignmentHorizontalValues.Center, sheet.Cell("E4").Style.Alignment.Horizontal);
+                Assert.Equal(XLAlignmentVerticalValues.Center, sheet.Cell("E4").Style.Alignment.Vertical);
+                Assert.True(sheet.Cell("D5").IsEmpty());
+                Assert.Equal(3, sheet.Cell("C5").GetValue<int>());
+                Assert.Equal(3, sheet.Cell("D9").GetValue<int>());
+                Assert.Equal("А.nwc", sheet.Cell("A8").GetString());
+                Assert.Equal(5, sheet.Cell("C8").GetValue<int>());
+                Assert.Equal(3, sheet.Cell("C9").GetValue<int>());
+                Assert.Equal("В.nwc", sheet.Cell("A10").GetString());
+                Assert.Equal(1, sheet.Cell("C10").GetValue<int>());
+                Assert.Equal(5, book.Worksheet("Коллизии").Cell("C2").GetValue<int>());
+            }
+        }
+
+
         [Fact]
         public void IsOlderThanSource_TrueOnlyWhenCopyPredatesSource()
         {
@@ -76,6 +138,30 @@ namespace ClashManager.Tests
                 Assert.Equal(0, summary.Cell(2, 9).GetValue<int>());
             }
         }
+
+        // Check both the test list and the individual model sheet after saving.
+        [Theory]
+        [InlineData(5.2, "5")]
+        [InlineData(5.8, "6")]
+        public void ExcelExporter_FractionalToleranceDisplaysWholeMillimeters(double tolerance, string expected)
+        {
+            var file = new ClashReportFileSummary("A.nwc", 1, 1, 0, 0, 0, 0);
+            var test = new ClashReportTest("A", tolerance, null, 1, 1, 0, 0, 0, 0, new[] { file });
+            string path = Path.Combine(_tempDir, "tolerance.xlsx");
+            new ExcelClashReportExporter().Export(new[] { test }, path);
+
+            using (var book = new XLWorkbook(path))
+            {
+                Assert.Equal(2, book.Worksheets.Count);
+                foreach (var sheet in book.Worksheets)
+                {
+                    Assert.Equal(XLAlignmentVerticalValues.Center, sheet.Cell("A2").Style.Alignment.Vertical);
+                    Assert.Equal(expected, sheet.Cell("B2").GetFormattedString());
+                    Assert.Equal(tolerance, sheet.Cell("B2").GetDouble());
+                }
+            }
+        }
+
 
         [Fact]
         public void ExcelExporter_NonFiniteTolerance_IsWrittenAsZero()

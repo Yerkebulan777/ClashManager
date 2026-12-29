@@ -204,7 +204,7 @@
                                           SelectionChanged="ExportFormat_SelectionChanged">
                                     <ComboBoxItem Content="HTML" Tag="{x:Static models:ClashExportFormat.Html}" />
                                     <ComboBoxItem Content="XML" Tag="{x:Static models:ClashExportFormat.Xml}" />
-                                    <ComboBoxItem Content="Exel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
+                                    <ComboBoxItem Content="Excel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
                                 </ComboBox>
                                 <Button Content="Экспорт отчёта"
                                         ToolTip="Удалить текущие проверки, создать и запустить их заново, затем сохранить отчёты рядом с файлом Navisworks."

@@ -44,6 +44,11 @@ namespace ClashManager.Helpers
                     SummarySheetName
                 };
 
+                if (ClashOverview.TryWrite(workbook, tests))
+                {
+                    usedSheetNames.Add(ClashOverview.SheetName);
+                }
+
                 BuildClashTableSheet(workbook, SummarySheetName, tests);
 
                 foreach (FileSection section in BuildFileSections(tests))
@@ -116,9 +121,11 @@ namespace ClashManager.Helpers
 
             if (row > 2)
             {
+                // Display whole millimeters while preserving the exact test tolerance.
+                worksheet.Range(2, 2, row - 1, 2).Style.NumberFormat.Format = "0";
                 IXLRange dataRange = worksheet.Range(2, 2, row - 1, SheetHeaders.Length);
                 dataRange.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-                dataRange.Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+                worksheet.Range(2, 1, row - 1, SheetHeaders.Length).Style.Alignment.SetVertical(XLAlignmentVerticalValues.Center);
             }
         }
 
@@ -128,7 +135,7 @@ namespace ClashManager.Helpers
 
             foreach (ClashReportTest test in tests)
             {
-                if (test == null || test.Item1FileSummaries == null || test.Item1FileSummaries.Count == 0)
+                if (test == null || test.Item1FileSummaries.Count == 0)
                 {
                     continue;
                 }
@@ -196,23 +203,18 @@ namespace ClashManager.Helpers
                 .ToList();
         }
 
+
+        // Reserve suffix space when Excel truncates different file names to the same title.
         private static string SanitizeWorksheetName(string name, ISet<string> usedNames)
         {
-            string baseCandidate = string.IsNullOrWhiteSpace(name)
-                ? string.Empty
-                : EdgeTrimPattern.Replace(InvalidSheetCharsPattern.Replace(name, "_"), string.Empty);
-            if (string.IsNullOrEmpty(baseCandidate))
+            string baseCandidate = EdgeTrimPattern.Replace(InvalidSheetCharsPattern.Replace(name, "_"), string.Empty);
+            if (baseCandidate.Length == 0)
             {
                 baseCandidate = ClashReportBuilder.UnknownFileName;
             }
 
             string truncatedBase = TruncateSheetName(baseCandidate, MaxWorksheetNameLength);
-            if (string.IsNullOrEmpty(truncatedBase))
-            {
-                truncatedBase = ClashReportBuilder.UnknownFileName;
-            }
-
-            if (usedNames == null || usedNames.Add(truncatedBase))
+            if (usedNames.Add(truncatedBase))
             {
                 return truncatedBase;
             }
@@ -221,17 +223,8 @@ namespace ClashManager.Helpers
             while (true)
             {
                 string suffix = $" ({suffixNumber})";
-                int maxPrefixLength = Math.Max(0, MaxWorksheetNameLength - suffix.Length);
-                string prefix = TruncateSheetName(baseCandidate, maxPrefixLength);
-                if (string.IsNullOrEmpty(prefix) && maxPrefixLength > 0)
-                {
-                    prefix = TruncateSheetName(ClashReportBuilder.UnknownFileName, maxPrefixLength);
-                }
-
-                string uniqueCandidate = EdgeTrimPattern.Replace(prefix + suffix, string.Empty);
-                if (!string.IsNullOrEmpty(uniqueCandidate)
-                    && uniqueCandidate.Length <= MaxWorksheetNameLength
-                    && usedNames.Add(uniqueCandidate))
+                string uniqueCandidate = TruncateSheetName(baseCandidate, MaxWorksheetNameLength - suffix.Length) + suffix;
+                if (usedNames.Add(uniqueCandidate))
                 {
                     return uniqueCandidate;
                 }
@@ -240,15 +233,11 @@ namespace ClashManager.Helpers
             }
         }
 
+
+        // Truncation can expose a trailing space or apostrophe.
         private static string TruncateSheetName(string value, int maxLength)
         {
-            if (string.IsNullOrEmpty(value) || maxLength <= 0)
-            {
-                return string.Empty;
-            }
-
-            string truncated = value.Length > maxLength ? value.Substring(0, maxLength) : value;
-            return EdgeTrimPattern.Replace(truncated, string.Empty);
+            return value.Length <= maxLength ? value : EdgeTrimPattern.Replace(value.Substring(0, maxLength), string.Empty);
         }
 
         private sealed class FileSection
