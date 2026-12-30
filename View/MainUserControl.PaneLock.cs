@@ -19,7 +19,7 @@ namespace ClashManager.View
                 if (IsKeyboardFocusWithin) focusBeforeLock = Keyboard.FocusedElement;
                 IsEnabled = false;
                 // Repaint before the operation takes the UI thread.
-                Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                Repaint();
             }
             else
             {
@@ -27,6 +27,10 @@ namespace ClashManager.View
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UnlockPane));
             }
         }
+
+
+        // Render priority runs layout and drawing only, not the clicks queued meanwhile.
+        private void Repaint() => Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
 
 
         private void UnlockPane()

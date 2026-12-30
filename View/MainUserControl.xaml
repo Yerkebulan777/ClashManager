@@ -48,6 +48,7 @@
             <Setter Property="Padding" Value="8,3" />
         </Style>
         <local:ComparisonLabelConverter x:Key="ComparisonLabel" />
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <local:BracketLabelConverter x:Key="BracketLabel" />
         <!-- Flat buttons of the search tab. The hover tint takes the text colour, so it shows on any background. -->
         <ControlTemplate x:Key="FlatButtonTemplate" TargetType="ButtonBase">
@@ -207,7 +208,7 @@
                                     <ComboBoxItem Content="Excel" Tag="{x:Static models:ClashExportFormat.ExcelOnly}" />
                                 </ComboBox>
                                 <Button Content="Экспорт отчёта"
-                                        ToolTip="Удалить текущие проверки, создать и запустить их заново, затем сохранить отчёты рядом с файлом Navisworks."
+                                        ToolTip="Выполнить отмеченные проверки и сохранить отчёты рядом с файлом Navisworks.&#x0a;По дисциплинам: все проверки документа удаляются и создаются заново, статусы и комментарии не сохраняются.&#x0a;XML-шаблон: отмеченные проверки обновляются на месте, статусы и комментарии сохраняются."
                                         IsEnabled="{Binding CanExportReport}"
                                         Click="Export_Click" />
                             </StackPanel>
@@ -228,18 +229,31 @@
                                     AutomationProperties.Name="Добавить XML-шаблон"
                                     ToolTip="Добавить XML-шаблон проверок из файла (копируется в папку шаблонов)"
                                     Click="AddTemplate_Click" />
+                            <Button DockPanel.Dock="Right"
+                                    Margin="6,0,0,0"
+                                    Content="&#xE74D;"
+                                    FontFamily="Segoe MDL2 Assets"
+                                    MinWidth="24"
+                                    AutomationProperties.Name="Удалить XML-шаблон"
+                                    ToolTip="Удалить выбранный XML-шаблон из папки шаблонов"
+                                    IsEnabled="{Binding CanDeleteTemplate}"
+                                    Click="DeleteTemplate_Click" />
                             <ComboBox AutomationProperties.Name="Шаблон проверок"
-                                      ToolTip="По умолчанию — проверки по дисциплинам моделей. XML-шаблон (папка Документы\ClashManager\Templates) импортируется при обновлении, запускаются только его проверки."
                                       ItemsSource="{Binding XmlTemplateFiles}"
+                                      DisplayMemberPath="Value"
                                       SelectedValuePath="Key"
                                       SelectedValue="{Binding SelectedXmlTemplate, Mode=TwoWay}"
-                                      DisplayMemberPath="Value"
                                       DropDownOpened="XmlTemplates_DropDownOpened" />
                         </DockPanel>
                         <WrapPanel>
-                            <TextBlock VerticalAlignment="Center" Margin="0,0,6,6" Text="В отчёт:" />
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,6,6" Text="Проверить и включить в отчёт:" />
                             <Button Content="Выбрать все" Tag="True" Click="ReportSelectionAll_Click" />
                             <Button Content="Снять все" Tag="False" Click="ReportSelectionAll_Click" />
+                            <Button Content="Сохранить"
+                                    ToolTip="Сохранить отметки для этого шаблона"
+                                    IsEnabled="{Binding HasUnsavedMarks}"
+                                    Click="SaveMarks_Click" />
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,0,6" Foreground="Gray" Text="{Binding MarksStatus}" />
                         </WrapPanel>
                         <TextBlock Margin="0,0,0,6" Foreground="Gray" TextWrapping="Wrap" Text="{Binding TestListNotice}">
                             <TextBlock.Style>
@@ -273,8 +287,7 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ListBox x:Name="ClashTestsListBox"
-                             ItemsSource="{Binding ClashTests}"
+                    <ListBox ItemsSource="{Binding ClashTests}"
                              HorizontalContentAlignment="Stretch">
                         <ListBox.ItemTemplate>
                             <DataTemplate d:DataContext="{d:DesignInstance Type=models:ClashTestModel, IsDesignTimeCreatable=False}">
@@ -282,9 +295,10 @@
                                     <CheckBox DockPanel.Dock="Left"
                                               VerticalAlignment="Center"
                                               Margin="0,0,6,0"
-                                              AutomationProperties.Name="{Binding DisplayName, StringFormat='Включить в отчёт: {0}'}"
-                                              ToolTip="Включить проверку в отчёт"
-                                              IsChecked="{Binding IsInReport}" />
+                                              AutomationProperties.Name="{Binding DisplayName, StringFormat='Проверить и включить в отчёт: {0}'}"
+                                              ToolTip="Выполнить проверку и включить её в отчёт"
+                                              IsChecked="{Binding IsIncluded, Mode=OneWay}"
+                                              Click="ReportSelection_Click" />
                                     <TextBlock DockPanel.Dock="Right"
                                                Margin="8,0,0,0"
                                                Text="{Binding ResultCount, StringFormat='Результаты: {0}'}" />
@@ -360,6 +374,9 @@
                                 VerticalAlignment="Top" Click="Search_Click"
                                 Style="{StaticResource RequiresConditionsButtonStyle}"
                                 ToolTip="Скрыть найденные элементы; условия поиска сохраняются в документе поисковым набором. Изменённые условия сохраняются отдельной заготовкой даже без совпадений." />
+                        <ToggleButton x:Name="EditConditionsButton" DockPanel.Dock="Right" Content="Редактировать"
+                                      Margin="0,0,6,0" Padding="10,5" VerticalAlignment="Top"
+                                      ToolTip="Показать или скрыть условия поискового набора" />
                         <!-- Content and enabled state: UpdateIsolateButton. -->
                         <Button x:Name="IsolateButton" DockPanel.Dock="Right" Content="Изолировать" Margin="0,0,6,0" Padding="10,5"
                                 VerticalAlignment="Top" Click="Isolate_Click" IsEnabled="False"
@@ -391,13 +408,16 @@
                             <TextBlock x:Name="SearchFormula" TextWrapping="Wrap" AutomationProperties.Name="Формула поиска" />
                         </ScrollViewer>
                     </Border>
-                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                    <!-- Both are shown only while «Редактировать» is pressed. -->
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4"
+                               Visibility="{Binding IsChecked, ElementName=EditConditionsButton, Converter={StaticResource BoolToVisibility}}">
                         <Button Content="+ Условие" Margin="0,0,4,0" Style="{StaticResource AddRowsButtonStyle}"
                                 Click="AddCondition_Click" />
                         <Button Content="Из XML…" Margin="0" Style="{StaticResource AddRowsButtonStyle}"
                                 ToolTip="Добавить условия из XML-файла Navisworks" Click="LoadConditionsXml_Click" />
                     </WrapPanel>
                     <DataGrid x:Name="ConditionDataGrid"
+                              Visibility="{Binding IsChecked, ElementName=EditConditionsButton, Converter={StaticResource BoolToVisibility}}"
                               ItemsSource="{Binding Conditions}"
                               RowHeight="27"
                               AlternationCount="100000"

@@ -4,8 +4,8 @@ using ClashManager.Logging;
 using ClashManager.Models;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using GroupItem = Autodesk.Navisworks.Api.GroupItem;
@@ -20,39 +20,6 @@ namespace ClashManager.Helpers
     /// </summary>
     internal static class ClashTemplateImporter
     {
-        // User-editable folder next to Logs; seeded from the bundle's Templates on first use, never overwritten.
-        public static string TemplatesDirectory => Path.Combine(LogManager.AppDataDirectory, "Templates");
-
-        private static string BundledTemplatesDirectory =>
-            Path.Combine(Path.GetDirectoryName(typeof(ClashTemplateImporter).Assembly.Location) ?? string.Empty, "Templates");
-
-
-        public static List<string> GetTemplateFiles()
-        {
-            SeedMissingTemplates();
-            return Directory.Exists(TemplatesDirectory)
-                ? Directory.GetFiles(TemplatesDirectory, "*.xml").Where(HasClashTests)
-                    .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase).ToList()
-                : new List<string>();
-        }
-
-
-        // Files with only search sets (or broken XML) belong to the search tab, not to the clash template list.
-        public static bool HasClashTests(string path)
-        {
-            try
-            {
-                // Same rule as Import: tests are looked up below the root element.
-                return XDocument.Load(path).Root?.Descendants("clashtest").Any() == true;
-            }
-            catch (Exception ex) when (ex is System.Xml.XmlException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                LogManager.Warn(nameof(ClashTemplateImporter), $"Template '{path}' is not readable: {ex.Message}");
-                return false;
-            }
-        }
-
-
         /// <summary>Reads search-tab rows from the &lt;selectionset&gt; conditions of an exchange XML.</summary>
         // shortcut: only plain value comparisons on Revit element properties become rows; negated conditions are skipped; sets and StartGroup conditions become OR rows.
         public static List<ConditionModel> ReadSearchConditions(Units documentUnits, string xmlPath, ISet<string> availableProperties, List<string> skipped)
@@ -82,58 +49,69 @@ namespace ClashManager.Helpers
         }
 
 
-        public sealed class ImportResult
+        private sealed class ImportResult
         {
             public int Sets { get; set; }
+            public int ExcludedTests { get; set; }
+            public int UpdatedTests { get; set; }
             public int RemovedTests { get; set; }
-            public List<string> TestNames { get; } = new List<string>();
+            public HashSet<string> TestNames { get; } = new HashSet<string>(StringComparer.Ordinal);
         }
 
 
-        /// <summary>Replaces all clash tests with those of the template and runs them.</summary>
+        /// <summary>Runs the imported tests, preserving unrelated checks in the document.</summary>
         public static ClashRebuildResult ImportAndRun(
-            Document document, DocumentClashTests clashData, string xmlPath, IReadOnlyList<ItemFileModel> models, bool groupResults)
+            Document document,
+            DocumentClashTests clashData,
+            string xmlPath,
+            XElement exchange,
+            IReadOnlyList<ItemFileModel> models,
+            bool groupResults,
+            ISet<string> includedTests)
         {
-            ImportResult imported = Import(document, xmlPath);
-            LogManager.Info(nameof(ClashTemplateImporter), $"Imported {imported.Sets} set(s) and {imported.TestNames.Count} test(s) from '{xmlPath}', removed {imported.RemovedTests}.");
+            var timer = Stopwatch.StartNew();
+            ImportResult imported;
+            try
+            {
+                imported = Import(document, clashData, exchange, includedTests);
+            }
+            catch (Exception ex)
+            {
+                // Keep the template and duration for diagnosis.
+                LogManager.Warn(nameof(ClashTemplateImporter),
+                    $"Template import failed: path='{xmlPath}', error={ex.GetType().Name}, elapsedMs={timer.ElapsedMilliseconds}.");
+                throw;
+            }
+
+            LogManager.Info(nameof(ClashTemplateImporter),
+                $"Template imported: path='{xmlPath}', sets={imported.Sets}, tests={imported.TestNames.Count}, excluded={imported.ExcludedTests}, "
+                + $"added={imported.TestNames.Count - imported.UpdatedTests}, updated={imported.UpdatedTests}, "
+                + $"removed={imported.RemovedTests}, documentTests={clashData.RootTests().Count}, elapsedMs={timer.ElapsedMilliseconds}.");
 
             ClashRebuildResult result = ClashDetectHelpers.RunTestsByName(document, clashData, imported.TestNames, models, groupResults);
-            result.AddedCount = result.PendingRunCount;
+            result.UpdatedCount = imported.UpdatedTests;
+            result.AddedCount = result.PendingRunCount - result.UpdatedCount;
             result.RemovedCount = imported.RemovedTests;
             return result;
         }
 
 
-        public static ImportResult Import(Document document, string xmlPath)
+        private static ImportResult Import(Document document, DocumentClashTests clashData, XElement exchange,
+            ISet<string> includedTests)
         {
-            XElement exchange = XDocument.Load(xmlPath).Root
-                ?? throw new InvalidOperationException("Пустой XML-файл.");
             double fileToDocument = UnitConversion.ScaleFactor(ParseUnits((string)exchange.Attribute("units")), document.Units);
 
             List<XElement> setElements = exchange.Descendants("selectionset").ToList();
-            List<XElement> testElements = exchange.Descendants("clashtest").ToList();
-            if (testElements.Count == 0)
+            List<XElement> testElements = ClashExchangeXml.ReadTemplateTests(exchange, includedTests);
+            ImportResult result = new ImportResult
             {
-                throw new InvalidOperationException("В XML-шаблоне нет проверок коллизий.");
-            }
-
-            DocumentClashTests clashData = document.GetClash()?.TestsData
-                ?? throw new InvalidOperationException("Clash Detective недоступен для текущего документа.");
-            ImportResult result = new ImportResult();
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (XElement element in testElements)
-            {
-                string name = RequiredAttribute(element, "name");
-                if (!names.Add(name))
-                {
-                    throw new InvalidOperationException($"В XML-шаблоне повторяется имя проверки «{name}».");
-                }
-
-                result.TestNames.Add(name);
-            }
+                Sets = setElements.Count,
+                ExcludedTests = exchange.Descendants("clashtest").Count() - testElements.Count
+            };
+            result.TestNames.UnionWith(testElements.Select(test => (string)test.Attribute("name")));
 
             var sets = new List<SavedItem>(setElements.Count);
-            var tests = new List<SavedItem>(testElements.Count);
+            var tests = new List<ClashTest>(testElements.Count);
             try
             {
                 // Navisworks transactions cannot roll back, so everything checkable is checked before the first change.
@@ -142,9 +120,10 @@ namespace ClashManager.Helpers
                     sets.Add(BuildSelectionSet(element, RequiredAttribute(element, "name"), fileToDocument));
                 }
 
+                var setNames = new HashSet<string>(sets.Select(set => set.DisplayName), StringComparer.Ordinal);
                 ClashExchangeXml.ValidateTests(
                     testElements,
-                    sets.Select(set => set.DisplayName).ToList(),
+                    setNames,
                     locator => ResolveSetLocator(document, locator) != null);
 
                 using (Transaction transaction = document.BeginTransaction("Импорт проверок"))
@@ -153,37 +132,16 @@ namespace ClashManager.Helpers
                     {
                         foreach (SavedItem set in sets)
                         {
-                            int index = RemoveSameNamed(() => document.SelectionSets.Value, set.DisplayName, item => document.SelectionSets.Remove(item));
-                            if (index < 0)
-                            {
-                                throw new InvalidOperationException($"Не удалось заменить набор «{set.DisplayName}».");
-                            }
-
-                            document.SelectionSets.InsertCopy(index, set);
-                            result.Sets++;
+                            UpdateSelectionSet(document, set);
                         }
 
                         // Tests reference the inserted sets, so they can only be built now.
-                        for (int i = 0; i < testElements.Count; i++)
+                        foreach (XElement element in testElements)
                         {
-                            tests.Add(BuildClashTest(document, testElements[i], result.TestNames[i], fileToDocument));
+                            tests.Add(BuildClashTest(document, element, fileToDocument));
                         }
 
-                        result.RemovedTests = ClashDetectHelpers.ClearAllClashTests(document, clashData);
-                        if (clashData.RootTests().Count != 0)
-                        {
-                            throw new InvalidOperationException("Не удалось удалить прежние проверки.");
-                        }
-
-                        foreach (SavedItem test in tests)
-                        {
-                            clashData.AddRootTestCopy((ClashTest)test);
-                        }
-
-                        if (clashData.RootTests().Count != tests.Count)
-                        {
-                            throw new InvalidOperationException("Не удалось импортировать все проверки шаблона.");
-                        }
+                        MergeTests(clashData, tests, result);
                     }
                     finally
                     {
@@ -203,6 +161,72 @@ namespace ClashManager.Helpers
         }
 
 
+        // Update the first match in place, remove duplicate copies of imported checks and add the missing ones.
+        private static void MergeTests(DocumentClashTests clashData, List<ClashTest> tests, ImportResult result)
+        {
+            var replacedNames = new HashSet<string>(StringComparer.Ordinal);
+            var byName = tests.ToDictionary(test => test.DisplayName, StringComparer.Ordinal);
+            for (int i = 0; i < clashData.RootTests().Count; i++)
+            {
+                if (!(clashData.RootTests()[i] is ClashTest existing))
+                {
+                    continue;
+                }
+
+                string name = existing.DisplayName;
+                if (!byName.TryGetValue(name, out ClashTest replacement))
+                {
+                    continue;
+                }
+
+                if (replacedNames.Add(name))
+                {
+                    UpdateTest(clashData, i, replacement);
+                    result.UpdatedTests++;
+                }
+                else
+                {
+                    int count = clashData.RootTests().Count;
+                    clashData.RemoveRootTestAt(i);
+                    if (clashData.RootTests().Count != count - 1)
+                    {
+                        throw new InvalidOperationException($"Не удалось удалить повторную проверку «{name}».");
+                    }
+
+                    result.RemovedTests++;
+                    i--;
+                }
+            }
+
+            foreach (ClashTest test in tests)
+            {
+                if (!replacedNames.Contains(test.DisplayName))
+                {
+                    clashData.AddRootTestCopy(test);
+                }
+            }
+        }
+
+
+        // Editing in place keeps the results with their statuses and comments; a replacement would start empty.
+        private static void UpdateTest(DocumentClashTests clashData, int index, ClashTest planned)
+        {
+            var existing = (ClashTest)clashData.RootTests()[index];
+            planned.Status = existing.Status == ClashTestStatus.New ? ClashTestStatus.New : ClashTestStatus.Old;
+            // The test's own comments are part of the edited settings, so they are carried over.
+            ClashGroupingHelpers.CopyComments(existing, planned);
+
+            // TestsEditTestFromCopy returns early after enabling MergeComposites from false to true.
+            bool needsSecondPass = !existing.MergeComposites && planned.MergeComposites;
+            clashData.TestsEditTestFromCopy(existing, planned);
+            if (needsSecondPass)
+            {
+                clashData.TestsEditTestFromCopy((ClashTest)clashData.RootTests()[index], planned);
+            }
+        }
+
+
+        // Build a search set from the XML conditions before modifying the document.
         private static SavedItem BuildSelectionSet(XElement element, string name, double fileToDocument)
         {
             XElement findSpec = element.Element("findspec");
@@ -224,8 +248,9 @@ namespace ClashManager.Helpers
         }
 
 
-        private static SavedItem BuildClashTest(Document document, XElement element, string name, double fileToDocument)
+        private static ClashTest BuildClashTest(Document document, XElement element, double fileToDocument)
         {
+            string name = (string)element.Attribute("name");
             ClashTest test = new ClashTest();
             try
             {
@@ -307,9 +332,11 @@ namespace ClashManager.Helpers
                     throw new InvalidOperationException($"Набор «{setName}»: условие «{source.Test}» без значения.");
                 }
 
-                condition = condition.CompareWith(
-                    ToSearchComparison(ClashExchangeXml.ParseComparison(source.Test, setName)),
-                    ParseValue(source, fileToDocument, setName));
+                using (VariantData value = ParseValue(source, fileToDocument, setName))
+                {
+                    condition = condition.CompareWith(
+                        ToSearchComparison(ClashExchangeXml.ParseComparison(source.Test, setName)), value);
+                }
             }
 
             // Flags are SearchConditionOptions; names are matched by internal name, so only value/logic options need applying.
@@ -421,68 +448,20 @@ namespace ClashManager.Helpers
         }
 
 
-        /// <summary>
-        /// Removes every same-named search set from the root. Returns the insert position (the first duplicate's
-        /// index, or the end if none), or -1 if a duplicate is still there; the caller then aborts the import.
-        /// </summary>
-        // shortcut: if only some of several duplicates are removed, the removed ones are not restored; add undo if that is ever seen.
-        private static int RemoveSameNamed(Func<SavedItemCollection> getRootItems, string name, Action<SavedItem> remove)
+        // Every set of this name is replaced by the template's one.
+        private static void UpdateSelectionSet(Document document, SavedItem set)
         {
-            SavedItemCollection rootItems = getRootItems();
-            List<SavedItem> duplicates = rootItems.Where(item => IsSameNamed(item, name)).ToList();
-            if (duplicates.Count == 0)
+            var items = document.SelectionSets.Value;
+            var matches = new List<int>();
+            for (int i = 0; i < items.Count; i++)
             {
-                return rootItems.Count;
-            }
-
-            int index = rootItems.IndexOf(duplicates[0]);
-            foreach (SavedItem duplicate in duplicates)
-            {
-                try
+                if (items[i] is SelectionSet existing && existing.DisplayName == set.DisplayName)
                 {
-                    remove(duplicate);
-                }
-                catch (Exception ex)
-                {
-                    LogManager.Error(nameof(ClashTemplateImporter), $"Failed to remove duplicate '{name}'.", ex);
+                    matches.Add(i);
                 }
             }
 
-            // Re-read the collection: removal may silently do nothing (e.g. a locked item).
-            return getRootItems().Any(item => IsSameNamed(item, name)) ? -1 : index;
-        }
-
-
-        private static void SeedMissingTemplates()
-        {
-            try
-            {
-                if (!Directory.Exists(BundledTemplatesDirectory))
-                {
-                    return;
-                }
-
-                Directory.CreateDirectory(TemplatesDirectory);
-                foreach (string source in Directory.GetFiles(BundledTemplatesDirectory, "*.xml"))
-                {
-                    string target = Path.Combine(TemplatesDirectory, Path.GetFileName(source));
-                    if (!File.Exists(target))
-                    {
-                        File.Copy(source, target);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                LogManager.Error(nameof(ClashTemplateImporter), $"Failed to seed templates into '{TemplatesDirectory}'.", ex);
-            }
-        }
-
-
-        // Match search sets only; same-named folders are left alone.
-        private static bool IsSameNamed(SavedItem item, string name)
-        {
-            return item.DisplayName == name && item is SelectionSet;
+            SelectionSetWriter.Replace(document, set, matches, new List<int>());
         }
     }
 }

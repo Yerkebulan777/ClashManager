@@ -21,7 +21,9 @@ namespace ClashManager.Helpers
         {
             private sealed class ContainerFrame : IDisposable
             {
-                public IEnumerator<ModelItem> Children { get; }
+                private readonly ModelItem container;
+                private readonly IEnumerator<ModelItem> children;
+                private ModelItem next;
                 public bool CanEarlyBreak { get; }
                 public int MatchedSamples;
                 public int MatchedInspected;
@@ -32,13 +34,34 @@ namespace ClashManager.Helpers
 
                 public ContainerFrame(ModelItem container)
                 {
-                    Children = container.Children.GetEnumerator();
+                    this.container = container;
                     CanEarlyBreak = !container.HasModel && !container.IsLayer;
+                    children = container.Children.GetEnumerator();
+                    if (children.MoveNext())
+                    {
+                        next = children.Current;
+                    }
                 }
+
+
+                // Navisworks needs the current item alive to find its sibling. Advance before handing it off.
+                public ModelItem TakeNext()
+                {
+                    ModelItem item = next;
+                    if (item != null)
+                    {
+                        next = children.MoveNext() ? children.Current : null;
+                    }
+
+                    return item;
+                }
+
 
                 public void Dispose()
                 {
-                    Children.Dispose();
+                    children.Dispose();
+                    next?.Dispose();
+                    container.Dispose();
                 }
             }
 
@@ -54,30 +77,23 @@ namespace ClashManager.Helpers
                     return;
                 }
 
-                for (int i = document.Models.Count - 1; i >= 0; i--)
+                try
                 {
-                    ModelItem root = document.Models[i].RootItem;
-                    if (root == null || root.IsDisposed)
+                    for (int i = document.Models.Count - 1; i >= 0; i--)
                     {
-                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: model #{i} has no usable root item.");
-                        continue;
-                    }
-
-                    PropertyCategory rootCategory = FindElementCategory(root);
-                    if (rootCategory != null)
-                    {
-                        CollectProperties(rootCategory);
-                    }
-                    else if (root.Children.First != null)
-                    {
-                        pendingContainers.Push(root);
-                    }
-                    else
-                    {
-                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: model #{i} '{root.DisplayName}' has no category and no children.");
+                        using (Model model = document.Models[i])
+                        {
+                            VisitRoot(model.RootItem, i);
+                        }
                     }
                 }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
             }
+
 
             // Supported properties collected so far: all of them only after Step returns true.
             public Dictionary<string, DataProperty> Found => properties;
@@ -110,10 +126,19 @@ namespace ClashManager.Helpers
                             continue;
                         }
 
-                        activeFrame = new ContainerFrame(container);
+                        try
+                        {
+                            activeFrame = new ContainerFrame(container);
+                        }
+                        catch
+                        {
+                            container.Dispose();
+                            throw;
+                        }
                     }
 
-                    if (!AdvanceActiveFrame())
+                    ModelItem child = activeFrame.TakeNext();
+                    if (child == null || !VisitChild(child))
                     {
                         activeFrame.Dispose();
                         activeFrame = null;
@@ -139,105 +164,195 @@ namespace ClashManager.Helpers
 
             public ObservableCollection<DataProperty> BuildResult()
             {
-                return new ObservableCollection<DataProperty>(properties.Values
+                // Transfer the retained properties to the panel before disposing the session.
+                var result = new ObservableCollection<DataProperty>(properties.Values
                     .OrderBy(property => property.DisplayName, StringComparer.CurrentCulture)
                     .ThenBy(property => property.Name, StringComparer.CurrentCulture));
+                properties.Clear();
+                return result;
             }
+
 
             public void Dispose()
             {
                 activeFrame?.Dispose();
                 activeFrame = null;
-                pendingContainers.Clear();
-            }
-
-            private bool AdvanceActiveFrame()
-            {
-                if (!activeFrame.Children.MoveNext())
+                while (pendingContainers.Count > 0)
                 {
-                    return false;
+                    pendingContainers.Pop().Dispose();
                 }
 
-                ModelItem child = activeFrame.Children.Current;
-                if (child == null || child.IsDisposed)
+                foreach (DataProperty property in properties.Values)
+                {
+                    property.Dispose();
+                }
+
+                properties.Clear();
+            }
+
+
+            // A model root is always read: its category, or else its children.
+            private void VisitRoot(ModelItem item, int modelIndex)
+            {
+                if (item == null || item.IsDisposed)
+                {
+                    LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: model #{modelIndex} has no usable root item.");
+                    return;
+                }
+
+                bool queued = false;
+                try
+                {
+                    using (var categories = item.PropertyCategories)
+                    using (PropertyCategory category = FindElementCategory(categories))
+                    {
+                        if (category != null)
+                        {
+                            CollectProperties(category);
+                            return;
+                        }
+                    }
+
+                    queued = TryQueueContainer(item);
+                    if (!queued)
+                    {
+                        LogManager.Warn(nameof(NavisSearchHelper), $"Property scan: model #{modelIndex} '{item.DisplayName}' has no category and no children.");
+                    }
+                }
+                finally
+                {
+                    if (!queued)
+                    {
+                        item.Dispose();
+                    }
+                }
+            }
+
+
+            // False when the rest of the container is not worth reading.
+            private bool VisitChild(ModelItem item)
+            {
+                if (item == null || item.IsDisposed)
                 {
                     return true;
                 }
 
-                PropertyCategory category = FindElementCategory(child);
-                if (category != null)
+                bool queued = false;
+                try
                 {
-                    activeFrame.MatchedInspected++;
-                    string displayName = child.DisplayName ?? string.Empty;
-
-                    if (activeFrame.MatchedSamples == 0)
+                    using (var categories = item.PropertyCategories)
+                    using (PropertyCategory category = FindElementCategory(categories))
                     {
-                        CollectProperties(category);
-                        activeFrame.FirstMatchedName = displayName;
-                        activeFrame.MatchedSamples = 1;
-                        activeFrame.SameNameMatches = 1;
-                    }
-                    else if (activeFrame.SeenNames == null
-                        && string.Equals(displayName, activeFrame.FirstMatchedName, StringComparison.Ordinal))
-                    {
-                        if (activeFrame.SameNameMatches < MaxHomogeneousSamplesPerContainer)
+                        if (category != null)
                         {
-                            CollectProperties(category);
-                            activeFrame.SameNameMatches++;
-                        }
-                        else if (activeFrame.CanEarlyBreak)
-                        {
-                            // Homogeneous Revit Type container: sibling instances share the same schema.
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        if (activeFrame.SeenNames == null)
-                        {
-                            activeFrame.SeenNames = new HashSet<string>(StringComparer.Ordinal) { activeFrame.FirstMatchedName };
-                        }
-
-                        if (activeFrame.SeenNames.Add(displayName))
-                        {
-                            CollectProperties(category);
-                            activeFrame.MatchedSamples++;
+                            return SampleCategory(category, item.DisplayName ?? string.Empty);
                         }
                     }
 
-                    if (activeFrame.CanEarlyBreak
-                        && (activeFrame.MatchedSamples >= MaxDistinctMatchedSamplesPerContainer
-                            || activeFrame.MatchedInspected >= MaxMatchedInspectedPerContainer))
+                    queued = TryQueueContainer(item);
+
+                    // Skip large flat geometry-leaf containers that have no Revit element data.
+                    return queued
+                        || !activeFrame.CanEarlyBreak
+                        || ++activeFrame.NonMatchingLeaves < MaxNonMatchingLeavesPerContainer
+                        || activeFrame.MatchedSamples != 0;
+                }
+                finally
+                {
+                    if (!queued)
+                    {
+                        item.Dispose();
+                    }
+                }
+            }
+
+
+            // Only a queued container outlives its visit. The frame owns it until its enumeration ends.
+            private bool TryQueueContainer(ModelItem item)
+            {
+                using (ModelItem first = item.Children.First)
+                {
+                    if (first == null)
                     {
                         return false;
                     }
 
+                    pendingContainers.Push(item);
                     return true;
                 }
-
-                if (child.Children.First != null)
-                {
-                    pendingContainers.Push(child);
-                }
-                else if (activeFrame.CanEarlyBreak
-                    && ++activeFrame.NonMatchingLeaves >= MaxNonMatchingLeavesPerContainer
-                    && activeFrame.MatchedSamples == 0)
-                {
-                    // Skip large flat geometry-leaf containers that have no Revit element data.
-                    return false;
-                }
-
-                return true;
             }
 
+
+            // Preserve the sampling limits for homogeneous and mixed containers.
+            private bool SampleCategory(PropertyCategory category, string displayName)
+            {
+                activeFrame.MatchedInspected++;
+
+                if (activeFrame.MatchedSamples == 0)
+                {
+                    CollectProperties(category);
+                    activeFrame.FirstMatchedName = displayName;
+                    activeFrame.MatchedSamples = 1;
+                    activeFrame.SameNameMatches = 1;
+                }
+                else if (activeFrame.SeenNames == null
+                    && string.Equals(displayName, activeFrame.FirstMatchedName, StringComparison.Ordinal))
+                {
+                    if (activeFrame.SameNameMatches < MaxHomogeneousSamplesPerContainer)
+                    {
+                        CollectProperties(category);
+                        activeFrame.SameNameMatches++;
+                    }
+                    else if (activeFrame.CanEarlyBreak)
+                    {
+                        // Homogeneous Revit Type container: sibling instances share the same schema.
+                        return false;
+                    }
+                }
+                else
+                {
+                    if (activeFrame.SeenNames == null)
+                    {
+                        activeFrame.SeenNames = new HashSet<string>(StringComparer.Ordinal) { activeFrame.FirstMatchedName };
+                    }
+
+                    if (activeFrame.SeenNames.Add(displayName))
+                    {
+                        CollectProperties(category);
+                        activeFrame.MatchedSamples++;
+                    }
+                }
+
+                return !activeFrame.CanEarlyBreak
+                    || (activeFrame.MatchedSamples < MaxDistinctMatchedSamplesPerContainer
+                        && activeFrame.MatchedInspected < MaxMatchedInspectedPerContainer);
+            }
+
+
+            // Retain only the first supported property for each internal name.
             private void CollectProperties(PropertyCategory category)
             {
-                foreach (DataProperty property in category.Properties)
+                using (var collection = category.Properties)
                 {
-                    string name = property.Name;
-                    if (!properties.ContainsKey(name) && SupportsComparison(property.Value))
+                    foreach (DataProperty property in collection)
                     {
-                        properties.Add(name, property);
+                        using (property)
+                        {
+                            string name = property.Name;
+                            if (properties.ContainsKey(name))
+                            {
+                                continue;
+                            }
+
+                            using (VariantData value = property.Value)
+                            {
+                                if (SupportsComparison(value))
+                                {
+                                    // A property from the collection borrows its native parent. Keep an independent copy.
+                                    properties.Add(name, new DataProperty(name, property.DisplayName, value));
+                                }
+                            }
+                        }
                     }
                 }
             }

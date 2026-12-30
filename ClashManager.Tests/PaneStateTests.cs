@@ -194,13 +194,12 @@ namespace ClashManager.Tests
             ClashRebuildResult plain = Result(3.3, value =>
             {
                 value.ExecutedTestIds = new Guid[4];
-                value.SkippedUpToDateCount = 2;
+                value.RemovedDuplicateCount = 2;
             });
             ClashRebuildResult full = Result(3.3, value =>
             {
                 value.ExecutedTestIds = new Guid[4];
-                value.SkippedUpToDateCount = 2;
-                value.RenamedCount = 1;
+                value.RemovedDuplicateCount = 2;
                 value.SkippedNonOverlappingTests = 3;
             });
 
@@ -208,10 +207,10 @@ namespace ClashManager.Tests
                 $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4.",
                 ClashStatusFormatter.ClashUpdateText(minimal));
             Assert.Equal(
-                $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4, актуальных 2.",
+                $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4, удалено дублей изоляции: 2.",
                 ClashStatusFormatter.ClashUpdateText(plain));
             Assert.Equal(
-                $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4, актуальных 2, переименовано: 1, без пересечения: 3.",
+                $"Проверки обновлены за {Seconds(3.3)} с: выполнено 4, без пересечения: 3, удалено дублей изоляции: 2.",
                 ClashStatusFormatter.ClashUpdateText(full));
         }
 
@@ -225,9 +224,6 @@ namespace ClashManager.Tests
                 value.PendingRunCount = 6;
                 value.AddedCount = 1;
                 value.UpdatedCount = 2;
-                value.RenamedCount = 3;
-                value.RerunCount = 4;
-                value.SkippedUpToDateCount = 7;
                 value.SkippedNonOverlappingTests = 8;
                 value.PrunedTargetPairs = 9;
                 value.RemovedCount = 10;
@@ -242,9 +238,6 @@ namespace ClashManager.Tests
                     "Выполнено проверок: 5 из 6",
                     "Добавлено: 1",
                     "Обновлено: 2",
-                    "Переименовано: 3",
-                    "Перезапущено: 4",
-                    "Пропущено актуальных: 7",
                     "Исключено непересекающихся проверок: 8",
                     "Отсечено непересекающихся пар моделей: 9",
                     "Удалено предыдущих: 10",

@@ -13,13 +13,15 @@ namespace ClashManager.Helpers
     {
         internal const string UnknownFileName = "Без файла";
 
-        public static IReadOnlyList<ClashReportTest> Build(Document doc)
+        public static IReadOnlyList<ClashReportTest> Build(Document doc, IReadOnlyCollection<Guid> executedTestIds)
         {
             if (doc == null)
             {
                 throw new ArgumentNullException(nameof(doc));
             }
 
+            // A manual template run may cover only a subset of a large document.
+            var includedIds = new HashSet<Guid>(executedTestIds);
             double toMm = UnitConversion.ScaleFactor(doc.Units, Units.Millimeters);
             List<ClashReportTest> tests = new List<ClashReportTest>();
             DocumentClashTests clashData = doc.GetClash()?.TestsData;
@@ -28,7 +30,7 @@ namespace ClashManager.Helpers
                 using (var itemFileCache = new ReportFileCache())
                 foreach (ClashTest test in clashData.RootTests().OfType<ClashTest>())
                 {
-                    if (!test.IsDisposed)
+                    if (!test.IsDisposed && includedIds.Contains(test.Guid))
                     {
                         ClashReportTest report = BuildTest(test, toMm, itemFileCache);
                         // Only zero-result tests need their search sets evaluated again.
@@ -105,6 +107,11 @@ namespace ClashManager.Helpers
             ReportFileCache itemFileCache,
             Dictionary<((string, Discipline), (string, Discipline)), int> pairs)
         {
+            if (!ClashDetectHelpers.IsOpen(result))
+            {
+                return;
+            }
+
             totalCount++;
 
             var first = ResolveFile(result, itemFileCache, true);

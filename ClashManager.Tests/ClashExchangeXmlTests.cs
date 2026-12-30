@@ -28,14 +28,28 @@ namespace ClashManager.Tests
             Assert.Equal(new[] { true, false, true }, rows.Select(r => r.StartsGroup));
         }
 
-        [Fact]
-        public void ReadTestNames_ReturnsNamedTestsInFileOrder()
+        [Theory]
+        [InlineData("B", "A", "B")]
+        [InlineData("A", "B", "A")]
+        public void ReadTemplateTests_OnlyExplicitlyIncludedNamesAreReturned(string first, string second, string expected)
         {
-            var root = System.Xml.Linq.XElement.Parse(
-                "<exchange><batchtest><clashtests><clashtest name='B'/><clashtest/><clashtest name='A'/></clashtests></batchtest></exchange>");
-
-            Assert.Equal(new[] { "B", "A" }, ClashExchangeXml.ReadTestNames(root));
+            var root = XElement.Parse($"<exchange><clashtest name='{first}'/><clashtest name='{second}'/></exchange>");
+            var tests = ClashExchangeXml.ReadTemplateTests(root, new HashSet<string> { first });
+            Assert.Equal(expected, (string)Assert.Single(tests).Attribute("name"));
         }
+
+
+        [Theory]
+        [InlineData("<clashtest name='A'/><clashtest name='A'/>")]
+        [InlineData("<clashtest/>")]
+        [InlineData("<clashtest name='A'/>")]
+        [InlineData("")]
+        public void ReadTemplateTests_InvalidOrEmptySelectionRejectsImport(string xml)
+        {
+            var root = XElement.Parse($"<exchange>{xml}</exchange>");
+            Assert.Throws<InvalidOperationException>(() => ClashExchangeXml.ReadTemplateTests(root, new HashSet<string>()));
+        }
+
 
         private const string ElementCategory = "LcRevitData_Element";
 

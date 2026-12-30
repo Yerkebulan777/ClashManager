@@ -226,14 +226,51 @@ namespace ClashManager.Helpers
         }
 
 
-        // The names the imported tests will get, in file order.
-        public static List<string> ReadTestNames(XElement root)
+        public const string NothingSelectedMessage = "Отметьте хотя бы одну проверку для запуска и отчёта.";
+
+
+        // Validate the same test list for preview, replacement and import.
+        public static List<XElement> ReadTemplateTests(XElement root, ISet<string> included = null)
         {
-            return root.Descendants("clashtest")
-                .Select(test => (string)test.Attribute("name"))
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .ToList();
+            if (!TryParseUnits((string)root.Attribute("units"), out _))
+            {
+                throw new InvalidOperationException("Неизвестные единицы измерения XML-шаблона.");
+            }
+
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var tests = new List<XElement>();
+            foreach (XElement test in root.Descendants("clashtest"))
+            {
+                string name = (string)test.Attribute("name");
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    throw new InvalidOperationException("В XML-шаблоне есть проверка без имени.");
+                }
+
+                if (!names.Add(name))
+                {
+                    throw new InvalidOperationException($"В XML-шаблоне повторяется имя проверки «{name}».");
+                }
+
+                if (included == null || included.Contains(name))
+                {
+                    tests.Add(test);
+                }
+            }
+
+            if (names.Count == 0)
+            {
+                throw new InvalidOperationException("В XML-шаблоне нет проверок коллизий.");
+            }
+
+            if (tests.Count == 0)
+            {
+                throw new InvalidOperationException(NothingSelectedMessage);
+            }
+
+            return tests;
         }
+
 
         /// <summary>Finds broken tests before the import starts changing the document.</summary>
         public static void ValidateTests(IEnumerable<XElement> tests, ICollection<string> templateSetNames, Func<string, bool> existsInDocument)
@@ -242,7 +279,8 @@ namespace ClashManager.Helpers
             {
                 string testName = (string)test.Attribute("name");
                 string tolerance = (string)test.Attribute("tolerance") ?? "0";
-                if (!double.TryParse(tolerance, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                if (!double.TryParse(tolerance, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                    || double.IsNaN(value) || double.IsInfinity(value))
                 {
                     throw new InvalidOperationException($"Проверка «{testName}»: неверный допуск «{tolerance}».");
                 }

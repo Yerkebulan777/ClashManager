@@ -217,12 +217,18 @@ namespace ClashManager.Helpers
             {
                 SavedItemCollection children = replacement.Children;
                 int copied = 0;
+                var carried = new HashSet<Guid>();
                 foreach (ClashGroupingBucket<ClashResult> bucket in plan.Groups)
                 {
                     ClashResultGroup group = new ClashResultGroup { DisplayName = bucket.Label };
                     bool attached = false;
                     try
                     {
+                        foreach (ClashResult item in bucket.Items)
+                        {
+                            CarryGroupComments(group, item, carried);
+                        }
+
                         if (!CopyResults(group.Children, bucket.Items, totalResults, progress, ref copied))
                         {
                             return false;
@@ -241,7 +247,8 @@ namespace ClashManager.Helpers
                     }
                 }
 
-                if (!CopyResults(children, plan.LooseItems, totalResults, progress, ref copied) || !progress.Update(1.0))
+                if (!CopyResults(children, plan.LooseItems, totalResults, progress, ref copied, carried)
+                    || !progress.Update(1.0))
                 {
                     return false;
                 }
@@ -273,11 +280,19 @@ namespace ClashManager.Helpers
 
 
         private static bool CopyResults(
-            SavedItemCollection children, List<ClashResult> results, int total, Progress progress, ref int copied)
+            SavedItemCollection children, List<ClashResult> results, int total, Progress progress, ref int copied,
+            HashSet<Guid> carryToEach = null)
         {
             foreach (ClashResult item in results)
             {
-                AddChild(children, item.CreateCopy());
+                SavedItem copy = item.CreateCopy();
+                // A result that leaves its group for the root takes the group's comments with it.
+                if (carryToEach != null)
+                {
+                    CarryGroupComments(copy, item, carryToEach);
+                }
+
+                AddChild(children, copy);
                 copied++;
                 if (copied % ProgressBatchSize == 0 && copied < total)
                 {
@@ -290,6 +305,29 @@ namespace ClashManager.Helpers
             }
 
             return true;
+        }
+
+
+        // Regrouping builds new groups: the comments of an old group move to where its first result goes.
+        private static void CarryGroupComments(SavedItem target, ClashResult source, HashSet<Guid> carried)
+        {
+            using (GroupItem parent = source.Parent)
+            {
+                if (parent is ClashResultGroup old && carried.Add(old.Guid))
+                {
+                    CopyComments(old, target);
+                }
+            }
+        }
+
+
+        // Comments carry over as copies.
+        internal static void CopyComments(SavedItem source, SavedItem target)
+        {
+            foreach (Comment comment in source.Comments)
+            {
+                target.Comments.Add(new Comment(comment));
+            }
         }
 
 

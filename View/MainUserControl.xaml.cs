@@ -7,14 +7,12 @@ using ClashManager.ViewModels;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Forms;
-using System.Windows.Input;
 using System.Windows.Threading;
 using ComboBox = System.Windows.Controls.ComboBox;
 using MessageBox = System.Windows.Forms.MessageBox;
@@ -40,11 +38,12 @@ namespace ClashManager.View
         public MainUserControl()
         {
             InitializeComponent();
+            RestoreRunOptions();
             propertyLabels = (PropertyLabelConverter)Resources["PropertyLabelConverter"];
             DataContext = this;
             Conditions.CollectionChanged += ConditionsChanged;
             operations.Changed += UpdatePaneLock;
-            ReloadXmlTemplates();
+            ReloadXmlTemplates(ClashTemplateStore.ReadSelectedTemplateName(), persist: false);
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
         }
@@ -151,47 +150,6 @@ namespace ClashManager.View
             && SelectedExportFormat.HasValue;
 
 
-        private string GetSelectedTemplateName()
-        {
-            return string.IsNullOrWhiteSpace(SelectedXmlTemplate)
-                ? null
-                : Path.GetFileNameWithoutExtension(SelectedXmlTemplate);
-        }
-
-
-        private List<KeyValuePair<string, string>> xmlTemplateFiles = new List<KeyValuePair<string, string>>();
-        public List<KeyValuePair<string, string>> XmlTemplateFiles
-        {
-            get => xmlTemplateFiles;
-            set
-            {
-                xmlTemplateFiles = value;
-                OnPropertyChanged(nameof(XmlTemplateFiles));
-            }
-        }
-
-
-        // Empty = default checks (no XML template).
-        private string selectedXmlTemplate = string.Empty;
-        public string SelectedXmlTemplate
-        {
-            get => selectedXmlTemplate;
-            set
-            {
-                bool changed = selectedXmlTemplate != (value ?? string.Empty);
-                selectedXmlTemplate = value ?? string.Empty;
-                if (changed)
-                {
-                    // Deferred: reloading the template list clears and restores the selection in one go.
-                    Dispatcher.InvokeAsync(RefreshListForTemplate, DispatcherPriority.Background);
-                }
-
-                OnPropertyChanged(nameof(SelectedXmlTemplate));
-                OnPropertyChanged(nameof(CanExportReport));
-            }
-        }
-
-
         private bool autoGroupResults = true;
         public bool AutoGroupResults
         {
@@ -202,6 +160,7 @@ namespace ClashManager.View
                 {
                     autoGroupResults = value;
                     OnPropertyChanged(nameof(AutoGroupResults));
+                    SaveRunOptions();
                 }
             }
         }
@@ -279,7 +238,70 @@ namespace ClashManager.View
             {
                 SetActiveDocument(NavisApplication.ActiveDocument);
                 UploadPluginAllStateData();
+                QueuePresets(modelsChanged: false);
             });
+        }
+
+
+        private bool presetsQueued;
+        private bool presetModelsChanged;
+        private string[] presetModelFiles = new string[0];
+
+
+        // Model events come in bursts while a file opens: the presets are applied once, after them.
+        private void QueuePresets(bool modelsChanged)
+        {
+            presetModelsChanged |= modelsChanged;
+            if (presetsQueued) return;
+            presetsQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(ApplyPresetsToNewModels));
+        }
+
+
+        private void ApplyPresetsToNewModels()
+        {
+            presetsQueued = false;
+            bool modelsChanged = presetModelsChanged;
+            presetModelsChanged = false;
+            Document document = activeDocument;
+            if (document == null || document.IsDisposed) return;
+
+            string[] files = ModelFiles(document);
+            if (!NavisSearchHelper.ShouldApplyPresets(presetModelFiles, files, modelsChanged))
+            {
+                presetModelFiles = files;
+                return;
+            }
+
+            if (!operations.TryEnter(PaneOperation.Searching)) return;
+            try
+            {
+                ApplySavedPresets(document);
+            }
+            finally
+            {
+                operations.Exit();
+            }
+        }
+
+
+        private static string[] ModelFiles(Document document) =>
+            document.Models.Select(model => model.FileName).ToArray();
+
+
+        // A broken preset is reported and must not stop the models from loading. The files are remembered even
+        // then: showing the pane again must not repeat the error.
+        private void ApplySavedPresets(Document document)
+        {
+            presetModelFiles = ModelFiles(document);
+            try
+            {
+                NavisSearchHelper.ApplyPresets(document, hide: !IsViewLeftIsolated(presetModelFiles));
+            }
+            catch (Exception ex)
+            {
+                ShowCommandError("Заготовки поиска", ex);
+            }
         }
 
 
@@ -352,6 +374,8 @@ namespace ClashManager.View
                 {
                     InvalidateExportStatus();
                     UploadPluginAllStateData();
+                    // Applying presets changes the document itself: that must not start another round.
+                    if (!operations.IsBusy) QueuePresets(modelsChanged: true);
                 }
             });
         }
@@ -424,14 +448,8 @@ namespace ClashManager.View
 
         private void UploadClashTestCollectionView(Document document)
         {
-            ResetReportSelectionForAnotherFile(document);
-            List<ClashTestModel> tests = document != null && !document.IsClear
-                ? ClashDetectHelpers.GetClashTestModelCollection(document, excludedReportTests)
-                    .OrderBy(test => test.DisplayName, StringComparer.CurrentCulture)
-                    .ToList()
-                : new List<ClashTestModel>();
-
-            ClashTests = WithUpcomingTests(document, tests);
+            ClashTests = GetUpcomingTests(document);
+            NotifyMarksChanged();
         }
 
 
@@ -455,7 +473,7 @@ namespace ClashManager.View
             }
 
             itemViewModelList = updatedModels;
-            upcomingTestsKey = null;
+            plannedKey = null;
             modelListDocument = document;
             ModelItemCollectionView = new ListCollectionView(itemViewModelList);
             ResetSearch();
@@ -595,6 +613,8 @@ namespace ClashManager.View
                 }
                 else if (fileNames.Count > 0 && ReferenceEquals(document, activeDocument) && !document.IsClear)
                 {
+                    // Before the save, so the NWF keeps the search sets and the hidden elements.
+                    ApplySavedPresets(document);
                     step = "Сохранение NWF";
                     ClashDetectHelpers.SaveAssemblyAsNwf(projectPath, ConfirmNwfOverwrite);
                 }
@@ -643,320 +663,6 @@ namespace ClashManager.View
                 + $"{Environment.NewLine}{Environment.NewLine}Заменить его? Сохранённые в нём проверки и статусы коллизий будут потеряны.",
                 "Сохранение NWF", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2) == DialogResult.Yes;
-        }
-
-
-        private static void SaveUpdatedDocument(Document document)
-        {
-            try
-            {
-                string filePath = ExportHelpers.GetDocumentFilePath(document);
-                if (!Uri.TryCreate(filePath, UriKind.Absolute, out Uri fileUri) || !fileUri.IsFile)
-                {
-                    return;
-                }
-
-                string localPath = fileUri.LocalPath;
-                string extension = Path.GetExtension(localPath);
-                if (string.Equals(extension, ".nwf", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(extension, ".nwd", StringComparison.OrdinalIgnoreCase))
-                {
-                    document.SaveFile(localPath);
-                    LogManager.Info(nameof(MainUserControl), $"Saved '{localPath}' after updating clash tests.");
-                }
-            }
-            catch (Exception ex)
-            {
-                ShowCommandError("Автосохранение файла Navisworks", ex);
-            }
-        }
-
-
-        private void ReloadXmlTemplates()
-        {
-            string previous = SelectedXmlTemplate;
-            List<KeyValuePair<string, string>> files = new List<KeyValuePair<string, string>>
-            {
-                new KeyValuePair<string, string>(string.Empty, "(По умолчанию: 50 / 100 мм)")
-            };
-            files.AddRange(ClashTemplateImporter.GetTemplateFiles()
-                .Select(path => new KeyValuePair<string, string>(path, Path.GetFileNameWithoutExtension(path))));
-            XmlTemplateFiles = files;
-            SelectedXmlTemplate = files.Any(file => file.Key == previous) ? previous : string.Empty;
-        }
-
-
-        private void XmlTemplates_DropDownOpened(object sender, EventArgs args)
-        {
-            ReloadXmlTemplates();
-        }
-
-
-        private void AddTemplate_Click(object sender, RoutedEventArgs args)
-        {
-            using (OpenFileDialog dialog = new OpenFileDialog())
-            {
-                dialog.Filter = "XML-шаблон (*.xml)|*.xml";
-                dialog.Title = "Добавить шаблон проверок";
-                if (dialog.ShowDialog(NavisApplication.Gui.MainWindow) != DialogResult.OK)
-                {
-                    return;
-                }
-
-                try
-                {
-                    if (!ClashTemplateImporter.HasClashTests(dialog.FileName))
-                    {
-                        throw new InvalidOperationException("В файле нет проверок коллизий (clashtest).");
-                    }
-
-                    Directory.CreateDirectory(ClashTemplateImporter.TemplatesDirectory);
-                    string target = Path.Combine(ClashTemplateImporter.TemplatesDirectory, Path.GetFileName(dialog.FileName));
-                    if (!string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (File.Exists(target)
-                            && MessageBox.Show(NavisApplication.Gui.MainWindow,
-                                $"Шаблон «{Path.GetFileName(target)}» уже есть в папке шаблонов. Заменить?",
-                                "Добавление шаблона", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                        {
-                            return;
-                        }
-
-                        File.Copy(dialog.FileName, target, true);
-                    }
-
-                    SelectedXmlTemplate = target;
-                    ReloadXmlTemplates();
-                }
-                catch (Exception ex)
-                {
-                    ShowCommandError("Добавление шаблона", ex);
-                }
-            }
-        }
-
-
-        /// <summary>Imports the XML template into the document and runs only the tests it brought in.</summary>
-        private ClashRebuildResult RunXmlTemplate(Document document, DocumentClashTests clashData, string path, bool groupResults)
-        {
-            if (!File.Exists(path))
-            {
-                ReloadXmlTemplates();
-                throw new FileNotFoundException(
-                    $"XML-шаблон не найден. Положите файлы в папку:{Environment.NewLine}{ClashTemplateImporter.TemplatesDirectory}");
-            }
-
-            return ClashTemplateImporter.ImportAndRun(document, clashData, path, itemViewModelList, groupResults);
-        }
-
-
-        private void ExportFormat_SelectionChanged(object sender, SelectionChangedEventArgs args)
-        {
-            OnPropertyChanged(nameof(CanExportReport));
-        }
-
-
-        private bool IsCurrentDocument(Document document) =>
-            ReferenceEquals(document, activeDocument) && !document.IsDisposed && !document.IsClear
-            && ReferenceEquals(document, NavisApplication.ActiveDocument);
-
-
-        private bool TryPrepareReport(Document document, out int removedDuplicates)
-        {
-            removedDuplicates = 0;
-            DocumentClashTests clashData = document.GetClash()?.TestsData
-                ?? throw new InvalidOperationException("Проверки коллизий недоступны.");
-
-            // Only the built-in rebuild uses the item list that drops outdated models; XML templates use their own search sets.
-            if (SelectedXmlTemplate.Length == 0)
-            {
-                List<string> outdatedNames = ClashDetectHelpers.GetOutdatedModelNames(document);
-                if (outdatedNames.Count > 0 && MessageBox.Show(NavisApplication.Gui.MainWindow,
-                        DescribeMissingModels(new List<string>(), outdatedNames)
-                        + Environment.NewLine + Environment.NewLine + "Создать отчёт без них?",
-                        "Проверка коллизий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                {
-                    return false;
-                }
-            }
-
-            int manualCount = clashData.RootTests().OfType<ClashTest>()
-                .Count(test => !ClashTestOptimizationHelper.TryExtractManagedTestKey(test.DisplayName, out _, out _));
-            if (manualCount > 0 && MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    "Перед запуском будут удалены все текущие проверки и их результаты, "
-                    + $"в том числе созданные не плагином: {manualCount}. Продолжить?",
-                    "Проверка коллизий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            {
-                return false;
-            }
-
-            // Leave no isolated view behind: the check preserves current visibility and saves the NWF.
-            RestoreIsolation();
-            string path = SelectedXmlTemplate;
-            ClashRebuildResult update = path.Length > 0
-                ? RunXmlTemplate(document, clashData, path, AutoGroupResults)
-                : ClashDetectHelpers.RebuildClashTests(document, clashData, itemViewModelList,
-                    skipComplete: false, groupResults: AutoGroupResults, clearExistingTests: true);
-
-            if (!IsCurrentDocument(document))
-            {
-                return false;
-            }
-
-            if (!update.HasEnoughModels)
-            {
-                MessageBox.Show(NavisApplication.Gui.MainWindow, "Включите хотя бы две модели и назначьте им дисциплины.",
-                    "Проверка коллизий", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return false;
-            }
-
-            if (update.WasCanceled)
-            {
-                ExportStatusText = ClashStatusFormatter.ClashUpdateText(update);
-                ExportStatusToolTip = ClashStatusFormatter.ClashUpdateToolTip(update);
-                return false;
-            }
-
-            if (!update.CanExport(clashData.RootTests().Count))
-            {
-                throw new InvalidOperationException(update.PendingRunCount == 0
-                    ? "Нет проверок для запуска. Проверьте выбранные модели и дисциплины."
-                    : "Выполнены не все проверки документа. Отчёт не создан.");
-            }
-
-            if (update.WasProcessingCanceled && MessageBox.Show(NavisApplication.Gui.MainWindow,
-                    "Все проверки выполнены, но обработка результатов прервана: "
-                    + "в отчёте могут остаться дубли изоляции и несгруппированные коллизии. Создать отчёт?",
-                    "Проверка коллизий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            {
-                return false;
-            }
-
-            removedDuplicates = update.RemovedDuplicateCount;
-            SaveUpdatedDocument(document);
-            return IsCurrentDocument(document);
-        }
-
-
-        private void Export_Click(object sender, RoutedEventArgs args)
-        {
-            Document document = activeDocument;
-            if (document == null || !IsCurrentDocument(document) || !CanExportReport
-                || !(SelectedExportFormat is ClashExportFormat format))
-            {
-                return;
-            }
-
-            // Checked before the rebuild, which deletes the current tests.
-            UploadClashTestCollectionView(document);
-            if (ClashTests.Count > 0 && ClashTests.All(test => !test.IsInReport))
-            {
-                // With the upcoming tests listed, nothing checked means an empty report; otherwise new ones may appear.
-                if (TestListNotice.Length == 0)
-                {
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, "Отметьте хотя бы одну проверку для отчёта.",
-                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-
-                if (MessageBox.Show(NavisApplication.Gui.MainWindow,
-                        "Все показанные проверки сняты с отчёта, в него попадут только новые. Продолжить?",
-                        "Экспорт отчёта", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                {
-                    return;
-                }
-            }
-
-            if (!operations.TryEnter(PaneOperation.Exporting))
-            {
-                return;
-            }
-
-            try
-            {
-                string templateName = GetSelectedTemplateName();
-                if (!ExportHelpers.TryResolveDocumentReportTarget(ExportHelpers.GetDocumentFilePath(document), templateName, out _, out string error))
-                {
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, error, "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                pendingClashTestsRefresh?.Abort();
-                pendingClashTestsRefresh = null;
-                PauseSearchPropertiesLoad();
-                InvalidateExportStatus();
-                if (!TryPrepareReport(document, out int removedDuplicates))
-                {
-                    return;
-                }
-
-                System.Windows.Input.Cursor previousCursor = Mouse.OverrideCursor;
-                ClashReportBatchExportResult result;
-                Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
-                try
-                {
-                    result = ExportHelpers.ExportNextToDocument(document, format, templateName, removedDuplicates, excludedReportTests);
-                }
-                finally
-                {
-                    Mouse.OverrideCursor = previousCursor;
-                }
-
-                string timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-                if (result.IsSuccess)
-                {
-                    ExportStatusText = ClashStatusFormatter.ExportSuccessText(result, timestamp);
-                    ExportStatusToolTip = ClashStatusFormatter.FileListPreview(result.SavedFiles, 20);
-                    LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}'.");
-                }
-                else if (result.CancelNotice != null)
-                {
-                    ExportStatusText = ClashStatusFormatter.ExportCanceledText(result, timestamp);
-                    ExportStatusToolTip = ClashStatusFormatter.ExportCanceledMessage(result);
-
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, ExportStatusToolTip, "Экспорт отчёта", MessageBoxButtons.OK,
-                        result.Errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
-                }
-                else if (result.SavedFiles.Count > 0)
-                {
-                    ExportStatusText = ClashStatusFormatter.ExportPartialText(result, timestamp);
-                    ExportStatusToolTip = ClashStatusFormatter.ExportPartialToolTip(result);
-                    LogManager.Info(nameof(MainUserControl), $"Exported {result.SavedFiles.Count} clash report(s) to '{result.TargetDirectory}' with {result.Errors.Count} error(s).");
-
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, ClashStatusFormatter.ExportPartialMessage(result),
-                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-                else
-                {
-                    InvalidateExportStatus();
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, ClashStatusFormatter.ExportFailureMessage(result),
-                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-
-                string emptyWarning = ClashStatusFormatter.EmptySelectionWarning(result.EmptyTestNames);
-                if (emptyWarning != null)
-                {
-                    MessageBox.Show(NavisApplication.Gui.MainWindow, emptyWarning,
-                        "Экспорт отчёта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-            }
-            catch (Exception ex)
-            {
-                InvalidateExportStatus();
-                ShowCommandError("Экспорт отчёта", ex);
-            }
-            finally
-            {
-                operations.Exit();
-                if (activeDocument != null && !activeDocument.IsDisposed)
-                {
-                    UploadClashTestCollectionView(activeDocument);
-                }
-            }
         }
 
 

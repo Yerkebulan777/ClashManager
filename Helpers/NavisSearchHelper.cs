@@ -16,12 +16,13 @@ namespace ClashManager.Helpers
         internal const string LegacyElementCategoryName = "LcRevitData";
         internal const string ElementNamePropertyName = "LcRevitPropertyElementName";
 
-        private static PropertyCategory FindElementCategory(ModelItem item)
+        // The category borrows its collection until its properties have been read.
+        private static PropertyCategory FindElementCategory(PropertyCategoryCollection categories)
         {
-            var categories = item.PropertyCategories;
             return categories.FindCategoryByName(ElementCategoryName)
                 ?? categories.FindCategoryByName(LegacyElementCategoryName);
         }
+
 
         // An empty name is a row with no property picked: the search rejects it, so it must not keep the scan going.
         internal static bool HasProperties<T>(IReadOnlyDictionary<string, T> found, IEnumerable<string> names)
@@ -68,10 +69,12 @@ namespace ClashManager.Helpers
             try
             {
                 search.Selection.SelectAll();
-                var query = new ElementQuery();
-                var rows = BuildRows(conditions, propertiesByName, query);
-                query.Apply(search);
-                return (search, rows);
+                using (var query = new ElementQuery())
+                {
+                    var rows = BuildRows(conditions, propertiesByName, query);
+                    query.Apply(search);
+                    return (search, rows);
+                }
             }
             catch
             {
@@ -95,7 +98,7 @@ namespace ClashManager.Helpers
                 if (!TryReadValue(condition, propertiesByName, out var value, out var property, out var error))
                     throw new InvalidOperationException($"Строка {rows.Count + 1}: {error}");
 
-                terms.Add(condition, new QueryTerm(condition, value));
+                terms.Add(condition, query.CreateTerm(condition, value));
 
                 var saved = condition.Copy();
                 saved.SavedValueType = property.DataType;
@@ -196,25 +199,27 @@ namespace ClashManager.Helpers
             }
 
             SearchConditionComparison comparison = condition.SearchConditionComparison;
-            var sample = property.Value;
-            if (!GetComparisons(sample).Contains(comparison))
+            using (VariantData sample = property.Value)
             {
-                error = "сравнение недоступно для этого свойства.";
-                return false;
-            }
+                if (!GetComparisons(sample).Contains(comparison))
+                {
+                    error = "сравнение недоступно для этого свойства.";
+                    return false;
+                }
 
-            try
-            {
-                metadata = (property.DisplayName, sample.DataType);
-                value = GetVariantData(metadata.DataType, condition.ConditionValue, CultureInfo.CurrentCulture);
-            }
-            catch (Exception ex) when (ex is FormatException || ex is OverflowException)
-            {
-                error = $"неверное значение для свойства «{property.DisplayName}».";
-                return false;
-            }
+                try
+                {
+                    metadata = (property.DisplayName, sample.DataType);
+                    value = GetVariantData(metadata.DataType, condition.ConditionValue, CultureInfo.CurrentCulture);
+                }
+                catch (Exception ex) when (ex is FormatException || ex is OverflowException)
+                {
+                    error = $"неверное значение для свойства «{property.DisplayName}».";
+                    return false;
+                }
 
-            return true;
+                return true;
+            }
         }
 
         // A search row with its parsed value.
@@ -230,8 +235,30 @@ namespace ClashManager.Helpers
             public VariantData Value { get; }
         }
 
-        private sealed class ElementQuery
+        private sealed class ElementQuery : IDisposable
         {
+            // Formula expansion can reuse a term in several alternatives. Own each value once until Apply copies it.
+            private readonly List<VariantData> values = new List<VariantData>();
+
+
+            public QueryTerm CreateTerm(ConditionModel row, VariantData value)
+            {
+                values.Add(value);
+                return new QueryTerm(row, value);
+            }
+
+
+            public void Dispose()
+            {
+                foreach (VariantData value in values)
+                {
+                    value.Dispose();
+                }
+
+                values.Clear();
+            }
+
+
             // Any alternative is a match; the terms of one must all hold.
             private readonly List<List<QueryTerm>> alternatives = new List<List<QueryTerm>>();
 
@@ -310,33 +337,92 @@ namespace ClashManager.Helpers
                 return null;
             }
 
-            using (var search = new Search())
+            // Hiding a parent hides its descendants as well.
+            using (var search = CreatePresetSearch(presets, pruneBelowMatch: true))
             {
-                search.Selection.SelectAll();
-                // Hiding a parent hides its descendants as well.
-                search.PruneBelowMatch = true;
-                var query = new ElementQuery();
-                int rowCount = 0;
-                foreach (var (preset, rows) in SearchPreset.RowsPerPreset(presets, p => p.Rows))
-                {
-                    var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
-                    if (rows.Any(row => !row.IsValidCondition()))
-                        throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
-
-                    rowCount += rows.Count;
-                    var formula = SearchExpression.Parse(rows, out string error);
-                    if (error != null) throw new InvalidOperationException($"Заготовка «{preset.Name}»: {error}");
-                    query.Add(SearchExpression.Map(formula, row =>
-                        new QueryTerm(row, GetVariantData(row.SavedValueType, row.ConditionValue, culture))));
-                }
-
-                query.Apply(search);
                 var matches = search.FindAll(document, false);
                 // Preset names name the document sets the hiding is expected to match, so they go into the log.
                 LogManager.Info(nameof(NavisSearchHelper),
-                    $"Exclusions: presets={presets.Count} [{string.Join("; ", presets.Select(p => p.Name))}], rows={rowCount}, matches={matches.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
+                    $"Exclusions: presets={presets.Count} [{string.Join("; ", presets.Select(p => p.Name))}], rows={presets.Sum(p => p.Rows.Count)}, matches={matches.Count}, elapsedMs={timer.ElapsedMilliseconds}.");
                 return matches;
             }
+        }
+
+
+        // One search for any of the presets. The caller disposes it.
+        private static Search CreatePresetSearch(IEnumerable<SearchPreset> presets, bool pruneBelowMatch)
+        {
+            var search = new Search { PruneBelowMatch = pruneBelowMatch };
+            try
+            {
+                search.Selection.SelectAll();
+                using (var query = new ElementQuery())
+                {
+                    foreach (var (preset, rows) in SearchPreset.RowsPerPreset(presets, p => p.Rows))
+                    {
+                        var culture = preset.CultureName == null ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(preset.CultureName);
+                        if (rows.Any(row => !row.IsValidCondition()))
+                            throw new InvalidOperationException($"Неполное условие в заготовке «{preset.Name}».");
+
+                        var formula = SearchExpression.Parse(rows, out string error);
+                        if (error != null) throw new InvalidOperationException($"Заготовка «{preset.Name}»: {error}");
+                        query.Add(SearchExpression.Map(formula, row =>
+                            query.CreateTerm(row, GetVariantData(row.SavedValueType, row.ConditionValue, culture))));
+                    }
+
+                    query.Apply(search);
+                }
+
+                return search;
+            }
+            catch
+            {
+                search.Dispose();
+                throw;
+            }
+        }
+
+
+        // Changed models are searched again. A pane that is only shown again applies the presets to files it has
+        // not seen: hiding once more would undo what the user has shown since.
+        internal static bool ShouldApplyPresets(IReadOnlyList<string> appliedFiles, IReadOnlyList<string> currentFiles,
+            bool modelsChanged)
+        {
+            return currentFiles.Count > 0
+                && (modelsChanged || currentFiles.Except(appliedFiles, StringComparer.OrdinalIgnoreCase).Any());
+        }
+
+
+        // New and reloaded models: every saved preset gets its search set and its matches are hidden.
+        // A set already named as the preset is left alone: it may be the user's own.
+        internal static void ApplyPresets(Document document, bool hide = true)
+        {
+            var timer = Stopwatch.StartNew();
+            var taken = new HashSet<string>(ReservedNames(document), StringComparer.OrdinalIgnoreCase);
+            int added = 0;
+            foreach (SearchPreset preset in SearchPreset.Load())
+            {
+                if (taken.Contains(preset.Name)) continue;
+                using (var search = CreatePresetSearch(new[] { preset }, pruneBelowMatch: false))
+                using (var set = new SelectionSet(search) { DisplayName = preset.Name })
+                {
+                    document.SelectionSets.AddCopy(set);
+                    added++;
+                }
+            }
+
+            int hidden = 0;
+            if (hide)
+            {
+                using (var matches = FindExclusions(document))
+                {
+                    hidden = matches?.Count ?? 0;
+                    if (hidden > 0) document.Models.SetHidden(matches, true);
+                }
+            }
+
+            LogManager.Info(nameof(NavisSearchHelper),
+                $"Presets applied: setsAdded={added}, hidden={hidden}, elapsedMs={timer.ElapsedMilliseconds}.");
         }
 
 
@@ -486,11 +572,10 @@ namespace ClashManager.Helpers
         }
 
 
-        // Puts the set where the one of the same name stood; what it removed comes back if a step fails.
+        // Puts the set where the one of the same name stood; older entries under the legacy name go away.
         private static void SaveSearchSet(Document document, SelectionSet set, string legacyName)
         {
-            var sets = document.SelectionSets;
-            var items = sets.Value;
+            var items = document.SelectionSets.Value;
             var matches = new List<int>();
             var stale = new List<int>();
             for (int i = 0; i < items.Count; i++)
@@ -500,55 +585,7 @@ namespace ClashManager.Helpers
                 else if (items[i].DisplayName == legacyName) stale.Add(i);
             }
 
-            if (matches.Count == 0 && stale.Count == 0)
-            {
-                sets.AddCopy(set);
-                return;
-            }
-
-            // Remove older duplicates from the end so the first one keeps its position.
-            var doomed = new List<int>(stale);
-            if (matches.Count > 0) doomed.AddRange(matches.Skip(1));
-            doomed.Sort((a, b) => b.CompareTo(a));
-            var removed = new Stack<(int Index, SavedItem Copy)>();
-            try
-            {
-                foreach (int index in doomed)
-                {
-                    var copy = sets.Value[index].CreateCopy();
-                    try
-                    {
-                        int count = sets.Value.Count;
-                        sets.RemoveAt(index);
-                        if (sets.Value.Count == count)
-                            throw new InvalidOperationException($"Не удалось удалить дубликат «{set.DisplayName}».");
-                    }
-                    catch
-                    {
-                        copy.Dispose();
-                        throw;
-                    }
-                    removed.Push((index, copy));
-                }
-                if (matches.Count > 0)
-                {
-                    // Removals below the first match shift it: compensate before replacing.
-                    int target = matches[0] - doomed.Count(index => index < matches[0]);
-                    sets.ReplaceWithCopy(target, set);
-                }
-                else sets.AddCopy(set);
-            }
-            catch
-            {
-                foreach (var item in removed)
-                    sets.InsertCopy(item.Index, item.Copy);
-                throw;
-            }
-            finally
-            {
-                foreach (var item in removed)
-                    item.Copy.Dispose();
-            }
+            SelectionSetWriter.Replace(document, set, matches, stale);
         }
 
 

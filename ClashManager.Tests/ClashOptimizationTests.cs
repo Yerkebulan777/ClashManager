@@ -150,12 +150,11 @@ namespace ClashManager.Tests
                 Assert.Equal(expected[i].Source, plan[i].Source.Name);
                 Assert.Equal(expected[i].TargetDiscipline, plan[i].TargetDiscipline);
                 Assert.Equal(expected[i].Targets, plan[i].Targets.Select(t => t.Name).ToArray());
-                Assert.Equal(expected[i].Targets, plan[i].AllTargets.Select(t => t.Name).ToArray());
             }
         }
 
         [Fact]
-        public void PlanModelGroups_MultiBuildingScenario_PrunesDisjointBuildingsWhilePreservingAllTargets()
+        public void PlanModelGroups_MultiBuildingScenario_PrunesDisjointBuildings()
         {
             Bounds3D bldg1 = Bounds3D.FromMinMax(0, 0, 0, 50, 50, 30);
             Bounds3D bldg2 = Bounds3D.FromMinMax(200, 0, 0, 250, 50, 30);
@@ -177,15 +176,12 @@ namespace ClashManager.Tests
             PlannedModelGroup<FakeModel> b1ArVsAr = plan.Single(g => g.Source.Name == "B1_AR" && g.TargetDiscipline == Discipline.Architecture);
             Assert.False(b1ArVsAr.HasOverlappingTargets);
             Assert.Empty(b1ArVsAr.Targets);
-            Assert.Single(b1ArVsAr.AllTargets);
-            Assert.Equal("B2_AR", b1ArVsAr.AllTargets[0].Name);
             Assert.Equal(1, b1ArVsAr.PrunedTargetCount);
 
             PlannedModelGroup<FakeModel> b1ArVsKr = plan.Single(g => g.Source.Name == "B1_AR" && g.TargetDiscipline == Discipline.StructuralDesign);
             Assert.True(b1ArVsKr.HasOverlappingTargets);
             Assert.Single(b1ArVsKr.Targets);
             Assert.Equal("B1_KR", b1ArVsKr.Targets[0].Name);
-            Assert.Equal(2, b1ArVsKr.AllTargets.Count);
             Assert.Equal(1, b1ArVsKr.PrunedTargetCount);
 
             PlannedModelGroup<FakeModel> b1KrVsAr = plan.Single(g => g.Source.Name == "B1_KR" && g.TargetDiscipline == Discipline.Architecture);
@@ -260,33 +256,43 @@ namespace ClashManager.Tests
         }
 
         [Theory]
-        [InlineData("3240_01_03_S1_AR_01_M3 vs Architecture", true, "3240_01_03_S1_AR_01_M3 vs Architecture", false)]
-        [InlineData("Model vs HVACSystems", true, "Model vs HVACSystems", false)]
-        [InlineData("Model / Пожарная сигнализация (ПС)", true, "Model / Пожарная сигнализация (ПС)", false)]
-        [InlineData("A vs B vs Architecture", true, "A vs B vs Architecture", false)]
-        [InlineData("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture", true, "3240_01_03_S1_AR_01_M3 vs Architecture", true)]
-        [InlineData("[CM] LegacyTest", true, "LegacyTest", true)]
-        [InlineData("Custom Check", false, "", false)]
-        [InlineData("AR vs KR", false, "", false)]
-        [InlineData("Model vs Undefined", false, "", false)]
-        [InlineData(" vs Architecture", false, "", false)]
-        [InlineData("", false, "", false)]
-        [InlineData(null, false, "", false)]
-        [InlineData("[CM] ", false, "", false)]
-        public void TryExtractManagedTestKey_RecognizesUnprefixedAndLegacyTestsOnly(
-            string displayName,
-            bool expectedMatch,
-            string expectedKey,
-            bool expectedIsLegacy)
+        [InlineData("3240_01_03_S1_AR_01_M3 vs Architecture", true)]
+        [InlineData("Model vs HVACSystems", true)]
+        [InlineData("Model / Пожарная сигнализация (ПС)", true)]
+        [InlineData("M / Системы связи (СС)", true)]
+        [InlineData("M / Отопление и вентиляция (ОВ)", true)]
+        [InlineData("M / Водоснабжение и канализация (ВК)", true)]
+        [InlineData("M / Отопление, вентиляция и кондиционирование (ОВиК)", true)]
+        [InlineData("M / Архитектура", true)]
+        [InlineData("A vs B vs Architecture", true)]
+        [InlineData("[CM] 3240_01_03_S1_AR_01_M3 vs Architecture", true)]
+        [InlineData("[CM] LegacyTest", true)]
+        [InlineData("Custom Check", false)]
+        [InlineData("АР Стены/МЕР Трубы", false)]
+        [InlineData("AR vs KR", false)]
+        [InlineData("Model vs Undefined", false)]
+        [InlineData(" vs Architecture", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        [InlineData("[CM] ", false)]
+        public void IsManagedTestName_RecognizesUnprefixedAndLegacyTestsOnly(string displayName, bool expected)
         {
-            bool matched = ClashTestOptimizationHelper.TryExtractManagedTestKey(
-                displayName,
-                out string key,
-                out bool isLegacyPrefixed);
+            Assert.Equal(expected, ClashTestOptimizationHelper.IsManagedTestName(displayName));
+        }
 
-            Assert.Equal(expectedMatch, matched);
-            Assert.Equal(expectedKey, key);
-            Assert.Equal(expectedIsLegacy, isLegacyPrefixed);
+        [Theory]
+        [InlineData(Discipline.Architecture, Discipline.Architecture, 1.0, 100.0)]
+        [InlineData(Discipline.Architecture, Discipline.Architecture, 0.5, 50.0)]
+        [InlineData(Discipline.Architecture, Discipline.StructuralDesign, 1.0, 50.0)]
+        [InlineData(Discipline.StructuralDesign, Discipline.Architecture, 1.0, 50.0)]
+        [InlineData(Discipline.HeatingVentilation, Discipline.HVACSystems, 2.0, 100.0)]
+        public void PlannedTolerance_IsStandardForArchitecturePairsAndCriticalOtherwise(
+            Discipline source,
+            Discipline target,
+            double millimetersToDocument,
+            double expected)
+        {
+            Assert.Equal(expected, ClashTestOptimizationHelper.GetPlannedTolerance(source, target, millimetersToDocument));
         }
     }
 }

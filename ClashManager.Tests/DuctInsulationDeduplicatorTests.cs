@@ -340,14 +340,13 @@ namespace ClashManager.Tests
             {
                 HasEnoughModels = true,
                 ExecutedTestIds = new Guid[2],
-                SkippedUpToDateCount = 1,
                 RemovedDuplicateCount = 3,
                 Elapsed = TimeSpan.FromSeconds(4.2)
             };
 
             string seconds = (4.2).ToString("F1", CultureInfo.CurrentCulture);
             Assert.Equal(
-                $"Проверки обновлены за {seconds} с: выполнено 2, актуальных 1, удалено дублей изоляции: 3.",
+                $"Проверки обновлены за {seconds} с: выполнено 2, удалено дублей изоляции: 3.",
                 ClashStatusFormatter.ClashUpdateText(rebuild));
 
             string tooltip = ClashStatusFormatter.ClashUpdateToolTip(rebuild);
