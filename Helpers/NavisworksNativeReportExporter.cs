@@ -174,6 +174,13 @@ namespace ClashManager.Helpers
                     flag => flag.GetEnabled(),
                     (flag, enabled) => flag.SetEnabled(enabled));
 
+                // Resolved clashes are history: Excel and the counts skip them too (ClashDetectHelpers.IsOpen).
+                // The flags come in the order of ClashResultStatus.
+                using (var resolved = LcClClashReport.GetStatusFlag((int)ClashResultStatus.Resolved))
+                {
+                    resolved.SetEnabled(false);
+                }
+
                 if (format == ClashExportFormat.Xml)
                 {
                     originalReportFields = CaptureAndEnableAll(
