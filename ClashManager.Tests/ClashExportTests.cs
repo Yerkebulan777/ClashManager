@@ -509,6 +509,17 @@ namespace ClashManager.Tests
             }
         }
 
+        [Theory]
+        [InlineData(3, 127)]
+        [InlineData(1, 0)]
+        public void ChecksDoneText_ShowsCountsBeforeTheReport(int tests, int clashes)
+        {
+            string text = ClashStatusFormatter.ChecksDoneText(tests, clashes);
+
+            Assert.Contains($"проверок: {tests}, коллизий: {clashes}", text);
+        }
+
+
         [Fact]
         public void EmptySelectionWarning_NamesTheTests()
         {
@@ -538,28 +549,15 @@ namespace ClashManager.Tests
         }
 
         [Fact]
-        public void SelectReportTests_DropsExcludedAndKeepsOrder()
-        {
-            var tests = new[] { "A", "B", "C" }
-                .Select(name => new ClashReportTest(name, 0.0, null, 0))
-                .ToArray();
-
-            Assert.Equal(new[] { "A", "C" },
-                ExportHelpers.SelectReportTests(tests, new HashSet<string> { "B", "Gone" }).Select(test => test.Name));
-            Assert.Equal(3, ExportHelpers.SelectReportTests(tests, new HashSet<string>()).Count);
-        }
-
-        [Fact]
-        public void AssignFileStems_KeepsSuffixWhenAnEarlierTestIsExcluded()
+        public void AssignFileStems_CollidingNamesGetNumberedSuffix()
         {
             var tests = new[] { "A/B", "A:B" }
                 .Select(name => new ClashReportTest(name, 0.0, null, 0))
                 .ToArray();
 
             var stems = ClashReportFileWriter.AssignFileStems(tests);
-            var selected = ExportHelpers.SelectReportTests(tests, new HashSet<string> { "A/B" });
 
-            Assert.Equal("A_B (2)", stems[selected.Single()]);
+            Assert.Equal("A_B (2)", stems[tests[1]]);
         }
 
         [Fact]

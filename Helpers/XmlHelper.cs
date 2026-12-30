@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Xml.Linq;
 using System.Xml.Serialization;
 
 
@@ -19,6 +20,16 @@ namespace ClashManager.Helpers
             using (StreamReader reader = File.OpenText(filePath))
             {
                 return (List<T>)serializer.Deserialize(reader);
+            }
+        }
+
+
+        // Allows a writer to replace the file while this reader finishes the old snapshot.
+        internal static XElement LoadShared(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                return XElement.Load(stream);
             }
         }
 

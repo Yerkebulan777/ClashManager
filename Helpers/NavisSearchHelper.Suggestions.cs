@@ -15,7 +15,10 @@ namespace ClashManager.Helpers
         // Only text, integer and boolean properties get value suggestions: exact doubles and dates are not worth picking from a list.
         internal static bool SupportsSuggestions(DataProperty property)
         {
-            return ToSuggestion(property?.Value) != null;
+            using (VariantData value = property?.Value)
+            {
+                return ToSuggestion(value) != null;
+            }
         }
 
 
@@ -40,16 +43,21 @@ namespace ClashManager.Helpers
             {
                 PropertyName = property.Name;
                 // A boolean has two values at most: stop as soon as both are seen.
-                this.maxValues = property.Value.IsBoolean ? 2 : maxValues;
+                using (VariantData value = property.Value)
+                {
+                    this.maxValues = value.IsBoolean ? 2 : maxValues;
+                }
                 search = new Search { PruneBelowMatch = false };
                 try
                 {
                     search.Selection.SelectAll();
-                    var query = new ElementQuery();
-                    // A row that cannot be built drops out like an unfilled one.
-                    query.Add(SearchExpression.Map(filter, row =>
-                        TryReadValue(row, propertiesByName, out var value, out _, out _) ? new QueryTerm(row, value) : null));
-                    query.Apply(search, PropertyName);
+                    using (var query = new ElementQuery())
+                    {
+                        // A row that cannot be built drops out like an unfilled one.
+                        query.Add(SearchExpression.Map(filter, row =>
+                            TryReadValue(row, propertiesByName, out var value, out _, out _) ? query.CreateTerm(row, value) : null));
+                        query.Apply(search, PropertyName);
+                    }
                     items = search.FindIncremental(document, false).GetEnumerator();
                 }
                 catch

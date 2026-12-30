@@ -1,47 +1,45 @@
 using System.Collections.Generic;
 using Autodesk.Navisworks.Api.Clash;
 using ClashManager.Helpers;
+using ClashManager.ViewModels;
 
 
 namespace ClashManager.Models
 {
-    public sealed class ClashTestModel
+    public sealed class ClashTestModel : ViewModelBase
     {
         public string DisplayName { get; }
         public ClashTestStatus Status { get; }
         public int ResultCount { get; }
 
-        // Reads and writes the shared set, so the choice survives the list being rebuilt.
-        public bool IsInReport
+        private bool isIncluded;
+
+        // Notify only rows whose saved state changed, including edits from another window.
+        public bool IsIncluded
         {
-            get => !_excludedFromReport.Contains(DisplayName);
-            set
+            get => isIncluded;
+            internal set
             {
-                if (value)
+                if (isIncluded != value)
                 {
-                    _excludedFromReport.Remove(DisplayName);
-                }
-                else
-                {
-                    _excludedFromReport.Add(DisplayName);
+                    isIncluded = value;
+                    OnPropertyChanged(nameof(IsIncluded));
                 }
             }
         }
 
-        private readonly ISet<string> _excludedFromReport;
-
         // A test the next export will create; the document does not have it yet.
-        internal ClashTestModel(string displayName, ISet<string> excludedFromReport)
+        internal ClashTestModel(string displayName, ISet<string> includedTests)
         {
-            _excludedFromReport = excludedFromReport;
             DisplayName = displayName;
+            IsIncluded = includedTests.Contains(DisplayName);
             Status = ClashTestStatus.New;
         }
 
-        internal ClashTestModel(ClashTest test, ISet<string> excludedFromReport)
+        internal ClashTestModel(ClashTest test, ISet<string> includedTests)
         {
-            _excludedFromReport = excludedFromReport;
             DisplayName = test.DisplayName;
+            IsIncluded = includedTests.Contains(DisplayName);
             Status = test.Status;
             ResultCount = ClashDetectHelpers.CountClashResults(test);
         }

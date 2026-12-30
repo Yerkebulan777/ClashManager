@@ -15,6 +15,21 @@ namespace ClashManager.View
         // Both set while the view is isolated.
         private Document isolatedDocument;
         private List<ModelItem> hiddenBeforeIsolation;
+        // The files of an isolated view not yet returned. A model change forgets how to return it,
+        // but what it hid may stay hidden.
+        private string[] isolatedFiles;
+
+
+        // Hiding preset matches over such a view could leave nothing on screen. Other files end it.
+        private bool IsViewLeftIsolated(string[] currentFiles)
+        {
+            if (isolatedFiles != null && !isolatedFiles.Intersect(currentFiles, StringComparer.OrdinalIgnoreCase).Any())
+            {
+                isolatedFiles = null;
+            }
+
+            return isolatedFiles != null;
+        }
 
 
         private void UpdateIsolateButton()
@@ -30,6 +45,7 @@ namespace ClashManager.View
         {
             isolatedDocument = document;
             hiddenBeforeIsolation = hiddenBefore;
+            isolatedFiles = ModelFiles(document);
             // Not tied to the pane being shown: the files may change while it is hidden.
             document.Models.CollectionChanged += IsolatedModelsChanged;
             UpdateIsolateButton();
@@ -86,6 +102,7 @@ namespace ClashManager.View
             }
 
             NavisSearchHelper.RestoreVisibility(isolatedDocument, hiddenBeforeIsolation);
+            isolatedFiles = null;
             ForgetIsolation();
         }
 

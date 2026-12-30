@@ -1,4 +1,5 @@
 using ClashManager.Helpers;
+using ClashManager.Models;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -125,6 +126,159 @@ namespace ClashManager.Tests
                 () => BackgroundClashRun.Finish(done, new List<string>(), errors));
             Assert.Equal("NWF сохранён. Высокая критичность: Excel занят", error.Message);
         }
+
+        [Theory]
+        [InlineData(ClashExportFormat.Html, true)]
+        [InlineData(ClashExportFormat.Xml, false)]
+        [InlineData(ClashExportFormat.ExcelOnly, false)]
+        public void Read_RestoresSavedReportOptions(ClashExportFormat format, bool group)
+        {
+            string path = Path.Combine(_tempDir, "options.xml");
+            new ClashRunOptions(format, group).Save(path);
+            var restored = ClashRunOptions.Read(path);
+            Assert.Equal(format, restored.Format);
+            Assert.Equal(group, restored.GroupResults);
+        }
+
+
+        [Theory]
+        [InlineData("A,B,C", "A", 2)]
+        [InlineData("A,B", "A,B,New", 0)]
+        [InlineData("A", "", 1)]
+        [InlineData("", "A", 0)]
+        public void CountDropped_CountsDocumentTestsWithoutMark(string existing, string marked, int expected)
+        {
+            var separator = new[] { ',' };
+            Assert.Equal(expected, ClashTestSelection.CountDropped(
+                existing.Split(separator, StringSplitOptions.RemoveEmptyEntries),
+                new HashSet<string>(marked.Split(separator, StringSplitOptions.RemoveEmptyEntries))));
+        }
+
+
+        [Theory]
+        [InlineData("Other", "A", true, "A,Other")]
+        [InlineData("A,B,Other", "A", false, "B,Other")]
+        [InlineData("Other", "A,B", true, "A,B,Other")]
+        [InlineData("A,Other", "A,B", false, "Other")]
+        public void Save_AppliesOnlyEditedTests(string saved, string changed, bool include, string expected)
+        {
+            string path = Path.Combine(_tempDir, "high.xml");
+            ClashTestSelection.Update(path, names => names.UnionWith(saved.Split(',')));
+
+            ClashTestSelection.Save(path, changed.Split(',').ToDictionary(name => name, name => include));
+
+            Assert.True(ClashTestSelection.Read(path).SetEquals(expected.Split(',')));
+        }
+
+
+        [Theory]
+        [InlineData("<selection><test>A")]
+        [InlineData("<other />")]
+        public void Save_DamagedFileNamesItAndStaysUntouched(string content)
+        {
+            string path = Path.Combine(_tempDir, "damaged.xml");
+            File.WriteAllText(ClashTestSelection.GetPath(path), content);
+
+            var error = Assert.Throws<InvalidDataException>(
+                () => ClashTestSelection.Save(path, new Dictionary<string, bool> { { "A", true } }));
+
+            Assert.Contains(ClashTestSelection.GetPath(path), error.Message);
+
+            Assert.Equal(content, File.ReadAllText(ClashTestSelection.GetPath(path)));
+        }
+
+
+        [Theory]
+        [InlineData("<exchange units='mm'><clashtest name='A'")]
+        [InlineData("<exchange units='mm' />")]
+        public void SaveTemplate_BrokenSourceKeepsWorkingTarget(string content)
+        {
+            string source = Path.Combine(_tempDir, "new.xml");
+            string target = Path.Combine(_tempDir, "high.xml");
+            const string working = "<exchange units='mm'><clashtest name='A'/></exchange>";
+            File.WriteAllText(source, content);
+            File.WriteAllText(target, working);
+
+            Assert.ThrowsAny<Exception>(() => ClashTemplateStore.SaveTemplate(source, target));
+
+            Assert.Equal(working, File.ReadAllText(target));
+        }
+
+
+        [Theory]
+        [InlineData("B", true, true)]
+        [InlineData("A", false, true)]
+        [InlineData("A", true, false)]
+        [InlineData("B", false, false)]
+        public void Record_KeepsOnlyDifferencesFromSaved(string name, bool include, bool pending)
+        {
+            var saved = new HashSet<string> { "A" };
+            var edits = new Dictionary<string, bool>();
+
+            ClashTestSelection.Record(edits, saved, name, include);
+            Assert.Equal(pending, edits.ContainsKey(name));
+
+            // A click back to the saved state leaves nothing to save.
+            ClashTestSelection.Record(edits, saved, name, saved.Contains(name));
+            Assert.Empty(edits);
+        }
+
+
+        [Theory]
+        [InlineData("A", "B")]
+        [InlineData("Первый", "Второй")]
+        public void Update_ConcurrentClicksPreserveBothNames(string first, string second)
+        {
+            string path = Path.Combine(_tempDir, "high.xml");
+            System.Threading.Tasks.Parallel.Invoke(
+                () => ClashTestSelection.Update(path, names => names.Add(first)),
+                () => ClashTestSelection.Update(path, names => names.Add(second)));
+
+            Assert.True(ClashTestSelection.Read(path).SetEquals(new[] { first, second }));
+        }
+
+
+        [Theory]
+        [InlineData("A", "B")]
+        [InlineData("Проверка & 1", "Проверка 2")]
+        public void ReadSelections_RestoresOnlySavedNamesStillInTemplate(string selected, string added)
+        {
+            string path = Path.Combine(_tempDir, "high.xml");
+            string other = Path.Combine(_tempDir, "medium.xml");
+            ClashTestSelection.Update(path, names => names.UnionWith(new[] { selected, "Removed" }));
+            new XElement("exchange", new XElement("clashtest", new XAttribute("name", selected)),
+                new XElement("clashtest", new XAttribute("name", added))).Save(path);
+
+            File.Copy(path, other);
+            var warnings = new List<string>();
+            var selection = Assert.Single(BackgroundClashRun.ReadSelections(new[] { path, other }, warnings));
+            File.WriteAllText(path, "<exchange/>");
+            ClashTestSelection.Update(path, names => names.Clear());
+            Assert.Equal(path, selection.Path);
+            Assert.Equal(selected, Assert.Single(selection.Included));
+            Assert.Single(ClashExchangeXml.ReadTemplateTests(selection.Root, selection.Included));
+            Assert.Single(warnings);
+            Assert.Empty(ClashTestSelection.Read(other));
+        }
+
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ReadSelections_NoSavedChecksStopsRun(bool cleared)
+        {
+            string path = Path.Combine(_tempDir, "high.xml");
+            File.WriteAllText(path, "<exchange><clashtest name='A'/></exchange>");
+            if (cleared)
+            {
+                ClashTestSelection.Update(path, names => names.Add("A"));
+                ClashTestSelection.Update(path, names => names.Clear());
+            }
+
+            Assert.Throws<InvalidOperationException>(() =>
+                BackgroundClashRun.ReadSelections(new[] { path }, new List<string>()));
+        }
+
 
         [Fact]
         public void SelectTemplates_TakesHighAndMediumOnly()

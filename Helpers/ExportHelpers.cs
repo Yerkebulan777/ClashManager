@@ -31,6 +31,7 @@ namespace ClashManager.Helpers
         public IReadOnlyList<string> SavedFiles { get; }
         public IReadOnlyList<string> Errors { get; }
         public int RemovedDuplicateCount { get; }
+        internal int TotalClashes { get; set; }
         // Set when the user cancelled the export; a cancel is not an error.
         public string CancelNotice { get; }
         // Reported tests with an empty side: their zero clashes mean nothing was checked.
@@ -203,10 +204,10 @@ namespace ClashManager.Helpers
 
         internal static ClashReportBatchExportResult ExportNextToDocument(
             Document doc,
+            DocumentReportTarget target,
             ClashExportFormat format,
-            string templateName,
             int removedDuplicates,
-            ICollection<string> excludedTestNames)
+            IReadOnlyCollection<Guid> executedTestIds)
         {
             if (doc == null || doc.IsDisposed)
             {
@@ -216,36 +217,31 @@ namespace ClashManager.Helpers
 
             Stopwatch exportTimer = Stopwatch.StartNew();
             string documentPath = string.Empty;
-            string targetDirectory = string.Empty;
+            string targetDirectory = target.DirectoryPath;
             List<string> savedFiles = new List<string>();
             List<string> errors = new List<string>();
             string cancelNotice = null;
+            int totalClashes = 0;
             IReadOnlyList<ClashReportTest> emptyTests = Array.Empty<ClashReportTest>();
             try
             {
                 documentPath = GetDocumentFilePath(doc);
-                if (!TryResolveDocumentReportTarget(documentPath, templateName, out DocumentReportTarget target, out string error))
-                {
-                    LogManager.Warn(nameof(ExportHelpers), $"Report export aborted: invalid document target for docPath='{documentPath}', template='{templateName ?? string.Empty}'.");
-                    return new ClashReportBatchExportResult(string.Empty, Array.Empty<string>(), new[] { error });
-                }
-
-                targetDirectory = target.DirectoryPath;
                 LogManager.Info(nameof(ExportHelpers),
-                    $"Starting report export: format={format}, template='{templateName ?? DefaultTemplateFolderName}', docPath='{documentPath}', targetDir='{targetDirectory}', excluded={excludedTestNames?.Count ?? 0}.");
+                    $"Starting report export: format={format}, docPath='{documentPath}', targetDir='{targetDirectory}', requested={executedTestIds.Count}.");
                 Stopwatch buildTimer = Stopwatch.StartNew();
-                IReadOnlyList<ClashReportTest> allTests = ClashReportBuilder.Build(doc);
-                IReadOnlyList<ClashReportTest> tests = SelectReportTests(allTests, excludedTestNames);
-                LogManager.Info(nameof(ExportHelpers), $"Built clash report data for {allTests.Count} test(s) in {buildTimer.ElapsedMilliseconds} ms.");
+                IReadOnlyList<ClashReportTest> tests = ClashReportBuilder.Build(doc, executedTestIds);
+                LogManager.Info(nameof(ExportHelpers), $"Report data ready: tests={tests.Count}, elapsedMs={buildTimer.ElapsedMilliseconds}.");
 
-                // The rebuild can leave only unchecked names; an empty report must not replace the previous one.
-                if (tests.Count == 0 && allTests.Count > 0)
+                // Never clear previous reports if the executed tests can no longer be resolved.
+                if (tests.Count == 0 || tests.Count != executedTestIds.Count)
                 {
-                    LogManager.Warn(nameof(ExportHelpers), $"Report export aborted: all {allTests.Count} test(s) are excluded from the report.");
-                    errors.Add("Все созданные проверки сняты с отчёта. Прежние отчёты не изменены.");
+                    LogManager.Warn(nameof(ExportHelpers),
+                        $"Report export aborted: executed={executedTestIds.Count}, resolved={tests.Count}.");
+                    errors.Add("Не удалось получить результаты всех выполненных проверок. Прежние отчёты не изменены.");
                     return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates);
                 }
 
+                totalClashes = tests.Sum(test => test.TotalCount);
                 emptyTests = tests.Where(test => test.HasEmptySelection).ToList();
                 if (emptyTests.Count > 0)
                 {
@@ -273,7 +269,7 @@ namespace ClashManager.Helpers
                         }
                         else
                         {
-                            Dictionary<ClashReportTest, string> fileStems = ClashReportFileWriter.AssignFileStems(allTests);
+                            Dictionary<ClashReportTest, string> fileStems = ClashReportFileWriter.AssignFileStems(tests);
                             string nativeDirectory = format == ClashExportFormat.Html ? target.HtmlDirectoryPath : target.XmlDirectoryPath;
                             string extension = "." + format.ToString().ToLowerInvariant();
                             attemptedNativeFiles.AddRange(testsWithClashes.Select(test => Path.Combine(nativeDirectory, fileStems[test] + extension)));
@@ -320,7 +316,8 @@ namespace ClashManager.Helpers
             return new ClashReportBatchExportResult(targetDirectory, savedFiles, errors, removedDuplicates, cancelNotice,
                 emptyTests.Select(test => test.Name).ToList())
             {
-                EmptyTests = emptyTests
+                EmptyTests = emptyTests,
+                TotalClashes = totalClashes
             };
         }
 
@@ -396,13 +393,6 @@ namespace ClashManager.Helpers
                 LogManager.Warn(nameof(ExportHelpers), $"Unresolved cleanup failures in '{targetDirectory}': {preview}");
                 errors.Add($"Не удалось удалить прежние файлы из папки отчёта: {preview}. Закройте их и повторите экспорт.");
             }
-        }
-
-        public static IReadOnlyList<ClashReportTest> SelectReportTests(
-            IReadOnlyList<ClashReportTest> tests,
-            ICollection<string> excludedTestNames)
-        {
-            return tests.Where(test => !excludedTestNames.Contains(test.Name)).ToList();
         }
 
         internal static void RetryExcelReport(

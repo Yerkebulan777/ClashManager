@@ -119,19 +119,18 @@ namespace ClashManager.Helpers
             T source,
             Discipline targetDiscipline,
             IReadOnlyList<T> targets,
-            IReadOnlyList<T> allTargets)
+            int prunedTargetCount)
         {
             Source = source;
             TargetDiscipline = targetDiscipline;
             Targets = targets;
-            AllTargets = allTargets;
+            PrunedTargetCount = prunedTargetCount;
         }
 
         public T Source { get; }
         public Discipline TargetDiscipline { get; }
         public IReadOnlyList<T> Targets { get; }
-        public IReadOnlyList<T> AllTargets { get; }
-        public int PrunedTargetCount => AllTargets.Count - Targets.Count;
+        public int PrunedTargetCount { get; }
         public bool HasOverlappingTargets => Targets.Count > 0;
     }
 
@@ -139,21 +138,23 @@ namespace ClashManager.Helpers
     {
         public const double SpatialIntersectionEpsilon = 1e-6;
         public const string LegacyGeneratedTestPrefix = "[CM] ";
+        private const double CriticalToleranceMm = 50;
+        private const double StandardToleranceMm = 100;
         private const string LegacyTestNameSeparator = " vs ";
         private const string TestNameSeparator = " / ";
         private static readonly Discipline[] DefinedDisciplines = Enum.GetValues(typeof(Discipline))
             .Cast<Discipline>()
             .Where(discipline => discipline != Discipline.Undefined)
             .ToArray();
-        private static readonly Dictionary<string, Discipline> DisciplinesByDisplayName = DefinedDisciplines
-            .ToDictionary(DisciplineNames.GetDisplayName, StringComparer.Ordinal);
-        private static readonly Dictionary<string, Discipline> DisciplinesByFormerDisplayName = new Dictionary<string, Discipline>(StringComparer.Ordinal)
+        // Current and former display names: the suffixes of the "<source> / <discipline>" tests the plugin creates.
+        private static readonly HashSet<string> ManagedDisplayNames = new HashSet<string>(
+            DefinedDisciplines.Select(DisciplineNames.GetDisplayName), StringComparer.Ordinal)
         {
-            { "Системы связи (СС)", Discipline.CommunicationSystems },
-            { "Отопление и вентиляция (ОВ)", Discipline.HeatingVentilation },
-            { "Водоснабжение и канализация (ВК)", Discipline.PlumbingSystems },
-            { "Отопление, вентиляция и кондиционирование (ОВиК)", Discipline.HVACSystems },
-            { "Пожарная сигнализация (ПС)", Discipline.FireAlarmSystems }
+            "Системы связи (СС)",
+            "Отопление и вентиляция (ОВ)",
+            "Водоснабжение и канализация (ВК)",
+            "Отопление, вентиляция и кондиционирование (ОВиК)",
+            "Пожарная сигнализация (ПС)"
         };
         private static readonly HashSet<string> LegacyDisciplineNames = new HashSet<string>(
             DefinedDisciplines.Select(discipline => discipline.ToString()), StringComparer.Ordinal)
@@ -166,29 +167,9 @@ namespace ClashManager.Helpers
             return sourceName + TestNameSeparator + DisciplineNames.GetDisplayName(discipline);
         }
 
-        internal static string GetManagedTestIdentity(string name)
+        // Tells the plugin's own tests from the ones a user created.
+        public static bool IsManagedTestName(string displayName)
         {
-            int separatorIndex = name.LastIndexOf(TestNameSeparator, StringComparison.Ordinal);
-            if (separatorIndex <= 0)
-            {
-                return name;
-            }
-
-            string displayName = name.Substring(separatorIndex + TestNameSeparator.Length);
-            if (DisciplinesByDisplayName.TryGetValue(displayName, out Discipline discipline)
-                || DisciplinesByFormerDisplayName.TryGetValue(displayName, out discipline))
-            {
-                return name.Substring(0, separatorIndex) + LegacyTestNameSeparator + discipline;
-            }
-
-            return name;
-        }
-
-        public static bool TryExtractManagedTestKey(string displayName, out string key, out bool isLegacyPrefixed)
-        {
-            key = string.Empty;
-            isLegacyPrefixed = false;
-
             if (string.IsNullOrWhiteSpace(displayName))
             {
                 return false;
@@ -196,29 +177,34 @@ namespace ClashManager.Helpers
 
             if (displayName.StartsWith(LegacyGeneratedTestPrefix, StringComparison.Ordinal))
             {
-                string stripped = displayName.Substring(LegacyGeneratedTestPrefix.Length);
-                if (string.IsNullOrWhiteSpace(stripped))
-                {
-                    return false;
-                }
-
-                key = stripped;
-                isLegacyPrefixed = true;
-                return true;
+                return !string.IsNullOrWhiteSpace(displayName.Substring(LegacyGeneratedTestPrefix.Length));
             }
 
-            string identity = GetManagedTestIdentity(displayName);
-            int sepIndex = identity.LastIndexOf(LegacyTestNameSeparator, StringComparison.Ordinal);
-            if (sepIndex <= 0
-                || string.IsNullOrWhiteSpace(identity.Substring(0, sepIndex))
-                || !LegacyDisciplineNames.Contains(identity.Substring(sepIndex + LegacyTestNameSeparator.Length)))
+            int slash = displayName.LastIndexOf(TestNameSeparator, StringComparison.Ordinal);
+            if (slash > 0 && ManagedDisplayNames.Contains(displayName.Substring(slash + TestNameSeparator.Length)))
             {
-                return false;
+                return !string.IsNullOrWhiteSpace(displayName.Substring(0, slash));
             }
 
-            key = displayName;
-            return true;
+            int versus = displayName.LastIndexOf(LegacyTestNameSeparator, StringComparison.Ordinal);
+            return versus > 0
+                && !string.IsNullOrWhiteSpace(displayName.Substring(0, versus))
+                && LegacyDisciplineNames.Contains(displayName.Substring(versus + LegacyTestNameSeparator.Length));
         }
+
+        // Two architecture models tolerate more overlap than a pair with engineering systems.
+        internal static double GetPlannedTolerance(
+            Discipline sourceDiscipline,
+            Discipline targetDiscipline,
+            double millimetersToDocument)
+        {
+            double toleranceMm = sourceDiscipline == Discipline.Architecture
+                && targetDiscipline == Discipline.Architecture
+                ? StandardToleranceMm
+                : CriticalToleranceMm;
+            return toleranceMm * millimetersToDocument;
+        }
+
 
         public static (bool CanPrune, double Margin) GetSpatialPruningRule(
             ClashSpatialTestKind testKind,
@@ -303,26 +289,23 @@ namespace ClashManager.Helpers
                     int totalTargets = disciplineIndices.Count - startPos;
                     (bool canPrune, double margin) = getPruningRule(source, targetDiscipline);
 
-                    List<T> allTargets = new List<T>(totalTargets);
-                    List<T> filteredTargets = canPrune ? new List<T>(totalTargets) : allTargets;
+                    List<T> targets = new List<T>(totalTargets);
 
                     for (int pos = startPos; pos < disciplineIndices.Count; pos++)
                     {
                         int targetIndex = disciplineIndices[pos];
                         T targetModel = models[targetIndex];
-                        allTargets.Add(targetModel);
-
-                        if (canPrune && sourceBounds.Intersects(bounds[targetIndex], margin))
+                        if (!canPrune || sourceBounds.Intersects(bounds[targetIndex], margin))
                         {
-                            filteredTargets.Add(targetModel);
+                            targets.Add(targetModel);
                         }
                     }
 
                     groups.Add(new PlannedModelGroup<T>(
                         source,
                         targetDiscipline,
-                        filteredTargets,
-                        allTargets));
+                        targets,
+                        totalTargets - targets.Count));
                 }
             }
 

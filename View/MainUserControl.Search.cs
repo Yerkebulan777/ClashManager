@@ -55,11 +55,17 @@ namespace ClashManager.View
             {
                 if (propertyDataCollection != value)
                 {
+                    var previous = propertyDataCollection;
                     propertyDataCollection = value;
                     if (value.Count > 0 && Conditions.Count == 0) Conditions.Add(new ConditionModel());
                     propertiesByName = value.ToDictionary(item => item.Name);
                     propertyLabels.AmbiguousDisplayNames = NavisSearchHelper.GetAmbiguousDisplayNames(value);
                     OnPropertyChanged(nameof(PropertyDataCollection));
+                    // The panel owns the scan result until its bindings move to the next model.
+                    foreach (DataProperty property in previous)
+                    {
+                        property.Dispose();
+                    }
                     // The formula shows display names, which come with the properties.
                     UpdateSearchFormula();
                     LogManager.Debug(nameof(MainUserControl), $"PropertyDataCollection count: {propertyDataCollection.Count}");
@@ -394,7 +400,11 @@ namespace ClashManager.View
                 if (comboBox.DataContext is ConditionModel condition)
                 {
                     condition.SelectedDataPropertyName = dataProperty.Name;
-                    List<SearchConditionComparison> comparisons = NavisSearchHelper.GetComparisons(dataProperty.Value);
+                    List<SearchConditionComparison> comparisons;
+                    using (VariantData sample = dataProperty.Value)
+                    {
+                        comparisons = NavisSearchHelper.GetComparisons(sample);
+                    }
                     if (!comparisons.Contains(condition.SearchConditionComparison))
                     {
                         condition.SearchConditionComparison = SearchConditionComparison.None;
@@ -819,6 +829,7 @@ namespace ClashManager.View
         {
             if (!(PresetList.SelectedItem is SearchPreset preset)) return;
             SearchStatus.ClearValue(TextBlock.TextProperty);
+            EditConditionsButton.IsChecked = false;
             Conditions.Clear();
             foreach (var row in preset.Rows) Conditions.Add(row.Copy());
         }
@@ -829,6 +840,7 @@ namespace ClashManager.View
             PresetList.SelectedIndex = -1;
             Conditions.Clear();
             Conditions.Add(new ConditionModel());
+            EditConditionsButton.IsChecked = false;
         }
 
         private void DeletePreset_Click(object sender, RoutedEventArgs args)

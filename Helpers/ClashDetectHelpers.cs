@@ -21,16 +21,14 @@ namespace ClashManager.Helpers
         public bool WasProcessingCanceled { get; set; }
         public int AddedCount { get; set; }
         public int UpdatedCount { get; set; }
-        public int RenamedCount { get; set; }
-        public int RerunCount { get; set; }
         public IReadOnlyList<Guid> ExecutedTestIds { get; set; } = Array.Empty<Guid>();
         public int ExecutedCount => ExecutedTestIds.Count;
         public int PendingRunCount { get; set; }
-        public bool CanExport(int currentTestCount) =>
+        // XML runs can leave unrelated tests in the document, so only full rebuilds require a document count.
+        public bool CanExport(int? currentTestCount) =>
             HasEnoughModels && !WasCanceled && PendingRunCount > 0
-            && ExecutedCount == PendingRunCount && ExecutedCount == currentTestCount;
+            && ExecutedCount == PendingRunCount && (!currentTestCount.HasValue || ExecutedCount == currentTestCount.Value);
 
-        public int SkippedUpToDateCount { get; set; }
         public int SkippedNonOverlappingTests { get; set; }
         public int PrunedTargetPairs { get; set; }
         public int RemovedCount { get; set; }
@@ -202,7 +200,8 @@ namespace ClashManager.Helpers
         }
 
 
-        public static List<ClashTestModel> GetClashTestModelCollection(Document document, ISet<string> excludedFromReport)
+        public static List<ClashTestModel> GetClashTestModelCollection(
+            Document document, ISet<string> includedTests, ISet<string> names = null)
         {
             DocumentClashTests clashData = document.GetClash()?.TestsData;
             if (clashData == null)
@@ -211,7 +210,8 @@ namespace ClashManager.Helpers
             }
 
             return clashData.RootTests().OfType<ClashTest>()
-                .Select(test => new ClashTestModel(test, excludedFromReport))
+                .Where(test => names == null || names.Contains(test.DisplayName))
+                .Select(test => new ClashTestModel(test, includedTests))
                 .ToList();
         }
 
@@ -220,9 +220,8 @@ namespace ClashManager.Helpers
             Document document,
             DocumentClashTests clashData,
             List<ItemFileModel> models,
-            bool skipComplete,
-            bool groupResults = true,
-            bool clearExistingTests = false)
+            bool groupResults,
+            ISet<string> includedTests)
         {
             List<ItemFileModel> enabledModels = GetCheckableModels(models);
             if (enabledModels.Count < 2)
@@ -273,32 +272,29 @@ namespace ClashManager.Helpers
                 try
                 {
                     // Plan before deleting: an empty plan must not cost the user the existing tests.
-                    ClashSyncPlan<ClashTest, PlannedTestSpec> plan = PlanClashTestSync(
-                        clearExistingTests ? new List<ClashTest>() : clashData.RootTests().OfType<ClashTest>().ToList(),
-                        planGroups,
-                        modelLabels,
-                        millimetersToDocument,
-                        baseTemplate,
-                        skipComplete);
-                    totalPlanned = plan.Operations.Count;
-                    result.SkippedNonOverlappingTests = plan.SkippedNonOverlappingTests;
-                    result.PrunedTargetPairs = plan.PrunedTargetPairs;
+                    List<PlannedTestSpec> specs = PlanNewTests(planGroups, modelLabels, millimetersToDocument);
+                    int excluded = specs.RemoveAll(spec => !includedTests.Contains(spec.DisplayName));
+                    totalPlanned = specs.Count;
+                    result.SkippedNonOverlappingTests = planGroups.Count(group => !group.HasOverlappingTargets);
+                    result.PrunedTargetPairs = planGroups.Sum(group => group.PrunedTargetCount);
+                    LogManager.Info(nameof(ClashDetectHelpers),
+                        $"Discipline plan ready: models={enabledModels.Count}, tests={totalPlanned}, excluded={excluded}, "
+                        + $"skipped={result.SkippedNonOverlappingTests}, prunedPairs={result.PrunedTargetPairs}, elapsedMs={stopwatch.ElapsedMilliseconds}.");
 
-                    if (clearExistingTests && totalPlanned > 0 && !progress.IsCanceled)
+                    if (totalPlanned > 0 && !progress.IsCanceled)
                     {
                         result.RemovedCount += ClearAllClashTests(document, clashData);
                     }
 
-                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = ApplyClashTestSyncPlan(
+                    List<(Guid Guid, string DisplayName, int Weight)> testsToRun = AddPlannedTests(
                         document,
                         clashData,
-                        plan,
+                        specs,
                         baseTemplate,
                         progress,
-                        result,
                         out wasCanceled);
 
-                    result.PendingRunCount = testsToRun.Count;
+                    result.PendingRunCount = result.AddedCount = testsToRun.Count;
 
                     if (!wasCanceled)
                     {
@@ -317,7 +313,6 @@ namespace ClashManager.Helpers
 
                 result.WasCanceled = wasCanceled;
                 ProcessExecutedResults(document, clashData, models, progress, result, groupResults);
-                wasCanceled = result.WasCanceled;
                 stopwatch.Stop();
                 result.Elapsed = stopwatch.Elapsed;
 
@@ -326,11 +321,11 @@ namespace ClashManager.Helpers
                     : string.Empty;
                 LogManager.Info(
                     nameof(ClashDetectHelpers),
-                    $"Synced {totalPlanned} clash test(s) from {enabledModels.Count} enabled model(s) in {stopwatch.Elapsed.TotalSeconds:F2}s: " +
-                    $"{result.ExecutedCount}/{result.PendingRunCount} executed ({result.AddedCount} added, {result.UpdatedCount} updated, {result.RenamedCount} renamed, {result.RerunCount} rerun), " +
-                    $"{result.SkippedUpToDateCount} skipped up-to-date, {result.SkippedNonOverlappingTests} skipped non-overlapping, " +
+                    $"Ran {totalPlanned} clash test(s) from {enabledModels.Count} enabled model(s) in {stopwatch.Elapsed.TotalSeconds:F2}s: " +
+                    $"{result.ExecutedCount}/{result.PendingRunCount} executed ({result.AddedCount} added), " +
+                    $"{result.SkippedNonOverlappingTests} skipped non-overlapping, " +
                     $"{result.PrunedTargetPairs} target pair(s) pruned, {result.RemovedCount} removed{duplicatesLog}" +
-                    (wasCanceled ? " [CANCELED]." : "."));
+                    (result.WasCanceled ? " [CANCELED]." : "."));
 
                 return result;
             }
@@ -368,8 +363,8 @@ namespace ClashManager.Helpers
                         return null;
                     }
 
-                    return PlanClashTestSync(new List<ClashTest>(), planGroups, modelLabels, millimetersToDocument, baseTemplate, false)
-                        .Operations.Select(operation => operation.Spec.DisplayName)
+                    return PlanNewTests(planGroups, modelLabels, millimetersToDocument)
+                        .Select(spec => spec.DisplayName)
                         .ToList();
                 }
             }
@@ -446,49 +441,46 @@ namespace ClashManager.Helpers
         public static ClashRebuildResult RunTestsByName(
             Document document,
             DocumentClashTests clashData,
-            ICollection<string> names,
+            HashSet<string> names,
             IReadOnlyList<ItemFileModel> models,
-            bool groupResults = true)
+            bool groupResults)
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
-            HashSet<string> nameSet = new HashSet<string>(names, StringComparer.Ordinal);
-            List<(Guid Guid, string DisplayName, int Weight)> testsToRun = clashData.RootTests().OfType<ClashTest>()
-                .Where(test => nameSet.Remove(test.DisplayName))
-                .Select(test => (test.Guid, test.DisplayName, 1))
+            var testsToRun = clashData.RootTests().OfType<ClashTest>()
+                .Where(test => names.Contains(test.DisplayName))
+                .Select(test => (test.Guid, test.DisplayName, Weight: 1))
                 .ToList();
-
-            if (nameSet.Count > 0 || testsToRun.Count != clashData.RootTests().Count)
+            // Each name exactly once.
+            if (testsToRun.Count != names.Count
+                || testsToRun.Select(test => test.DisplayName).Distinct(names.Comparer).Count() != names.Count)
             {
                 throw new InvalidOperationException("Состав проверок в документе не совпадает с XML-шаблоном.");
             }
 
             ClashRebuildResult result = new ClashRebuildResult { HasEnoughModels = true, PendingRunCount = testsToRun.Count };
-            if (testsToRun.Count > 0)
+            Progress progress = null;
+            try
             {
-                Progress progress = null;
+                progress = NavisApplication.BeginProgress("Проверка коллизий", "Запуск проверок шаблона...");
+                document.StartDisableUndo();
                 try
                 {
-                    progress = NavisApplication.BeginProgress("Проверка коллизий", "Запуск проверок шаблона...");
-                    document.StartDisableUndo();
-                    try
-                    {
-                        result.ExecutedTestIds = ExecuteScheduledTests(
-                            document, clashData, testsToRun, progress, out bool wasCanceled);
-                        result.WasCanceled = wasCanceled;
-                    }
-                    finally
-                    {
-                        document.EndDisableUndo();
-                    }
-
-                    ProcessExecutedResults(document, clashData, models, progress, result, groupResults);
+                    result.ExecutedTestIds = ExecuteScheduledTests(
+                        document, clashData, testsToRun, progress, out bool wasCanceled);
+                    result.WasCanceled = wasCanceled;
                 }
                 finally
                 {
-                    if (progress != null)
-                    {
-                        NavisApplication.EndProgress();
-                    }
+                    document.EndDisableUndo();
+                }
+
+                ProcessExecutedResults(document, clashData, models, progress, result, groupResults);
+            }
+            finally
+            {
+                if (progress != null)
+                {
+                    NavisApplication.EndProgress();
                 }
             }
 
@@ -549,7 +541,7 @@ namespace ClashManager.Helpers
                     model => modelBounds[model],
                     (source, targetDiscipline) =>
                     {
-                        double tolerance = ClashSyncRules.GetPlannedTolerance(
+                        double tolerance = ClashTestOptimizationHelper.GetPlannedTolerance(
                             source.ProjectDiscipline,
                             targetDiscipline,
                             millimetersToDocument);
@@ -570,75 +562,35 @@ namespace ClashManager.Helpers
         }
 
 
-        private static ClashSyncPlan<ClashTest, PlannedTestSpec> PlanClashTestSync(
-            List<ClashTest> existingTests,
+        // The preview and rebuild share the same plan: a pair without overlapping models gets no test.
+        private static List<PlannedTestSpec> PlanNewTests(
             List<PlannedModelGroup<ItemFileModel>> planGroups,
             Dictionary<ItemFileModel, string> modelLabels,
-            double millimetersToDocument,
-            ClashTest baseTemplate,
-            bool skipComplete)
-        {
-            List<PlannedClashGroup<PlannedTestSpec>> groups = new List<PlannedClashGroup<PlannedTestSpec>>(planGroups.Count);
-            for (int i = 0; i < planGroups.Count; i++)
-            {
-                PlannedModelGroup<ItemFileModel> group = planGroups[i];
-                string key = ClashTestOptimizationHelper.GetManagedTestName(modelLabels[group.Source], group.TargetDiscipline);
-                groups.Add(new PlannedClashGroup<PlannedTestSpec>
-                {
-                    Key = key,
-                    HasOverlappingTargets = group.HasOverlappingTargets,
-                    PrunedTargetCount = group.PrunedTargetCount,
-                    OverlappingSpec = CreatePlannedSpec(key, group, group.Targets, millimetersToDocument),
-                    AllTargetsSpec = CreatePlannedSpec(key, group, group.AllTargets, millimetersToDocument)
-                });
-            }
-
-            ClashSyncPlanner<ClashTest, PlannedTestSpec> planner = new ClashSyncPlanner<ClashTest, PlannedTestSpec>(
-                existingTests,
-                test => test.DisplayName,
-                test => EnumerateClashResults(test).Any(),
-                test => test.Status == ClashTestStatus.Complete,
-                (test, spec) => MatchesPlannedSettings(test, baseTemplate, spec));
-            return planner.Plan(groups, skipComplete);
-        }
-
-
-        private static PlannedTestSpec CreatePlannedSpec(
-            string key,
-            PlannedModelGroup<ItemFileModel> group,
-            IReadOnlyList<ItemFileModel> targets,
             double millimetersToDocument)
         {
-            List<ModelItem> selectionBItems = new List<ModelItem>(targets.Count);
-            for (int t = 0; t < targets.Count; t++)
-            {
-                selectionBItems.Add(targets[t].GetModelItem());
-            }
-
-            return new PlannedTestSpec
-            {
-                Key = key,
-                SelectionAItem = group.Source.GetModelItem(),
-                SelectionBItems = selectionBItems,
-                Tolerance = ClashSyncRules.GetPlannedTolerance(
-                    group.Source.ProjectDiscipline,
-                    group.TargetDiscipline,
-                    millimetersToDocument)
-            };
+            return planGroups
+                .Where(group => group.HasOverlappingTargets)
+                .Select(group => new PlannedTestSpec
+                {
+                    DisplayName = ClashTestOptimizationHelper.GetManagedTestName(modelLabels[group.Source], group.TargetDiscipline),
+                    Group = group,
+                    Tolerance = ClashTestOptimizationHelper.GetPlannedTolerance(
+                        group.Source.ProjectDiscipline, group.TargetDiscipline, millimetersToDocument)
+                })
+                .ToList();
         }
 
 
-        private static List<(Guid Guid, string DisplayName, int Weight)> ApplyClashTestSyncPlan(
+        // Add the planned tests and keep their IDs for execution and rollback.
+        private static List<(Guid Guid, string DisplayName, int Weight)> AddPlannedTests(
             Document document,
             DocumentClashTests clashData,
-            ClashSyncPlan<ClashTest, PlannedTestSpec> plan,
+            List<PlannedTestSpec> specs,
             ClashTest baseTemplate,
             Progress progress,
-            ClashRebuildResult result,
             out bool wasCanceled)
         {
-            List<(Guid Guid, string DisplayName, int Weight)> testsToRun = new List<(Guid Guid, string DisplayName, int Weight)>();
-            List<Guid> addedIds = new List<Guid>();
+            var testsToRun = new List<(Guid Guid, string DisplayName, int Weight)>(specs.Count);
             wasCanceled = progress.IsCanceled;
 
             if (wasCanceled)
@@ -647,15 +599,14 @@ namespace ClashManager.Helpers
             }
 
             progress.BeginSubOperation(0.05, "Синхронизация списка проверок...");
-            bool syncCompleted = false;
+            bool addCompleted = false;
             try
             {
-                using (Transaction syncTransaction = document.IsActiveTransaction ? null : document.BeginTransaction("Синхронизация проверок коллизий"))
+                using (Transaction transaction = document.IsActiveTransaction ? null : document.BeginTransaction("Синхронизация проверок коллизий"))
                 {
                     try
                     {
-                        int operationCount = plan.Operations.Count;
-                        for (int s = 0; s < operationCount; s++)
+                        for (int s = 0; s < specs.Count; s++)
                         {
                             if (progress.IsCanceled)
                             {
@@ -663,53 +614,18 @@ namespace ClashManager.Helpers
                                 break;
                             }
 
-                            ClashSyncOperation<ClashTest, PlannedTestSpec> operation = plan.Operations[s];
-                            PlannedTestSpec spec = operation.Spec;
-                            if (operation.Action == ClashSyncAction.Add)
+                            PlannedTestSpec spec = specs[s];
+                            using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
                             {
-                                using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
-                                {
-                                    int addedIndex = clashData.RootTests().Count;
-                                    clashData.AddRootTestCopy(nativeCopy);
-                                    ClashTest addedTest = (ClashTest)clashData.RootTests()[addedIndex];
-                                    addedIds.Add(addedTest.Guid);
-                                    testsToRun.Add((addedTest.Guid, spec.DisplayName, spec.Weight));
-                                    result.AddedCount++;
-                                }
-                            }
-                            else
-                            {
-                                ClashTest existingTest = operation.ExistingTest;
-                                if (operation.NeedsRename)
-                                {
-                                    clashData.TestsEditDisplayName(existingTest, spec.DisplayName);
-                                    existingTest = ResolveClashTest(clashData, existingTest.Guid) ?? existingTest;
-                                    result.RenamedCount++;
-                                }
-
-                                if (operation.Action == ClashSyncAction.Update)
-                                {
-                                    using (ClashTest nativeCopy = CreateNativePlannedTest(baseTemplate, spec))
-                                    {
-                                        ClashTest updated = UpdateExistingTest(clashData, existingTest, nativeCopy);
-                                        testsToRun.Add((updated.Guid, spec.DisplayName, spec.Weight));
-                                        result.UpdatedCount++;
-                                    }
-                                }
-                                else if (operation.Action == ClashSyncAction.SkipUpToDate)
-                                {
-                                    result.SkippedUpToDateCount++;
-                                }
-                                else
-                                {
-                                    testsToRun.Add((existingTest.Guid, spec.DisplayName, spec.Weight));
-                                    result.RerunCount++;
-                                }
+                                int addedIndex = clashData.RootTests().Count;
+                                clashData.AddRootTestCopy(nativeCopy);
+                                ClashTest addedTest = (ClashTest)clashData.RootTests()[addedIndex];
+                                testsToRun.Add((addedTest.Guid, spec.DisplayName, spec.Weight));
                             }
 
-                            if ((s & 7) == 7 || s == operationCount - 1)
+                            if ((s & 7) == 7 || s == specs.Count - 1)
                             {
-                                if (!progress.Update((double)(s + 1) / operationCount))
+                                if (!progress.Update((double)(s + 1) / specs.Count))
                                 {
                                     wasCanceled = true;
                                     break;
@@ -717,32 +633,13 @@ namespace ClashManager.Helpers
                             }
                         }
 
-                        if (!wasCanceled && plan.ObsoleteTests.Count > 0)
-                        {
-                            HashSet<Guid> obsoleteIds = new HashSet<Guid>(plan.ObsoleteTests.Select(test => test.Guid));
-                            SavedItemCollection currentTests = clashData.RootTests();
-                            for (int i = currentTests.Count - 1; i >= 0; i--)
-                            {
-                                if (currentTests[i] is ClashTest test && obsoleteIds.Contains(test.Guid))
-                                {
-                                    string removedName = test.DisplayName;
-                                    clashData.RemoveRootTestAt(i);
-                                    result.RemovedCount++;
-                                    LogManager.Info(nameof(ClashDetectHelpers), $"Removed obsolete clash test '{removedName}'.");
-                                }
-                            }
-                        }
-
-                        if (!wasCanceled)
-                        {
-                            syncCompleted = true;
-                        }
+                        addCompleted = !wasCanceled;
                     }
                     catch
                     {
-                        for (int i = addedIds.Count - 1; i >= 0; i--)
+                        for (int i = testsToRun.Count - 1; i >= 0; i--)
                         {
-                            int rollbackIndex = clashData.RootTests().IndexOfGuid(addedIds[i]);
+                            int rollbackIndex = clashData.RootTests().IndexOfGuid(testsToRun[i].Guid);
                             if (rollbackIndex >= 0)
                             {
                                 clashData.RemoveRootTestAt(rollbackIndex);
@@ -753,13 +650,13 @@ namespace ClashManager.Helpers
                     }
                     finally
                     {
-                        syncTransaction?.Commit();
+                        transaction?.Commit();
                     }
                 }
             }
             finally
             {
-                progress.EndSubOperation(syncCompleted);
+                progress.EndSubOperation(addCompleted);
             }
 
             return testsToRun;
@@ -817,6 +714,7 @@ namespace ClashManager.Helpers
                 return;
             }
 
+            var timer = Stopwatch.StartNew();
             bool completed = false;
             progress.BeginSubOperation(1.0, groupResults ? "Обработка результатов..." : "Удаление дублей изоляции...");
             try
@@ -840,6 +738,9 @@ namespace ClashManager.Helpers
             finally
             {
                 progress.EndSubOperation(completed);
+                LogManager.Info(nameof(ClashDetectHelpers),
+                    $"Result processing: tests={tests.Count}, grouping={groupResults}, completed={completed}, "
+                    + $"duplicatesRemoved={result.RemovedDuplicateCount}, elapsedMs={timer.ElapsedMilliseconds}.");
             }
         }
 
@@ -989,28 +890,46 @@ namespace ClashManager.Helpers
                         break;
                     }
 
-                    ClashTest currentTest = ResolveClashTest(clashData, item.Guid);
-                    if (currentTest == null)
+                    using (ClashTest currentTest = ResolveClashTest(clashData, item.Guid))
                     {
-                        throw new InvalidOperationException($"Не удалось найти проверку коллизий «{item.DisplayName}».");
-                    }
-
-                    using (Transaction runTransaction = document.IsActiveTransaction ? null : document.BeginTransaction(item.DisplayName))
-                    {
-                        clashData.TestsRunTest(currentTest);
-                        runTransaction?.Commit();
-                    }
-
-                    ClashTest refreshed = ResolveClashTest(clashData, item.Guid);
-                    if (refreshed == null || refreshed.Status != ClashTestStatus.Complete)
-                    {
-                        if (progress.IsCanceled)
+                        if (currentTest == null)
                         {
-                            wasCanceled = true;
-                            break;
+                            throw new InvalidOperationException($"Не удалось найти проверку коллизий «{item.DisplayName}».");
                         }
 
-                        throw new InvalidOperationException($"Navisworks не завершил проверку коллизий «{item.DisplayName}».");
+                        using (Transaction runTransaction = document.IsActiveTransaction ? null : document.BeginTransaction(item.DisplayName))
+                        {
+                            // Measure only the native calculation, including calls interrupted by cancellation or errors.
+                            var timer = Stopwatch.StartNew();
+                            bool returned = false;
+                            try
+                            {
+                                clashData.TestsRunTest(currentTest);
+                                returned = true;
+                            }
+                            finally
+                            {
+                                LogManager.Info(nameof(ClashDetectHelpers),
+                                    $"TestsRunTest: test={i + 1}/{testsToRun.Count}, name='{item.DisplayName}', "
+                                    + $"id={item.Guid}, returned={returned}, elapsedMs={timer.ElapsedMilliseconds}.");
+                            }
+
+                            runTransaction?.Commit();
+                        }
+                    }
+
+                    using (ClashTest refreshed = ResolveClashTest(clashData, item.Guid))
+                    {
+                        if (refreshed == null || refreshed.Status != ClashTestStatus.Complete)
+                        {
+                            if (progress.IsCanceled)
+                            {
+                                wasCanceled = true;
+                                break;
+                            }
+
+                            throw new InvalidOperationException($"Navisworks не завершил проверку коллизий «{item.DisplayName}».");
+                        }
                     }
 
                     executedTestIds.Add(item.Guid);
@@ -1041,12 +960,10 @@ namespace ClashManager.Helpers
 
         private sealed class PlannedTestSpec
         {
-            public string Key { get; set; }
-            public string DisplayName => Key;
-            public ModelItem SelectionAItem { get; set; }
-            public List<ModelItem> SelectionBItems { get; set; }
+            public string DisplayName { get; set; }
+            public PlannedModelGroup<ItemFileModel> Group { get; set; }
             public double Tolerance { get; set; }
-            public int Weight => Math.Max(1, SelectionBItems.Count);
+            public int Weight => Group.Targets.Count;
         }
 
 
@@ -1200,9 +1117,9 @@ namespace ClashManager.Helpers
                 test.Tolerance = spec.Tolerance;
 
                 test.SelectionA.Selection.Clear();
-                test.SelectionA.Selection.CopyFrom(new[] { spec.SelectionAItem });
+                test.SelectionA.Selection.CopyFrom(new[] { spec.Group.Source.GetModelItem() });
                 test.SelectionB.Selection.Clear();
-                test.SelectionB.Selection.CopyFrom(spec.SelectionBItems);
+                test.SelectionB.Selection.CopyFrom(spec.Group.Targets.Select(target => target.GetModelItem()).ToList());
                 return test;
             }
             catch
@@ -1213,123 +1130,34 @@ namespace ClashManager.Helpers
         }
 
 
-        private static bool MatchesPlannedSettings(
-            ClashTest existing,
-            ClashTest baseTemplate,
-            PlannedTestSpec spec)
+        // Resolved clashes stay in a test as history; counts mean the clashes that still exist.
+        internal static bool IsOpen(ClashResult result)
         {
-            if (existing.TestType != baseTemplate.TestType
-                || !string.Equals(existing.CustomTestName, baseTemplate.CustomTestName, StringComparison.Ordinal)
-                || !(Math.Abs(existing.Tolerance - spec.Tolerance) <= 1e-9)
-                || existing.MergeComposites != baseTemplate.MergeComposites
-                || existing.SimulationType != baseTemplate.SimulationType
-                || !(Math.Abs(existing.SimulationStep - baseTemplate.SimulationStep) <= 1e-9)
-                || existing.Priority != baseTemplate.Priority
-                || existing.SelectionA.PrimitiveTypes != baseTemplate.SelectionA.PrimitiveTypes
-                || existing.SelectionA.SelfIntersect != baseTemplate.SelectionA.SelfIntersect
-                || existing.SelectionB.PrimitiveTypes != baseTemplate.SelectionB.PrimitiveTypes
-                || existing.SelectionB.SelfIntersect != baseTemplate.SelectionB.SelfIntersect)
-            {
-                return false;
-            }
-
-            if (existing.IgnoreRules.Count != 0)
-            {
-                return false;
-            }
-
-            return MatchesExplicitSelection(existing.SelectionA.Selection, spec.SelectionAItem)
-                && MatchesExplicitSelection(existing.SelectionB.Selection, spec.SelectionBItems);
-        }
-
-
-        private static bool MatchesExplicitSelection(Selection selection, ModelItem expectedItem)
-        {
-            if (selection == null || selection.HasSelectionSources || !selection.HasExplicitSelection)
-            {
-                return false;
-            }
-
-            ModelItemCollection explicitItems = selection.ExplicitSelection;
-            return explicitItems != null && explicitItems.Count == 1 && Equals(explicitItems[0], expectedItem);
-        }
-
-
-        private static bool MatchesExplicitSelection(Selection selection, IReadOnlyList<ModelItem> expectedItems)
-        {
-            if (selection == null || selection.HasSelectionSources || !selection.HasExplicitSelection)
-            {
-                return false;
-            }
-
-            ModelItemCollection explicitItems = selection.ExplicitSelection;
-            if (explicitItems == null || explicitItems.Count != expectedItems.Count)
-            {
-                return false;
-            }
-
-            HashSet<ModelItem> expectedSet = new HashSet<ModelItem>(expectedItems);
-            return expectedSet.Count == explicitItems.Count && expectedSet.SetEquals(explicitItems);
-        }
-
-
-        private static ClashTest UpdateExistingTest(DocumentClashTests clashData, ClashTest existing, ClashTest plannedTest)
-        {
-            Guid existingId = existing.Guid;
-            plannedTest.Status = existing.Status == ClashTestStatus.New ? ClashTestStatus.New : ClashTestStatus.Old;
-
-            // TestsEditTestFromCopy returns early after enabling MergeComposites from false -> true.
-            bool needsSecondPass = !existing.MergeComposites && plannedTest.MergeComposites;
-            clashData.TestsEditTestFromCopy(existing, plannedTest);
-            ClashTest refreshed = ResolveClashTest(clashData, existingId);
-            if (refreshed == null)
-            {
-                throw new InvalidOperationException("Не удалось найти обновлённую проверку коллизий.");
-            }
-
-            if (!needsSecondPass)
-            {
-                return refreshed;
-            }
-
-            clashData.TestsEditTestFromCopy(refreshed, plannedTest);
-            refreshed = ResolveClashTest(clashData, existingId);
-            if (refreshed == null)
-            {
-                throw new InvalidOperationException("Не удалось найти обновлённую проверку коллизий.");
-            }
-
-            return refreshed;
+            return result.Status != ClashResultStatus.Resolved;
         }
 
 
         internal static int CountClashResults(GroupItem group)
         {
-            if (group == null || group.IsDisposed)
+            if (group == null || group.IsDisposed || group.Children == null)
             {
                 return 0;
             }
 
-            SavedItemCollection children = group.Children;
-            if (children == null || children.Count == 0)
-            {
-                return 0;
-            }
-
+            // Runs on every list refresh, so each wrapper is released as soon as it is counted.
             int count = 0;
-            foreach (SavedItem child in children)
+            foreach (SavedItem child in group.Children)
             {
-                if (child is ClashResultGroup clashGroup)
+                using (child)
                 {
-                    count += clashGroup.Children?.Count ?? 0;
-                }
-                else if (child is GroupItem nestedGroup)
-                {
-                    count += CountClashResults(nestedGroup);
-                }
-                else if (child is ClashResult)
-                {
-                    count++;
+                    if (child is GroupItem nested)
+                    {
+                        count += CountClashResults(nested);
+                    }
+                    else if (child is ClashResult result && IsOpen(result))
+                    {
+                        count++;
+                    }
                 }
             }
 

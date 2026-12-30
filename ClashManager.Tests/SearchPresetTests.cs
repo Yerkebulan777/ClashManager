@@ -1,3 +1,4 @@
+using ClashManager.Helpers;
 using ClashManager.Models;
 using System.Collections.Generic;
 using System.IO;
@@ -8,6 +9,24 @@ namespace ClashManager.Tests
 {
     public class SearchPresetTests
     {
+        [Theory]
+        [InlineData("a.nwc", "a.nwc", true, true)]
+        [InlineData("a.nwc", "a.nwc", false, false)]
+        [InlineData("a.nwc", "A.NWC", false, false)]
+        [InlineData("a.nwc", "a.nwc|b.nwc", false, true)]
+        [InlineData("a.nwc|b.nwc", "a.nwc", false, false)]
+        [InlineData("a.nwc", "", true, false)]
+        public void ShouldApplyPresets_ModelFiles_MatchesExpectation(string applied, string current,
+            bool modelsChanged, bool expected)
+        {
+            var separator = new[] { '|' };
+            Assert.Equal(expected, NavisSearchHelper.ShouldApplyPresets(
+                applied.Split(separator, System.StringSplitOptions.RemoveEmptyEntries),
+                current.Split(separator, System.StringSplitOptions.RemoveEmptyEntries),
+                modelsChanged));
+        }
+
+
         [Theory]
         [InlineData("Equal", "=")]
         [InlineData("NotEqual", "≠")]

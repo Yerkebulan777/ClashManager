@@ -213,7 +213,8 @@ namespace ClashManager.Helpers
             return pending;
         }
 
-        public static void CopyAtomically(string sourcePath, string targetPath)
+        // A copy that fails verify is discarded and the old target stays.
+        public static void CopyAtomically(string sourcePath, string targetPath, Action<Stream> verify = null)
         {
             string ioSourcePath = ToIoPath(sourcePath);
             WriteAtomically(targetPath, output =>
@@ -222,6 +223,8 @@ namespace ClashManager.Helpers
                 {
                     source.CopyTo(output);
                 }
+
+                verify?.Invoke(output);
             });
         }
 
